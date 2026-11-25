@@ -281,9 +281,15 @@ def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: s
         f"Here are the 5 strategic developments reshaping the tech and AI landscape today:\n\n"
     )
     for idx, s in enumerate(selected_5, start=1):
-        copy_text += f"{idx}. {s.get('title')}\n"
+        arc_badge = f" [⏳ Story Arc: Chapter {s.get('arc_chapter', len(s.get('arc_timeline', [])))}]" if s.get("arc_timeline") else ""
+        copy_text += f"{idx}. {s.get('title')}{arc_badge}\n"
         if s.get("why_it_matters"):
             copy_text += f"   Impact: {s.get('why_it_matters')}\n"
+        if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
+            copy_text += f"   Chronological Arc:\n"
+            for ch in s["arc_timeline"]:
+                copy_text += f"   • {ch['date']}: {ch['title'][:55]}...\n"
+        copy_text += "\n"
 
     copy_text += (
         f"\nSwipe through the 7-page visual executive deck attached below for full takeaways. ➡️\n\n"

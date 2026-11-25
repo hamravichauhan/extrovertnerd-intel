@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from config import DATA_DIR, PAGE_HANDLE, POSTS_DIR, DOWNLOAD_DIR
 from collectors import collect_all_sources
 from intelligence import cluster_and_enrich_stories, assign_tiers
+from timeline import link_chronological_story_arcs
 from vault import save_stories_to_vault, get_vault_stats, get_categorized_digest
 
 # Isolated Platform Modules
@@ -118,6 +119,10 @@ def run(target_genre=None):
     # 2. Semantic Clustering & Intelligence Enrichment
     print("\n🧠 Running Semantic Clustering & Virality Analysis...")
     enriched_stories = cluster_and_enrich_stories(raw_stories)
+
+    # 2.5 Chronological Story Arc Linking
+    print("⏳ Linking Chronological Story Arcs & Historical Predecessors...")
+    enriched_stories = link_chronological_story_arcs(enriched_stories)
 
     # 3. Monetization Tier Assignment (Top 10 vs Newsletter vs Archive)
     top_10, newsletter_stories, all_processed = assign_tiers(

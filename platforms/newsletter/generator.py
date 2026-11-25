@@ -37,6 +37,14 @@ def build_daily_newsletter(
         md_lines.append(f"### {idx}. {s.get('title')}")
         if s.get("why_it_matters"):
             md_lines.append(f"**💡 Why it matters:** {s.get('why_it_matters')}")
+        
+        # Chronological Story Arc Timeline in Markdown
+        if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
+            md_lines.append(f"> ⏳ **Developing Narrative Arc ({len(s['arc_timeline'])} Chapters):**")
+            for ch in s["arc_timeline"]:
+                md_lines.append(f"> - *{ch['date']}* [{ch['source']}]: {ch['title']}")
+            md_lines.append("")
+
         md_lines.append(f"{s.get('summary', '')}")
         if s.get("link"):
             md_lines.append(f"👉 [Read full article on {s.get('source')}]({s.get('link')})")
@@ -93,10 +101,17 @@ def build_daily_newsletter(
     for idx, s in enumerate(top_stories[:3], start=1):
         why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
         link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} →</a>" if s.get('link') else ""
+        
+        timeline_html = ""
+        if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
+            timeline_items = "".join([f"<li><strong>{ch['date']}</strong> <em>[{ch['source']}]</em>: {ch['title']}</li>" for ch in s["arc_timeline"]])
+            timeline_html = f"<div style='background: #f8fafc; border-left: 3px solid #6366f1; padding: 10px 14px; margin: 10px 0; font-size: 0.88em; border-radius: 4px;'><strong>⏳ Developing Story Arc ({len(s['arc_timeline'])} Chapters):</strong><ul style='margin: 6px 0 0 16px; padding: 0;'>{timeline_items}</ul></div>"
+
         html_lines.append(
             f"<div class='story-block'>"
             f"<h3>{idx}. {s.get('title')}</h3>"
             f"{why_html}"
+            f"{timeline_html}"
             f"<p>{s.get('summary', '')}{link_html}</p>"
             f"</div>"
         )

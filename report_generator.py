@@ -5,7 +5,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, HRFlowable
-from vault import get_db_connection, get_vault_stats, get_categorized_digest
+from vault import get_db_connection, get_vault_stats, get_categorized_digest, list_recent_arcs
 from velocity import compute_trend_velocity, get_pre_viral_alerts
 from config import DATA_DIR, PAGE_HANDLE
 
@@ -146,10 +146,29 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.HexColor('#F8FAFC'), colors.HexColor('#FFFFFF')])
     ]))
     story_elements.append(trend_table)
-    story_elements.append(Spacer(1, 18))
+    story_elements.append(Spacer(1, 15))
+
+    # 2.5 Active Developing Story Arcs (Timelines)
+    active_arcs = list_recent_arcs(limit=3)
+    if active_arcs:
+        story_elements.append(Paragraph("2. ACTIVE DEVELOPING STORY ARCS (CHRONOLOGICAL TIMELINES)", style_h1))
+        story_elements.append(Paragraph("Chronological tracking of evolving multi-day technology narratives and executive sagas:", style_body))
+        story_elements.append(Spacer(1, 6))
+
+        for arc in active_arcs:
+            story_elements.append(Paragraph(f"<b>⏳ {arc['arc_title'].upper()}</b>", style_h2))
+            if arc.get("summary_arc"):
+                story_elements.append(Paragraph(f"{arc['summary_arc']}", style_body))
+
+            timeline = arc.get("timeline", [])
+            if timeline:
+                for ch in timeline[-4:]:  # Show up to 4 most recent milestones
+                    story_elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;• <b>{ch['date']}</b> [{ch['source']}]: {ch['title']}", style_body))
+            story_elements.append(Spacer(1, 8))
+        story_elements.append(Spacer(1, 10))
 
     # 3. Top Strategic Breakthroughs & Impact
-    story_elements.append(Paragraph("2. STRATEGIC BREAKTHROUGHS & EXECUTIVE TAKEAWAYS", style_h1))
+    story_elements.append(Paragraph("3. STRATEGIC BREAKTHROUGHS & EXECUTIVE TAKEAWAYS", style_h1))
     
     conn = get_db_connection()
     cursor = conn.cursor()

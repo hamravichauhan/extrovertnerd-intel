@@ -43,7 +43,9 @@ def init_vault():
         key_people TEXT,
         tech_tags TEXT,
         executive_impact TEXT,
-        key_developments TEXT
+        key_developments TEXT,
+        arc_id TEXT,
+        arc_timeline TEXT
     );
     """)
 
@@ -55,12 +57,28 @@ def init_vault():
         ("key_people", "TEXT"),
         ("tech_tags", "TEXT"),
         ("executive_impact", "TEXT"),
-        ("key_developments", "TEXT")
+        ("key_developments", "TEXT"),
+        ("arc_id", "TEXT"),
+        ("arc_timeline", "TEXT")
     ]:
         try:
             cursor.execute(f"ALTER TABLE stories ADD COLUMN {col} {col_type};")
         except sqlite3.OperationalError:
             pass  # Column already exists
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS story_arcs (
+        arc_id TEXT PRIMARY KEY,
+        arc_title TEXT NOT NULL,
+        primary_entity TEXT,
+        event_type TEXT,
+        first_seen TEXT NOT NULL,
+        last_updated TEXT NOT NULL,
+        chapter_count INTEGER DEFAULT 1,
+        summary_arc TEXT,
+        timeline_json TEXT
+    );
+    """)
 
     cursor.execute("""
     CREATE INDEX IF NOT EXISTS idx_stories_category ON stories(category);
@@ -76,6 +94,15 @@ def init_vault():
     """)
     cursor.execute("""
     CREATE INDEX IF NOT EXISTS idx_stories_event ON stories(event_type);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_arc ON stories(arc_id);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_arcs_entity ON story_arcs(primary_entity);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_arcs_updated ON story_arcs(last_updated DESC);
     """)
 
     cursor.execute("""
@@ -133,6 +160,8 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         tech_tags_json = json.dumps(story.get("tech_tags", []), ensure_ascii=False)
         exec_impact_json = json.dumps(story.get("executive_impact", {}), ensure_ascii=False)
         key_devs_json = json.dumps(story.get("key_developments", []), ensure_ascii=False)
+        arc_id = story.get("arc_id")
+        arc_timeline_json = json.dumps(story.get("arc_timeline", []), ensure_ascii=False) if story.get("arc_timeline") else None
         raw_json = json.dumps(story, ensure_ascii=False)
 
         cursor.execute("SELECT id FROM stories WHERE id = ?", (sid,))
@@ -151,12 +180,15 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     key_people = COALESCE(?, key_people),
                     tech_tags = COALESCE(?, tech_tags),
                     executive_impact = COALESCE(?, executive_impact),
-                    key_developments = COALESCE(?, key_developments)
+                    key_developments = COALESCE(?, key_developments),
+                    arc_id = COALESCE(?, arc_id),
+                    arc_timeline = COALESCE(?, arc_timeline)
                 WHERE id = ?
             """, (
                 score, tier, image_path, why_it_matters,
                 primary_entity, event_type, urgency,
                 key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
+                arc_id, arc_timeline_json,
                 sid
             ))
             updated_count += 1
@@ -167,14 +199,16 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     virality_score, image_url, image_path, harvested_at,
                     tier, cluster_id, why_it_matters, raw_json,
                     primary_entity, event_type, urgency,
-                    key_people, tech_tags, executive_impact, key_developments
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    key_people, tech_tags, executive_impact, key_developments,
+                    arc_id, arc_timeline
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sid, title, summary, link, source, category,
                 score, image_url, image_path, now_iso,
                 tier, cluster_id, why_it_matters, raw_json,
                 primary_entity, event_type, urgency,
-                key_people_json, tech_tags_json, exec_impact_json, key_devs_json
+                key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
+                arc_id, arc_timeline_json
             ))
             inserted_count += 1
 
@@ -256,6 +290,107 @@ def get_vault_stats() -> Dict[str, Any]:
         "top_sources": top_sources,
         "db_location": DB_PATH
     }
+
+
+def save_story_arc(arc_data: Dict[str, Any]) -> None:
+    """Persists or updates a multi-day chronological story arc."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    arc_id = arc_data["arc_id"]
+    title = arc_data.get("arc_title", "Developing Story Arc")
+    entity = arc_data.get("primary_entity", "Ecosystem")
+    event_type = arc_data.get("event_type", "INDUSTRY_ANALYSIS")
+    first_seen = arc_data.get("first_seen", datetime.now().isoformat())
+    last_updated = arc_data.get("last_updated", datetime.now().isoformat())
+    chapter_count = int(arc_data.get("chapter_count", 1))
+    summary_arc = arc_data.get("summary_arc", "")
+    timeline_json = json.dumps(arc_data.get("timeline", []), ensure_ascii=False)
+
+    cursor.execute("""
+        INSERT INTO story_arcs (
+            arc_id, arc_title, primary_entity, event_type,
+            first_seen, last_updated, chapter_count, summary_arc, timeline_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(arc_id) DO UPDATE SET
+            last_updated = excluded.last_updated,
+            chapter_count = excluded.chapter_count,
+            summary_arc = excluded.summary_arc,
+            timeline_json = excluded.timeline_json
+    """, (
+        arc_id, title, entity, event_type,
+        first_seen, last_updated, chapter_count, summary_arc, timeline_json
+    ))
+
+    conn.commit()
+    conn.close()
+
+
+def get_story_arc(arc_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieves a story arc and its chronological timeline."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT * FROM story_arcs WHERE arc_id = ?", (arc_id,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        return None
+
+    arc = dict(row)
+    if arc.get("timeline_json"):
+        arc["timeline"] = json.loads(arc["timeline_json"])
+    return arc
+
+
+def list_recent_arcs(limit: int = 10) -> List[Dict[str, Any]]:
+    """Returns the most active developing story arcs."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT * FROM story_arcs
+        ORDER BY last_updated DESC, chapter_count DESC
+        LIMIT ?
+    """, (limit,))
+    rows = cursor.fetchall()
+    conn.close()
+
+    arcs = []
+    for r in rows:
+        d = dict(r)
+        if d.get("timeline_json"):
+            d["timeline"] = json.loads(d["timeline_json"])
+        arcs.append(d)
+    return arcs
+
+
+def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit: int = 50) -> List[Dict[str, Any]]:
+    """Finds prior stories for the same entity to detect ongoing developing sagas."""
+    if not entity or entity in ("Technology Ecosystem", "Ecosystem"):
+        return []
+
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cutoff = (datetime.now() - timedelta(hours=hours_back)).isoformat()
+
+    cursor.execute("""
+        SELECT id, title, summary, link, source, category, virality_score,
+               harvested_at, primary_entity, event_type, key_people, arc_id
+        FROM stories
+        WHERE primary_entity = ? AND harvested_at >= ?
+        ORDER BY harvested_at ASC
+        LIMIT ?
+    """, (entity, cutoff, limit))
+
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
 
 
 if __name__ == "__main__":

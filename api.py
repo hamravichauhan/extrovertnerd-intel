@@ -4,7 +4,7 @@ from typing import List, Optional
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
-from vault import get_db_connection, get_vault_stats
+from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc
 from velocity import compute_trend_velocity, get_pre_viral_alerts
 from platforms.telegram_pro.bot_gateway import process_webhook_update
 
@@ -114,6 +114,22 @@ def api_domains():
     domains = [dict(r) for r in cursor.fetchall()]
     conn.close()
     return {"domains": domains}
+
+
+@app.get("/api/v1/arcs")
+def api_story_arcs(limit: int = 10):
+    """Returns active multi-chapter developing story arcs with full chronological timelines."""
+    arcs = list_recent_arcs(limit=limit)
+    return {"count": len(arcs), "arcs": arcs}
+
+
+@app.get("/api/v1/arcs/{arc_id}")
+def api_story_arc_detail(arc_id: str):
+    """Fetches a specific story arc and its chronological timeline."""
+    arc = get_story_arc(arc_id)
+    if not arc:
+        raise HTTPException(status_code=404, detail="Story arc not found")
+    return arc
 
 
 @app.post("/api/v1/telegram/webhook")

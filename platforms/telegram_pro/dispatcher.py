@@ -68,6 +68,15 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     elif why:
         msg += f"💡 <b>Strategic Impact:</b>\n{why}\n\n"
 
+    # Chronological Story Arc if part of an ongoing narrative
+    arc_timeline = story.get("arc_timeline")
+    if arc_timeline and len(arc_timeline) > 1:
+        chapter = story.get("arc_chapter", len(arc_timeline))
+        msg += f"⏳ <b>Story Arc:</b> Chapter {chapter} of {len(arc_timeline)}\n"
+        for ch in arc_timeline[:-1]:
+            msg += f"   └ <i>{ch['date']}: {ch['title'][:55]}...</i>\n"
+        msg += "\n"
+
     if tags:
         tag_line = " ".join([f"#{t.replace(' ', '').replace('&', '')}" for t in tags[:3]])
         msg += f"🏷️ {tag_line}\n"
