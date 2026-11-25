@@ -9,6 +9,7 @@ from config import DATA_DIR, PAGE_HANDLE, POSTS_DIR, DOWNLOAD_DIR
 from collectors import collect_all_sources
 from intelligence import cluster_and_enrich_stories, assign_tiers
 from timeline import link_chronological_story_arcs
+from data_refiner import batch_refine_high_signal_stories
 from vault import save_stories_to_vault, get_vault_stats, get_categorized_digest
 
 # Isolated Platform Modules
@@ -119,6 +120,10 @@ def run(target_genre=None):
     # 2. Semantic Clustering & Intelligence Enrichment
     print("\n🧠 Running Semantic Clustering & Virality Analysis...")
     enriched_stories = cluster_and_enrich_stories(raw_stories)
+
+    # 2.4 Data Refinement Engine (5-Pillar Polish: Anti-Clickbait, Metrics, Quotes, OpenGraph Upgrades)
+    print("💎 Refining High-Signal Stories (Metrics, Quotes, High-Res Assets, Anti-Clickbait)...")
+    enriched_stories = batch_refine_high_signal_stories(enriched_stories)
 
     # 2.5 Chronological Story Arc Linking
     print("⏳ Linking Chronological Story Arcs & Historical Predecessors...")

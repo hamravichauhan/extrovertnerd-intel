@@ -26,7 +26,12 @@ def build_twitter_thread(top_10: List[Dict[str, Any]], date_str: str, output_fol
         link = story.get("link", "")
         why = story.get("why_it_matters", "")
 
+        metrics = story.get("metrics", [])
+        metric_str = f"📊 Metrics: {', '.join(metrics[:2])}\n\n" if metrics else ""
+
         tweet_body = f"{idx}/10: {title}\n\n"
+        if metric_str:
+            tweet_body += metric_str
         if why:
             tweet_body += f"💡 Why it matters: {why}\n\n"
         elif summary:

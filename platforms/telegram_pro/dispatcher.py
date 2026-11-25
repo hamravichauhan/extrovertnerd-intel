@@ -61,6 +61,16 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     elif summary:
         msg += f"{summary}\n\n"
 
+    # Quantitative Metrics & Hard Numbers
+    metrics = story.get("metrics")
+    if metrics:
+        msg += f"📊 <b>Key Metrics:</b> {', '.join(metrics)}\n"
+
+    # Direct Executive Quotes
+    quotes = story.get("key_quotes")
+    if quotes:
+        msg += f"💬 <i>\"{quotes[0]}\"</i>\n\n"
+
     # 3-Way Executive Impact if available
     if exec_impact and exec_impact.get("developer_engineer"):
         msg += f"🛠️ <b>Engineering:</b> {exec_impact['developer_engineer']}\n"

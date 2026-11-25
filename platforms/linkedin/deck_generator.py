@@ -177,6 +177,17 @@ def render_content_slide(story: Dict[str, Any], index: int, total: int, output_p
         draw.text((100, why_y), line, font=font_body, fill=COLOR_TEXT_PRIMARY)
         why_y += 44
 
+    # Section 3: Hard Quantitative Metrics & Stats (if extracted)
+    metrics = story.get("metrics") or []
+    if metrics:
+        metric_y = card_2_y + 345
+        draw.rounded_rectangle([(70, metric_y), (1010, min(1180, metric_y + 110))], radius=10, fill=COLOR_CARD_BG, outline=COLOR_BORDER, width=1)
+        font_metric_label = get_font(20, bold=True)
+        draw.text((100, metric_y + 16), "📊 QUANTITATIVE METRICS & SPECS", font=font_metric_label, fill=COLOR_ACCENT)
+        font_metric_val = get_font(26, bold=True)
+        metric_str = "   •   ".join(metrics[:4])
+        draw.text((100, metric_y + 55), metric_str, font=font_metric_val, fill=COLOR_TEXT_PRIMARY)
+
     # Bottom Source Tag
     source = story.get("source", "Verified Industry Wire")
     font_source = get_font(24, bold=False)
@@ -283,6 +294,10 @@ def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: s
     for idx, s in enumerate(selected_5, start=1):
         arc_badge = f" [⏳ Story Arc: Chapter {s.get('arc_chapter', len(s.get('arc_timeline', [])))}]" if s.get("arc_timeline") else ""
         copy_text += f"{idx}. {s.get('title')}{arc_badge}\n"
+        if s.get("metrics"):
+            copy_text += f"   📊 Key Metrics: {', '.join(s['metrics'])}\n"
+        if s.get("key_quotes"):
+            copy_text += f"   💬 Quote: \"{s['key_quotes'][0]}\"\n"
         if s.get("why_it_matters"):
             copy_text += f"   Impact: {s.get('why_it_matters')}\n"
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:

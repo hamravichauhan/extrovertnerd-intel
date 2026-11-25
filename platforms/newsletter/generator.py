@@ -38,6 +38,12 @@ def build_daily_newsletter(
         if s.get("why_it_matters"):
             md_lines.append(f"**💡 Why it matters:** {s.get('why_it_matters')}")
         
+        if s.get("metrics"):
+            md_lines.append(f"**📊 Key Metrics:** {', '.join(s['metrics'])}")
+
+        if s.get("key_quotes"):
+            md_lines.append(f"> 💬 *\"{s['key_quotes'][0]}\"*")
+        
         # Chronological Story Arc Timeline in Markdown
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
             md_lines.append(f"> ⏳ **Developing Narrative Arc ({len(s['arc_timeline'])} Chapters):**")
@@ -100,6 +106,8 @@ def build_daily_newsletter(
 
     for idx, s in enumerate(top_stories[:3], start=1):
         why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
+        metrics_html = f"<div style='background: #f1f5f9; color: #0f172a; padding: 6px 12px; border-radius: 6px; font-size: 0.88em; margin: 6px 0; font-weight: 600;'>📊 <strong>Key Metrics:</strong> {', '.join(s['metrics'])}</div>" if s.get('metrics') else ""
+        quote_html = f"<blockquote style='border-left: 3px solid #0284c7; margin: 8px 0; padding-left: 10px; color: #475569; font-style: italic;'>\"{s['key_quotes'][0]}\"</blockquote>" if s.get('key_quotes') else ""
         link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} →</a>" if s.get('link') else ""
         
         timeline_html = ""
@@ -111,6 +119,8 @@ def build_daily_newsletter(
             f"<div class='story-block'>"
             f"<h3>{idx}. {s.get('title')}</h3>"
             f"{why_html}"
+            f"{metrics_html}"
+            f"{quote_html}"
             f"{timeline_html}"
             f"<p>{s.get('summary', '')}{link_html}</p>"
             f"</div>"

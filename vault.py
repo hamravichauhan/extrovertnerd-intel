@@ -45,7 +45,9 @@ def init_vault():
         executive_impact TEXT,
         key_developments TEXT,
         arc_id TEXT,
-        arc_timeline TEXT
+        arc_timeline TEXT,
+        metrics TEXT,
+        key_quotes TEXT
     );
     """)
 
@@ -59,7 +61,9 @@ def init_vault():
         ("executive_impact", "TEXT"),
         ("key_developments", "TEXT"),
         ("arc_id", "TEXT"),
-        ("arc_timeline", "TEXT")
+        ("arc_timeline", "TEXT"),
+        ("metrics", "TEXT"),
+        ("key_quotes", "TEXT")
     ]:
         try:
             cursor.execute(f"ALTER TABLE stories ADD COLUMN {col} {col_type};")
@@ -160,6 +164,8 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         tech_tags_json = json.dumps(story.get("tech_tags", []), ensure_ascii=False)
         exec_impact_json = json.dumps(story.get("executive_impact", {}), ensure_ascii=False)
         key_devs_json = json.dumps(story.get("key_developments", []), ensure_ascii=False)
+        metrics_json = json.dumps(story.get("metrics", []), ensure_ascii=False)
+        quotes_json = json.dumps(story.get("key_quotes", []), ensure_ascii=False)
         arc_id = story.get("arc_id")
         arc_timeline_json = json.dumps(story.get("arc_timeline", []), ensure_ascii=False) if story.get("arc_timeline") else None
         raw_json = json.dumps(story, ensure_ascii=False)
@@ -170,7 +176,9 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         if existing:
             cursor.execute("""
                 UPDATE stories
-                SET virality_score = MAX(virality_score, ?),
+                SET title = ?,
+                    summary = ?,
+                    virality_score = MAX(virality_score, ?),
                     tier = CASE WHEN ? = 'TOP_10' THEN 'TOP_10' ELSE tier END,
                     image_path = COALESCE(?, image_path),
                     why_it_matters = COALESCE(NULLIF(?, ''), why_it_matters),
@@ -182,13 +190,17 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     executive_impact = COALESCE(?, executive_impact),
                     key_developments = COALESCE(?, key_developments),
                     arc_id = COALESCE(?, arc_id),
-                    arc_timeline = COALESCE(?, arc_timeline)
+                    arc_timeline = COALESCE(?, arc_timeline),
+                    metrics = COALESCE(?, metrics),
+                    key_quotes = COALESCE(?, key_quotes)
                 WHERE id = ?
             """, (
+                title, summary,
                 score, tier, image_path, why_it_matters,
                 primary_entity, event_type, urgency,
                 key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
                 arc_id, arc_timeline_json,
+                metrics_json, quotes_json,
                 sid
             ))
             updated_count += 1
@@ -200,15 +212,16 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     tier, cluster_id, why_it_matters, raw_json,
                     primary_entity, event_type, urgency,
                     key_people, tech_tags, executive_impact, key_developments,
-                    arc_id, arc_timeline
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    arc_id, arc_timeline, metrics, key_quotes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sid, title, summary, link, source, category,
                 score, image_url, image_path, now_iso,
                 tier, cluster_id, why_it_matters, raw_json,
                 primary_entity, event_type, urgency,
                 key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
-                arc_id, arc_timeline_json
+                arc_id, arc_timeline_json,
+                metrics_json, quotes_json
             ))
             inserted_count += 1
 

@@ -1,4 +1,5 @@
 import os
+import json
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
 from reportlab.lib.pagesizes import letter
@@ -173,7 +174,7 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT title, summary, why_it_matters, source, link, virality_score
+        SELECT title, summary, why_it_matters, source, link, virality_score, metrics, key_quotes
         FROM stories
         ORDER BY virality_score DESC, harvested_at DESC
         LIMIT 5
@@ -184,6 +185,16 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     for idx, item in enumerate(top_items, start=1):
         story_elements.append(Paragraph(f"<b>0{idx}. {item['title']}</b> &nbsp;[Score: {item['virality_score']}/100 | {item['source']}]", style_h2))
         story_elements.append(Paragraph(f"{item['summary']}", style_body))
+        
+        # Parse metrics if present
+        if item['metrics']:
+            try:
+                m_list = json.loads(item['metrics']) if isinstance(item['metrics'], str) else item['metrics']
+                if m_list:
+                    story_elements.append(Paragraph(f"📊 <b>HARD METRICS:</b> {', '.join(m_list)}", style_impact))
+            except Exception:
+                pass
+
         if item['why_it_matters']:
             story_elements.append(Paragraph(f"💡 <b>STRATEGIC IMPACT:</b> {item['why_it_matters']}", style_impact))
         story_elements.append(Spacer(1, 6))
