@@ -146,6 +146,11 @@ def run(target_genre=None):
         print("[-] No qualifying stories found for top 10.")
         return
 
+    # 4.5 Asset Verification Gatekeeper (Zero Missing Images Guarantee)
+    from procedural_visual import ensure_story_visual
+    for s in top_10:
+        ensure_story_visual(s)
+
     # -------------------------------------------------------------
     # 5. PLATFORM 1: DEDICATED LINKEDIN EXECUTIVE DECK ENGINE
     # -------------------------------------------------------------

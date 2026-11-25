@@ -80,10 +80,10 @@ def is_highlight_token(word):
     return False
 
 
-def process_hd_background(raw_image_path):
-    """Scales background with smooth cinematic depth."""
+def process_hd_background(raw_image_path, category="DEFAULT", title="", story_id="fallback", metrics=None):
+    """Scales background with smooth cinematic depth or synthesizes procedural editorial art."""
     target_w, target_h = HD_CARD_SIZE
-    if raw_image_path and os.path.exists(raw_image_path):
+    if raw_image_path and os.path.exists(raw_image_path) and os.path.getsize(raw_image_path) > 1000:
         try:
             with Image.open(raw_image_path) as img:
                 img = img.convert("RGBA")
@@ -107,8 +107,17 @@ def process_hd_background(raw_image_path):
                         cropped = img.crop((0, (h - crop_h) // 2, w, (h + crop_h) // 2))
                     return cropped.resize((target_w, target_h), Image.Resampling.LANCZOS)
         except Exception as e:
-            print(f"[-] Image processing fallback: {e}")
-    return Image.new("RGBA", HD_CARD_SIZE, color=COLOR_BG_DARK)
+            print(f"[-] Image processing fallback triggered: {e}")
+
+    # Self-Healing Fallback: Generate an ultra-HD procedural background on the fly!
+    from procedural_visual import generate_procedural_backdrop
+    try:
+        procedural_path = generate_procedural_backdrop(category, title, story_id, metrics=metrics)
+        with Image.open(procedural_path) as p_img:
+            return p_img.convert("RGBA").resize((target_w, target_h), Image.Resampling.LANCZOS)
+    except Exception as proc_err:
+        print(f"[-] Procedural fallback error: {proc_err}")
+        return Image.new("RGBA", HD_CARD_SIZE, color=COLOR_BG_DARK)
 
 
 def build_cover_card(top_stories, date_str, output_path):
@@ -170,7 +179,13 @@ def build_carousel_slide(story, slide_index, total_slides, output_path):
     Renders Headline + Complete Briefing Takeaway Context.
     """
     raw_image_path = story.get("image_path")
-    bg = process_hd_background(raw_image_path)
+    bg = process_hd_background(
+        raw_image_path,
+        category=story.get("category", "DEFAULT"),
+        title=story.get("title", ""),
+        story_id=str(story.get("id", f"slide_{slide_index}")),
+        metrics=story.get("metrics", [])
+    )
 
     overlay = Image.new("RGBA", HD_CARD_SIZE, (0, 0, 0, 0))
     draw_overlay = ImageDraw.Draw(overlay)

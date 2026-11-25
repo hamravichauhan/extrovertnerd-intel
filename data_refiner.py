@@ -196,6 +196,10 @@ def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False) -> Di
     # Pillar 4: Executive Direct Quotes
     story["key_quotes"] = extract_executive_quotes(f"{story.get('title', '')} {story.get('summary', '')}")
 
+    # Pillar 2 Visual Guarantee: If still lacking an image on disk, ensure high-def procedural visual
+    from procedural_visual import ensure_story_visual
+    ensure_story_visual(story)
+
     return story
 
 
