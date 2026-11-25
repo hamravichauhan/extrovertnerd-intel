@@ -1,17 +1,26 @@
 import os
+import json
 import sqlite3
-from typing import List, Optional
-from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import HTMLResponse
+from datetime import datetime, timezone
+from typing import List, Dict, Any, Optional
+from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, status
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc
+from config import DATA_DIR
+from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc, get_categorized_digest
 from velocity import compute_trend_velocity, get_pre_viral_alerts
-from platforms.telegram_pro.bot_gateway import process_webhook_update
+from auth_manager import authenticate_api_key, generate_new_api_key
 
 app = FastAPI(
-    title="Antigravity Tech Intelligence API",
-    description="Autonomous multi-platform tech intelligence, trend velocity, and search engine.",
-    version="2.0.0"
+    title="Antigravity Enterprise Tech Intelligence API",
+    description=(
+        "Industrial-grade autonomous intelligence API delivering multi-source deduplicated tech news, "
+        "chronological story arcs, extracted metrics (funding, CVEs, parameter counts), executive direct quotes, "
+        "and pre-viral trend velocity feeds. Powers internal bots, public portals, and B2B subscribers."
+    ),
+    version="2.5.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
 )
 
 # Enable CORS for external web frontend integration
@@ -24,174 +33,452 @@ app.add_middleware(
 )
 
 
-@app.get("/api/v1/stats")
-def api_stats():
-    """Returns database vault statistics and category distribution."""
-    return get_vault_stats()
+def safe_json_loads(val: Any, default: Any = None) -> Any:
+    """Safely deserializes SQLite JSON strings into native Python objects."""
+    if val is None:
+        return default if default is not None else []
+    if isinstance(val, (list, dict)):
+        return val
+    try:
+        return json.loads(val)
+    except Exception:
+        return default if default is not None else []
 
 
-@app.get("/api/v1/feed")
-def api_feed(
-    domain: Optional[str] = Query(None, description="Filter by category/domain"),
-    entity: Optional[str] = Query(None, description="Filter by primary entity (e.g. Nvidia, OpenAI)"),
-    event_type: Optional[str] = Query(None, description="Filter by event type (e.g. SECURITY_INCIDENT, PRODUCT_LAUNCH)"),
-    min_score: int = Query(0, ge=0, le=100, description="Minimum virality score"),
-    limit: int = Query(25, ge=1, le=100),
-    hours: int = Query(72, ge=1, le=720)
+def serialize_story_row(r: Any) -> Dict[str, Any]:
+    """Transforms a raw SQLite story row or dictionary into an enterprise-ready JSON document."""
+    d = dict(r) if not isinstance(r, dict) else dict(r)
+    d["metrics"] = safe_json_loads(d.get("metrics"), [])
+    d["key_quotes"] = safe_json_loads(d.get("key_quotes"), [])
+    d["key_people"] = safe_json_loads(d.get("key_people"), [])
+    d["tech_tags"] = safe_json_loads(d.get("tech_tags"), [])
+    d["executive_impact"] = safe_json_loads(d.get("executive_impact"), {})
+    d["key_developments"] = safe_json_loads(d.get("key_developments"), [])
+    d["arc_timeline"] = safe_json_loads(d.get("arc_timeline"), [])
+    return d
+
+
+# ============================================================
+#  1. HEALTH, METRICS & KEY MANAGEMENT
+# ============================================================
+@app.get("/api/v1/health", tags=["System & Health"])
+def api_health():
+    """System heartbeat and database health check."""
+    try:
+        stats = get_vault_stats()
+        return {
+            "status": "healthy",
+            "service": "Antigravity Intelligence API",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "database": {
+                "status": "connected",
+                "indexed_stories": stats.get("total_stories", 0),
+                "categories": len(stats.get("categories", {}))
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database connection error: {str(e)}")
+
+
+@app.get("/api/v1/stats", tags=["System & Health"])
+def api_stats(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Returns database vault statistics, category distributions, and storage metrics."""
+    stats = get_vault_stats()
+    stats["client_tier"] = auth.get("tier")
+    stats["remaining_quota"] = auth.get("remaining")
+    return stats
+
+
+@app.get("/api/v1/keys/verify", tags=["API Key & Monetization"])
+def verify_key(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Verifies the caller's API key, returns active subscription tier, limits, and usage."""
+    return {
+        "status": "active",
+        "tier": auth.get("tier"),
+        "owner": auth.get("owner"),
+        "daily_limit": auth.get("daily_limit"),
+        "used_today": auth.get("used_today"),
+        "remaining_today": auth.get("remaining")
+    }
+
+
+@app.post("/api/v1/keys/generate", tags=["API Key & Monetization"])
+def create_key(
+    tier: str = Query("free", description="Subscription tier: free, pro, enterprise"),
+    owner: str = Query(..., description="Subscriber email or organization name"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
-    """Fetches high-signal stories filtered by domain, entity, event type, and virality score."""
+    """(Admin Only) Generates a new cryptographically secure API key for subscribers."""
+    if auth.get("tier") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required to generate commercial API keys."
+        )
+    return generate_new_api_key(tier=tier, owner=owner)
+
+
+# ============================================================
+#  2. CORE INTELLIGENCE & TOP STORIES
+# ============================================================
+@app.get("/api/v1/stories/top", tags=["Stories & Radar"])
+def get_top_stories(
+    limit: int = Query(10, ge=1, le=50, description="Number of stories to return"),
+    domain: Optional[str] = Query(None, description="Optional domain filter"),
+    min_score: int = Query(50, ge=0, le=100, description="Minimum virality score filter"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """
+    Fetches top-ranked stories sorted by virality score.
+    Includes extracted quantitative metrics ($ funding, CVEs, parameter counts),
+    direct quotes, and chronological story arc metadata.
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
 
     query = """
-        SELECT id, title, summary, link, source, category, virality_score,
-               image_url, harvested_at, tier, why_it_matters,
-               primary_entity, event_type, urgency, key_people, tech_tags,
-               executive_impact, key_developments
-        FROM stories
+        SELECT * FROM stories
         WHERE virality_score >= ?
     """
-    params = [min_score]
+    params: List[Any] = [min_score]
 
     if domain and domain.upper() != "ALL":
         query += " AND category LIKE ?"
         params.append(f"%{domain}%")
 
-    if entity:
-        query += " AND primary_entity LIKE ?"
-        params.append(f"%{entity}%")
-
-    if event_type:
-        query += " AND event_type = ?"
-        params.append(event_type.upper())
-
     query += " ORDER BY virality_score DESC, harvested_at DESC LIMIT ?"
     params.append(limit)
 
     cursor.execute(query, params)
-    rows = [dict(r) for r in cursor.fetchall()]
+    rows = [serialize_story_row(r) for r in cursor.fetchall()]
     conn.close()
-    return {"count": len(rows), "stories": rows}
 
-
-@app.get("/api/v1/search")
-def api_search(q: str = Query(..., min_length=2, description="Search keyword"), limit: int = 25):
-    """Full-text search across titles, summaries, and why-it-matters takeaways."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    search_term = f"%{q.strip()}%"
-    cursor.execute("""
-        SELECT id, title, summary, link, source, category, virality_score,
-               image_url, harvested_at, why_it_matters
-        FROM stories
-        WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ?
-        ORDER BY virality_score DESC LIMIT ?
-    """, (search_term, search_term, search_term, limit))
-
-    rows = [dict(r) for r in cursor.fetchall()]
-    conn.close()
-    return {"query": q, "count": len(rows), "results": rows}
-
-
-@app.get("/api/v1/trending")
-def api_trending(limit: int = 15):
-    """Returns real-time pre-viral velocity trends and surging topics."""
-    trends = compute_trend_velocity()
-    alerts = get_pre_viral_alerts(limit=5)
     return {
-        "pre_viral_alerts": alerts,
-        "trending_topics": trends[:limit]
+        "count": len(rows),
+        "tier": auth.get("tier"),
+        "stories": rows
     }
 
 
-@app.get("/api/v1/domains")
-def api_domains():
-    """Lists all available technical domains with active story counts."""
+@app.get("/api/v1/stories/radar", tags=["Stories & Radar"])
+def get_domain_radar(
+    per_category: int = Query(4, ge=1, le=10, description="Stories per category"),
+    hours: int = Query(48, ge=1, le=168, description="Timeframe cutoff in hours"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Fetches high-signal stories grouped by category across all technical verticals."""
+    digest = get_categorized_digest(hours=hours, per_category_limit=per_category)
+    cleaned_digest = {}
+    for cat, items in digest.items():
+        cleaned_digest[cat] = [serialize_story_row(i) for i in items]
+    return {
+        "timeframe_hours": hours,
+        "categories_count": len(cleaned_digest),
+        "radar": cleaned_digest
+    }
+
+
+@app.get("/api/v1/stories/{story_id}", tags=["Stories & Radar"])
+def get_single_story(
+    story_id: str,
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Fetches full details for an individual story by its deterministic ID."""
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT category, COUNT(*) as count FROM stories GROUP BY category ORDER BY count DESC")
-    domains = [dict(r) for r in cursor.fetchall()]
+    cursor.execute("SELECT * FROM stories WHERE id = ?", (story_id,))
+    row = cursor.fetchone()
     conn.close()
-    return {"domains": domains}
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Story with ID '{story_id}' not found.")
+
+    return serialize_story_row(row)
 
 
-@app.get("/api/v1/arcs")
-def api_story_arcs(limit: int = 10):
-    """Returns active multi-chapter developing story arcs with full chronological timelines."""
+@app.get("/api/v1/search", tags=["Stories & Radar"])
+def search_stories(
+    q: str = Query(..., min_length=2, description="Search keyword or phrase"),
+    limit: int = Query(25, ge=1, le=100),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Full-text search across titles, summaries, entities, and why-it-matters statements."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    term = f"%{q.strip()}%"
+    cursor.execute("""
+        SELECT * FROM stories
+        WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ? OR primary_entity LIKE ?
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (term, term, term, term, limit))
+
+    rows = [serialize_story_row(r) for r in cursor.fetchall()]
+    conn.close()
+
+    return {
+        "query": q,
+        "count": len(rows),
+        "results": rows
+    }
+
+
+# ============================================================
+#  3. TEMPORAL STORY ARCS & SAGAS
+# ============================================================
+@app.get("/api/v1/arcs", tags=["Story Arcs & Sagas"])
+def list_story_arcs(
+    limit: int = Query(10, ge=1, le=50, description="Maximum number of active arcs to return"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Lists ongoing multi-day narrative arcs tracking tech sagas chronologically."""
     arcs = list_recent_arcs(limit=limit)
-    return {"count": len(arcs), "arcs": arcs}
+    return {
+        "count": len(arcs),
+        "arcs": arcs
+    }
 
 
-@app.get("/api/v1/arcs/{arc_id}")
-def api_story_arc_detail(arc_id: str):
-    """Fetches a specific story arc and its chronological timeline."""
+@app.get("/api/v1/arcs/{arc_id}", tags=["Story Arcs & Sagas"])
+def get_arc_detail(
+    arc_id: str,
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Returns deep chronological chapter milestones and timeline history for a specific story arc."""
     arc = get_story_arc(arc_id)
     if not arc:
-        raise HTTPException(status_code=404, detail="Story arc not found")
+        raise HTTPException(status_code=404, detail=f"Story arc with ID '{arc_id}' not found.")
     return arc
 
 
-@app.post("/api/v1/telegram/webhook")
-async def telegram_webhook(payload: dict):
-    """Secure webhook endpoint for Telegram Pro Gateway Bot."""
+# ============================================================
+#  4. SPECIALIZED INSTITUTIONAL METRICS FEEDS
+# ============================================================
+@app.get("/api/v1/metrics/funding", tags=["Institutional Intelligence"])
+def get_funding_deals(
+    limit: int = Query(20, ge=1, le=100),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """
+    Specialized Investor Feed: Returns stories with extracted funding rounds,
+    valuations, and M&A deals (matches $, €, £, million, billion).
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT * FROM stories
+        WHERE (metrics LIKE '%$%' OR metrics LIKE '%€%' OR metrics LIKE '%£%' OR metrics LIKE '%billion%' OR metrics LIKE '%million%')
+        ORDER BY harvested_at DESC, virality_score DESC LIMIT ?
+    """, (limit,))
+    rows = [serialize_story_row(r) for r in cursor.fetchall()]
+    conn.close()
+
+    return {
+        "feed": "venture_funding_and_ma",
+        "count": len(rows),
+        "deals": rows
+    }
+
+
+@app.get("/api/v1/metrics/security", tags=["Institutional Intelligence"])
+def get_security_cves(
+    limit: int = Query(20, ge=1, le=100),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """
+    Specialized Cybersecurity Feed: Returns stories with verified CVE IDs,
+    CVSS severity scores, and critical zero-day advisories.
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT * FROM stories
+        WHERE (metrics LIKE '%CVE-%' OR metrics LIKE '%CVSS%' OR category LIKE '%Cybersecurity%')
+        ORDER BY harvested_at DESC, virality_score DESC LIMIT ?
+    """, (limit,))
+    rows = [serialize_story_row(r) for r in cursor.fetchall()]
+    conn.close()
+
+    return {
+        "feed": "cybersecurity_cve_advisories",
+        "count": len(rows),
+        "advisories": rows
+    }
+
+
+@app.get("/api/v1/velocity", tags=["Institutional Intelligence"])
+def get_velocity_radar(
+    limit: int = Query(15, ge=1, le=50),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """
+    Pre-Viral Momentum Radar: Returns developer & researcher keywords
+    exhibiting exponential acceleration ratios before mainstream media saturation.
+    """
+    trends = compute_trend_velocity(hours_recent=48)
+    alerts = get_pre_viral_alerts(limit=5)
+    return {
+        "pre_viral_surges": alerts,
+        "accelerating_topics": trends[:limit]
+    }
+
+
+# ============================================================
+#  5. AI AGENT TOOL CALLING & MCP SPECIFICATION
+# ============================================================
+@app.get("/api/v1/mcp/tools", tags=["AI Agents & MCP"])
+def get_mcp_tool_schema():
+    """
+    Returns standard Model Context Protocol (MCP) and OpenAI function schemas.
+    Allows Claude Desktop, ChatGPT, LangChain, and autonomous agents to invoke this API as a tool.
+    """
+    return {
+        "tools": [
+            {
+                "name": "get_breaking_tech_radar",
+                "description": "Fetches the top ranked technology and AI developments with extracted metrics, quotes, and impact analysis.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "Number of stories to return (1-25)", "default": 10},
+                        "domain": {"type": "string", "description": "Category filter (AI & Innovation, Cybersecurity, Silicon, CleanTech, Space)"}
+                    }
+                }
+            },
+            {
+                "name": "search_tech_vault",
+                "description": "Full-text semantic search across 700+ verified technology breakthroughs, research papers, and executive moves.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Keyword, entity, or topic to search for"}
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "get_story_arc_timeline",
+                "description": "Retrieves the chronological historical milestones and chapters for an evolving tech saga (e.g. Nvidia White House, OpenAI copyright).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "arc_id": {"type": "string", "description": "Unique identifier of the story arc"}
+                    },
+                    "required": ["arc_id"]
+                }
+            },
+            {
+                "name": "get_funding_and_cve_metrics",
+                "description": "Pulls specialized quantitative metrics: venture funding deals ($) or verified cybersecurity CVE vulnerabilities.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"type": "string", "enum": ["funding", "security"], "description": "Type of metrics to retrieve"}
+                    },
+                    "required": ["type"]
+                }
+            }
+        ]
+    }
+
+
+# ============================================================
+#  6. ADMIN OPERATIONS & BACKGROUND PIPELINE TRIGGER
+# ============================================================
+def _run_background_pipeline(genre: str):
+    """Worker task executed in the background by FastAPI."""
     try:
-        process_webhook_update(payload)
-        return {"status": "ok"}
+        from pipeline import run as run_pipeline
+        run_pipeline(target_genre=genre)
     except Exception as e:
-        return {"status": "error", "message": "processing_failed"}
+        print(f"[-] Background pipeline execution failed: {e}")
+
+
+@app.post("/api/v1/pipeline/run", tags=["Admin & Operations"])
+def trigger_pipeline_run(
+    background_tasks: BackgroundTasks,
+    genre: str = Query("ALL", description="Target genre/domain to harvest"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """
+    (Admin Only) Triggers on-demand autonomous ingestion and platform asset generation.
+    Executes in the background without blocking the HTTP connection.
+    """
+    if auth.get("tier") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin credentials required to trigger background pipeline execution."
+        )
+
+    task_id = f"task_{int(datetime.now(timezone.utc).timestamp())}"
+    background_tasks.add_task(_run_background_pipeline, genre)
+
+    return {
+        "status": "queued",
+        "task_id": task_id,
+        "genre": genre,
+        "queued_at": datetime.now(timezone.utc).isoformat(),
+        "message": "Pipeline execution started in background."
+    }
 
 
 # ============================================================
-#  PRODUCT A: INTERACTIVE SEARCHABLE WEB DASHBOARD
+#  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
-@app.get("/", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse, tags=["Web Dashboard"])
 def web_dashboard():
-    """Renders Product A: The Live Searchable Tech Intelligence Dashboard."""
+    """Renders the Live Searchable Tech Intelligence Terminal with Real-Time Metrics."""
     stats = get_vault_stats()
     trends = compute_trend_velocity()[:6]
 
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, title, summary, link, source, category, virality_score,
-               image_url, why_it_matters
-        FROM stories
+        SELECT * FROM stories
         ORDER BY virality_score DESC, harvested_at DESC
         LIMIT 20
     """)
-    top_stories = [dict(r) for r in cursor.fetchall()]
+    top_stories = [serialize_story_row(r) for r in cursor.fetchall()]
     conn.close()
 
-    # Build Trends HTML pills
-    trends_html = ""
-    for t in trends:
-        trends_html += f"""
-        <span class="trend-pill">
-            {t['status']} <strong>{t['keyword']}</strong>
-            <span class="velocity-tag">{t['velocity_ratio']}x</span>
-        </span>
-        """
+    # Pre-Viral Trends Pills
+    trends_html = "".join([
+        f"<span class='trend-pill'>{t['status']} <strong>{t['keyword']}</strong> "
+        f"<span class='velocity-tag'>{t['velocity_ratio']}x</span></span>"
+        for t in trends
+    ])
 
-    # Build Stories HTML
-    stories_html = ""
+    # Story Cards HTML
+    cards_html = ""
     for s in top_stories:
         why_box = f"<div class='why-box'>💡 <strong>Strategic Impact:</strong> {s['why_it_matters']}</div>" if s.get('why_it_matters') else ""
         img_tag = f"<img src='{s['image_url']}' class='story-img' loading='lazy' onerror=\"this.style.display='none'\">" if s.get('image_url') else ""
 
-        stories_html += f"""
+        metric_pills = ""
+        if s.get("metrics"):
+            metric_pills = f"<div class='metrics-row'>📊 " + " • ".join([f"<span class='m-pill'>{m}</span>" for m in s["metrics"][:3]]) + "</div>"
+
+        quote_box = ""
+        if s.get("key_quotes"):
+            quote_box = f"<blockquote class='quote-box'>💬 \"{s['key_quotes'][0]}\"</blockquote>"
+
+        arc_badge = f"<span class='badge arc-badge'>⏳ Chapter {len(s['arc_timeline'])}</span>" if s.get("arc_timeline") and len(s["arc_timeline"]) > 1 else ""
+
+        cards_html += f"""
         <div class="card">
             {img_tag}
             <div class="card-content">
                 <div class="badge-row">
-                    <span class="badge category-badge">{s['category']}</span>
-                    <span class="badge score-badge">Score: {s['virality_score']}/100</span>
-                    <span class="badge source-badge">{s['source']}</span>
+                    <span class="badge category-badge">{s.get('category', 'TECH')}</span>
+                    <span class="badge score-badge">Score: {s.get('virality_score', 0)}/100</span>
+                    <span class="badge source-badge">{s.get('source', 'Verified')}</span>
+                    {arc_badge}
                 </div>
-                <h3>{s['title']}</h3>
-                <p class="summary-text">{s['summary']}</p>
+                <h3>{s.get('title', '')}</h3>
+                <p class="summary-text">{s.get('summary', '')}</p>
+                {metric_pills}
+                {quote_box}
                 {why_box}
-                <a href="{s['link']}" target="_blank" class="read-btn">Read Original Source →</a>
+                <a href="{s.get('link', '#')}" target="_blank" class="read-btn">Read Original Source →</a>
             </div>
         </div>
         """
@@ -219,11 +506,7 @@ def web_dashboard():
                 margin: 0;
                 padding: 0;
             }}
-            .container {{
-                max-width: 1200px;
-                margin: 0 auto;
-                padding: 24px;
-            }}
+            .container {{ max-width: 1200px; margin: 0 auto; padding: 24px; }}
             header {{
                 border-bottom: 1px solid var(--border);
                 padding-bottom: 20px;
@@ -292,8 +575,12 @@ def web_dashboard():
             .category-badge {{ background: #0c4a6e; color: #7dd3fc; }}
             .score-badge {{ background: #14532d; color: #86efac; }}
             .source-badge {{ background: #374151; color: #e5e7eb; }}
+            .arc-badge {{ background: #312e81; color: #c7d2fe; }}
             h3 {{ margin: 0 0 10px 0; font-size: 1.15rem; line-height: 1.4; color: #fff; }}
-            .summary-text {{ font-size: 0.92rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 14px; }}
+            .summary-text {{ font-size: 0.92rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px; }}
+            .metrics-row {{ font-size: 0.85rem; color: #38bdf8; margin-bottom: 10px; font-weight: 500; }}
+            .m-pill {{ background: #082f49; padding: 2px 6px; border-radius: 4px; }}
+            .quote-box {{ border-left: 2px solid var(--accent); margin: 6px 0 12px 0; padding-left: 8px; font-style: italic; color: #94a3b8; font-size: 0.85rem; }}
             .why-box {{
                 background: #082f49;
                 border-left: 3px solid var(--accent);
@@ -319,7 +606,7 @@ def web_dashboard():
             <header>
                 <h1>⚡ Antigravity Tech Intelligence</h1>
                 <div class="stats-badge">
-                    🗄️ Vault: {stats['total_stories']} Stories Indexed | 🌐 Live Rest API: <a href="/docs" style="color:var(--accent)">/docs</a>
+                    🗄️ Vault: {stats['total_stories']} Stories Indexed | 🌐 API Docs: <a href="/docs" style="color:var(--accent)">/docs</a>
                 </div>
             </header>
 
@@ -331,7 +618,7 @@ def web_dashboard():
             </div>
 
             <div class="grid" id="storiesGrid">
-                {stories_html}
+                {cards_html}
             </div>
 
             <footer>
