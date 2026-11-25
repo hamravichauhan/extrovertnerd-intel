@@ -33,6 +33,8 @@ data/downloads/
 data/visuals/
 data/exports/
 instagram_posts/
+static/cards/
+static/audio/
 
 # Logs & OS Crap
 *.log

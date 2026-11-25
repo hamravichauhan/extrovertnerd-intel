@@ -157,14 +157,19 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
         story_elements.append(Spacer(1, 6))
 
         for arc in active_arcs:
-            story_elements.append(Paragraph(f"<b>⏳ {arc['arc_title'].upper()}</b>", style_h2))
+            arc_name = arc.get('arc_title') or arc.get('name') or 'Developing Story Arc'
+            story_elements.append(Paragraph(f"<b>⏳ {arc_name.upper()}</b>", style_h2))
             if arc.get("summary_arc"):
                 story_elements.append(Paragraph(f"{arc['summary_arc']}", style_body))
 
             timeline = arc.get("timeline", [])
-            if timeline:
+            if timeline and isinstance(timeline, list):
                 for ch in timeline[-4:]:  # Show up to 4 most recent milestones
-                    story_elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;• <b>{ch['date']}</b> [{ch['source']}]: {ch['title']}", style_body))
+                    if isinstance(ch, dict):
+                        ch_date = ch.get('date', 'Recent')
+                        ch_source = ch.get('source', 'Wire')
+                        ch_title = ch.get('title', 'Milestone')
+                        story_elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;• <b>{ch_date}</b> [{ch_source}]: {ch_title}", style_body))
             story_elements.append(Spacer(1, 8))
         story_elements.append(Spacer(1, 10))
 
@@ -221,6 +226,10 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     doc.build(story_elements)
     print(f"📊 B2B Executive Intelligence Dossier generated: {pdf_path}")
     return pdf_path
+
+
+# Aliases for convenience
+generate_daily_report = generate_b2b_executive_report
 
 
 if __name__ == "__main__":

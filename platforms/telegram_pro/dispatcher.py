@@ -1,30 +1,37 @@
 import os
+import html
 import json
 import urllib.parse
 import requests
 from typing import List, Dict, Any, Optional
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN, get_channel_for_category, NICHE_CATALOG
+from platforms.telegram_pro.visual_card import generate_briefing_card
+from platforms.telegram_pro.share_sheet import build_share_payloads
 from security import mask_secret
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
 
 def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
-    """Builds interactive community reaction, discussion, and 1-tap share buttons for channel posts."""
+    """Builds interactive community reaction, audio briefing, bookmark, and 1-tap share buttons for channel posts."""
     title = story.get("title", "Tech News")
     link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
-    sid = story.get("id") or str(abs(hash(title)))[:10]
-    encoded_share_text = urllib.parse.quote(f"⚡ {title}\n\nVia @extrovertNerd_news_bot")
-    share_url = f"https://t.me/share/url?url={urllib.parse.quote(link)}&text={encoded_share_text}"
+    sid = str(story.get("id") or str(abs(hash(title))))[:12]
+    share_payloads = build_share_payloads(story)
 
     buttons = [
         [
-            {"text": "🔥 High Signal", "callback_data": f"rx_fire_{sid[:12]}"},
-            {"text": "💡 Insightful", "callback_data": f"rx_bulb_{sid[:12]}"},
-            {"text": "🚀 Share", "url": share_url}
+            {"text": "🔥 Signal", "callback_data": f"rx_fire_{sid}"},
+            {"text": "💡 Innovation", "callback_data": f"rx_bulb_{sid}"},
+            {"text": "⚠️ Overhyped", "callback_data": f"rx_hype_{sid}"}
         ],
         [
-            {"text": "🤖 Deep Dive in Bot", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid[:12]}"},
+            {"text": "🎙️ Audio Briefing", "url": f"https://t.me/extrovertNerd_news_bot?start=audio_{sid}"},
+            {"text": "🔬 Deep Dive Dossier", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid}"}
+        ],
+        [
+            {"text": "🚀 1-Tap Share", "url": share_payloads["telegram_url"]},
+            {"text": "🔖 Bookmark", "callback_data": f"bmk_{sid}"},
             {"text": "🔗 Source Wire", "url": link}
         ]
     ]
@@ -128,7 +135,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     cat = story.get("category", "TECH INTELLIGENCE").upper()
     title = story.get("title", "")
     summary = story.get("summary", "")
-    covered_by = story.get("covered_by", story.get("source", "Verified Source"))
+    covered_by = story.get("covered_by", story.get("source", "Verified Wire"))
     score = story.get("virality_score", 0)
     why = story.get("why_it_matters", "")
     link = story.get("link", "")
@@ -138,84 +145,75 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     key_devs = story.get("key_developments", [])
     exec_impact = story.get("executive_impact", {})
 
-    urgency_badge = "🚨 <b>[CRITICAL ALERT]</b>" if urgency == "CRITICAL" else f"⚡ <b>[{cat} RADAR]</b>"
+    urgency_badge = "🚨 <b>CRITICAL INTELLIGENCE</b>" if urgency == "CRITICAL" else f"⚡ <b>{cat}</b>"
 
-    msg = f"{urgency_badge} &nbsp;<i>Signal: {score}/100 | {event_type}</i>\n\n"
-    msg += f"<b>{title}</b>\n\n"
+    msg = f"{urgency_badge} &nbsp;|&nbsp; <code>Signal {score}/100</code> &nbsp;|&nbsp; <i>{event_type}</i>\n"
+    msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
+    msg += f"<b>{html.escape(title)}</b>\n\n"
 
-    # Fused Multi-Source Developments
-    if key_devs:
-        msg += "📑 <b>Key Developments:</b>\n"
-        for d in key_devs[:3]:
-            msg += f"• {d}\n"
-        msg += "\n"
+    # 30-Second Briefing / TL;DR
+    briefing_text = ""
+    if key_devs and isinstance(key_devs, list):
+        briefing_text = "\n".join([f"• {html.escape(str(d))}" for d in key_devs[:3]])
     elif summary:
-        msg += f"{summary}\n\n"
+        briefing_text = html.escape(summary)
 
-    # Quantitative Metrics & Hard Numbers
-    # Safely handle serialized fields
+    if briefing_text:
+        msg += f"⏱️ <b>30-SEC BRIEFING:</b>\n{briefing_text}\n\n"
+
+    # Extracted Hard Metrics (Clean structured badges)
     metrics = story.get("metrics")
     if isinstance(metrics, str):
         try:
-            import json
             metrics = json.loads(metrics)
         except Exception:
             metrics = [metrics]
     if metrics:
-        msg += f"📊 <b>Key Metrics:</b> {', '.join(metrics)}\n"
+        clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
+        msg += f"📊 <b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
 
     # Direct Executive Quotes
     quotes = story.get("key_quotes")
     if isinstance(quotes, str):
         try:
-            import json
             quotes = json.loads(quotes)
         except Exception:
             quotes = [quotes]
-    if quotes:
-        msg += f"💬 <i>\"{quotes[0]}\"</i>\n\n"
+    if quotes and len(quotes) > 0:
+        msg += f"💬 <b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
 
-    # 3-Way Executive Impact if available
-    exec_impact = story.get("executive_impact")
+    # Strategic / Engineering Impact
     if isinstance(exec_impact, str):
         try:
-            import json
             exec_impact = json.loads(exec_impact)
         except Exception:
             exec_impact = None
 
     if isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
-        msg += f"🛠️ <b>Engineering:</b> {exec_impact['developer_engineer']}\n"
-        msg += f"💼 <b>Investor:</b> {exec_impact.get('business_investor', why)}\n\n"
+        msg += f"🛠️ <b>ENGINEERING TAKEAWAY:</b>\n{html.escape(str(exec_impact['developer_engineer']))}\n\n"
     elif why:
-        msg += f"💡 <b>Strategic Impact:</b>\n{why}\n\n"
+        msg += f"💡 <b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
 
-    # Chronological Story Arc if part of an ongoing narrative
+    # Story Arc Tracker
     arc_timeline = story.get("arc_timeline")
     if isinstance(arc_timeline, str):
         try:
-            import json
             arc_timeline = json.loads(arc_timeline)
         except Exception:
             arc_timeline = []
     if arc_timeline and len(arc_timeline) > 1:
         chapter = story.get("arc_chapter", len(arc_timeline))
-        msg += f"⏳ <b>Story Arc:</b> Chapter {chapter} of {len(arc_timeline)}\n"
-        for ch in arc_timeline[:-1]:
+        msg += f"⏳ <b>STORY SAGA:</b> Chapter {chapter} of {len(arc_timeline)}\n"
+        for ch in arc_timeline[-2:]:
             if isinstance(ch, dict):
-                msg += f"   └ <i>{ch.get('date', 'Prior')}: {ch.get('title', '')[:55]}...</i>\n"
+                msg += f"   └ <i>{ch.get('date', 'Prior')}: {html.escape(str(ch.get('title', ''))[:50])}...</i>\n"
         msg += "\n"
 
-    if tags:
-        tag_line = " ".join([f"#{t.replace(' ', '').replace('&', '')}" for t in tags[:3]])
-        msg += f"🏷️ {tag_line}\n"
-
-    msg += f"📢 <b>Covered by:</b> {covered_by}\n"
+    msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
+    msg += f"📢 <b>Source:</b> {html.escape(covered_by)}"
     if link:
-        msg += f"🔗 <a href='{link}'>Direct Paper / Announcement Link</a>\n"
-
-    msg += "\n───────────────\n"
-    msg += "🔒 <i>ExtrovertNerd Pro Intelligence Feed</i>"
+        msg += f" &nbsp;|&nbsp; 🔗 <a href='{link}'>Direct Wire Link</a>"
+    msg += "\n🔒 <i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
 
@@ -256,6 +254,14 @@ def dispatch_high_signal_stories(
             alert_text = format_pro_alert(s)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
+
+            # Auto-generate dynamic dark-mode visual intelligence card if no custom photo
+            if not img_path or not os.path.exists(img_path):
+                try:
+                    img_path = generate_briefing_card(s)
+                except Exception as e:
+                    print(f"[-] Visual card generation notice: {e}")
+
             kb = build_channel_post_keyboard(s)
 
             success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)

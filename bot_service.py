@@ -1,13 +1,20 @@
-#!/usr/bin/env python3
 """
 ExtrovertNerd Enterprise Telegram Intelligence Bot Service
-Features:
- - Interactive Terminal Reader (/start, /help, /top, /arcs, /funding, /cve, /velocity)
+Next-Generation News Briefing & Intelligence Sharing Engine:
+ - Multi-Perspective Briefing Switcher (⏱️ 30s Scan | 🔬 Deep Teardown | 💼 Market & VC Impact)
+ - Studio-Grade AI Audio Narration & Voice Briefings (/voice, /podcast)
+ - Dark-Mode 1200x675 Visual Intelligence Social Cards (/card)
+ - Omni-Platform 1-Tap Share Sheet (Telegram, Twitter/𝕏, LinkedIn, WhatsApp, Markdown)
+ - Live Community Reaction & Consensus Polling (🔥 Signal | 💡 Innovation | ⚠️ Overhyped)
+ - Daily Morning Pulse & Evening Wrap Front-Page Editions (/morning_pulse, /evening_wrap)
+ - Interactive Paginated Card Deck Reader (/top)
+ - Direct B2B Institutional PDF Dossier Delivery (/pdf)
+ - Saved Bookmarks & Reading List (/saved, /bookmarks)
  - Natural Language Full-Text Search (/search <query>)
- - Deep-Dive Story Breakdowns (/start story_<id>)
+ - Deep-Dive Story Breakdowns (/start story_<id> & /start audio_<id>)
  - Inline Search Query Sharing (@extrovertNerd_news_bot <keyword>)
  - Personalized Alert Preferences (/alerts toggle buttons)
- - Native Telegram Stars Payments (sendInvoice XTR) & Single-Use Private Invite Links
+ - Native Telegram Stars Checkout (/vip)
  - Support Inquiry Routing to VIP Admin (/support <message>)
  - Admin Channel Broadcast Command (/broadcast <channel|all> <message>)
  - Real-Time System Health & Stats (/stats)
@@ -19,6 +26,7 @@ import time
 import html
 import json
 import sqlite3
+import urllib.parse
 import requests
 from typing import Dict, Any, List, Optional
 from dotenv import load_dotenv
@@ -36,10 +44,18 @@ from config import DATA_DIR
 from vault import get_db_connection, list_recent_arcs, get_vault_stats, get_story_arc
 from velocity import compute_trend_velocity
 from platforms.telegram_pro.config import NICHE_CATALOG
+from platforms.telegram_pro.audio_narrator import (
+    synthesize_story_audio,
+    synthesize_daily_briefing_audio,
+    send_telegram_audio,
+    send_telegram_voice
+)
+from platforms.telegram_pro.visual_card import generate_briefing_card
+from platforms.telegram_pro.share_sheet import build_share_payloads, build_share_sheet_keyboard
 
 
-def init_alerts_table():
-    """Initializes user notification preferences table in tech vault."""
+def init_bot_db():
+    """Initializes user notification preferences, bookmarks, and reactions tables in tech vault."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -52,11 +68,30 @@ def init_alerts_table():
         updated_at TEXT
     );
     """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS user_bookmarks (
+        user_id INTEGER,
+        story_id TEXT,
+        title TEXT,
+        link TEXT,
+        saved_at TEXT,
+        PRIMARY KEY (user_id, story_id)
+    );
+    """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS story_reactions (
+        story_id TEXT,
+        user_id INTEGER,
+        reaction_type TEXT,
+        created_at TEXT,
+        PRIMARY KEY (story_id, user_id, reaction_type)
+    );
+    """)
     conn.commit()
     conn.close()
 
 
-init_alerts_table()
+init_bot_db()
 
 
 def send_tg_message(chat_id: Any, text: str, reply_markup: Dict = None) -> bool:
@@ -80,6 +115,49 @@ def send_tg_message(chat_id: Any, text: str, reply_markup: Dict = None) -> bool:
         return False
 
 
+def send_tg_photo(chat_id: Any, photo_path: str, caption: str = "", reply_markup: Dict = None) -> bool:
+    """Sends a photo with HTML caption to Telegram."""
+    if not TELEGRAM_BOT_TOKEN or not os.path.exists(photo_path):
+        return False
+    url = f"{API_BASE}/sendPhoto"
+    data_payload = {
+        "chat_id": chat_id,
+        "caption": caption[:1020],
+        "parse_mode": "HTML"
+    }
+    if reply_markup:
+        data_payload["reply_markup"] = json.dumps(reply_markup)
+    try:
+        with open(photo_path, "rb") as f:
+            r = requests.post(url, data=data_payload, files={"photo": f}, timeout=15)
+        return r.status_code == 200
+    except Exception as e:
+        print(f"[-] Send photo error ({chat_id}): {e}")
+        return False
+
+
+def edit_tg_message(chat_id: Any, message_id: int, text: str, reply_markup: Dict = None) -> bool:
+    """Edits an existing Telegram message in place for smooth pagination."""
+    if not TELEGRAM_BOT_TOKEN:
+        return False
+    url = f"{API_BASE}/editMessageText"
+    payload = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    try:
+        r = requests.post(url, json=payload, timeout=8)
+        return r.status_code == 200
+    except Exception as e:
+        print(f"[-] Edit message error: {e}")
+        return False
+
+
 def answer_callback_query(callback_query_id: str, text: str = "", show_alert: bool = False):
     """Dismisses Telegram's loading spinner on button click."""
     url = f"{API_BASE}/answerCallbackQuery"
@@ -93,24 +171,32 @@ def answer_callback_query(callback_query_id: str, text: str = "", show_alert: bo
         pass
 
 
-def get_back_button() -> Dict[str, Any]:
-    return {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
+def get_back_button(target: str = "menu_main") -> Dict[str, Any]:
+    return {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": target}]]}
 
 
 def get_main_menu_keyboard() -> Dict[str, Any]:
-    """Generates the interactive tap-button menu."""
+    """Builds interactive inline keyboard for ExtrovertNerd bot."""
     return {
         "inline_keyboard": [
             [
-                {"text": "🔥 Top 10 Executive Briefing", "callback_data": "menu_top10"},
-                {"text": "⏳ Story Arcs (Sagas)", "callback_data": "menu_arcs"}
+                {"text": "🌅 Morning Pulse", "callback_data": "menu_briefing"},
+                {"text": "🔥 Top Stories Deck", "callback_data": "page_top_0_scan"}
             ],
             [
-                {"text": "💰 Venture Funding Deals", "callback_data": "menu_funding"},
-                {"text": "🛡️ Critical CVE Zero-Days", "callback_data": "menu_cve"}
+                {"text": "🎙️ Audio Podcast", "callback_data": "menu_podcast"},
+                {"text": "📄 Download PDF", "callback_data": "download_pdf"}
             ],
             [
-                {"text": "📈 Pre-Viral Velocity Radar", "callback_data": "menu_velocity"},
+                {"text": "⏳ Story Arcs (Sagas)", "callback_data": "menu_arcs"},
+                {"text": "💰 Venture Funding Deals", "callback_data": "menu_funding"}
+            ],
+            [
+                {"text": "🛡️ Critical CVE Zero-Days", "callback_data": "menu_cve"},
+                {"text": "📈 Pre-Viral Radar", "callback_data": "menu_velocity"}
+            ],
+            [
+                {"text": "🔖 Saved Bookmarks", "callback_data": "menu_saved"},
                 {"text": "🔔 Alert Preferences", "callback_data": "menu_alerts"}
             ],
             [
@@ -142,12 +228,57 @@ build_main_menu = get_main_menu_keyboard
 build_channels_menu = get_channels_menu_keyboard
 
 
+def get_story_reactions(story_id_prefix: str) -> Dict[str, int]:
+    """Returns reaction counts for a story."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT reaction_type, COUNT(*) FROM story_reactions
+        WHERE story_id LIKE ? GROUP BY reaction_type
+    """, (f"%{story_id_prefix}%",))
+    rows = cur.fetchall()
+    conn.close()
+    counts = {"fire": 0, "bulb": 0, "hype": 0}
+    for r in rows:
+        counts[r[0]] = r[1]
+    return counts
+
+
+def toggle_story_reaction(story_id_prefix: str, user_id: int, rx_type: str) -> (bool, Dict[str, int]):
+    """Toggles a user's reaction for a story and returns updated counts."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM stories WHERE id LIKE ? LIMIT 1", (f"%{story_id_prefix}%",))
+    row = cur.fetchone()
+    full_sid = str(row[0]) if row else story_id_prefix
+
+    cur.execute("SELECT 1 FROM story_reactions WHERE story_id = ? AND user_id = ? AND reaction_type = ?", (full_sid, user_id, rx_type))
+    exists = cur.fetchone()
+    if exists:
+        cur.execute("DELETE FROM story_reactions WHERE story_id = ? AND user_id = ? AND reaction_type = ?", (full_sid, user_id, rx_type))
+        added = False
+    else:
+        cur.execute("""
+            INSERT INTO story_reactions (story_id, user_id, reaction_type, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (full_sid, user_id, rx_type, time.strftime("%Y-%m-%d %H:%M:%S")))
+        added = True
+    conn.commit()
+    conn.close()
+    return added, get_story_reactions(full_sid)
+
+
 def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
     """Sends the welcome terminal card or routes deep links."""
-    if payload_arg and payload_arg.startswith("story_"):
-        story_token = payload_arg[6:].strip()
-        handle_story_deep_dive(chat_id, story_token)
-        return
+    if payload_arg:
+        if payload_arg.startswith("story_"):
+            story_token = payload_arg[6:].strip()
+            handle_story_deep_dive(chat_id, story_token)
+            return
+        elif payload_arg.startswith("audio_"):
+            story_token = payload_arg[6:].strip()
+            handle_audio_briefing(chat_id, story_token)
+            return
 
     stats = get_vault_stats()
     welcome_text = (
@@ -156,74 +287,583 @@ def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
         f"This terminal is powered autonomously by the ExtrovertNerd Intelligence Vault, "
         f"continuously indexing <b>{stats.get('total_stories', 0)} verified milestones</b> across "
         f"foundation AI, cybersecurity exploits, silicon compute, and venture capital.\n\n"
-        f"💡 <i>Tip: You can type <code>/search &lt;query&gt;</code> to search the database or use the menu below:</i>"
+        f"💡 <i>Tip: Tap <b>🌅 Morning Pulse</b> for an executive summary, <b>🔥 Top Stories Deck</b> to flip through stories like a mobile deck, or <b>🎙️ Audio Podcast</b> to listen!</i>"
     )
     send_tg_message(chat_id, welcome_text, reply_markup=get_main_menu_keyboard())
 
 
-def handle_top10(chat_id: Any):
-    """Fetches top ranked stories with metrics & impact."""
+def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan") -> str:
+    """
+    Renders structured news briefing from three specialized vantage points:
+     - 'scan': ⏱️ 30-Second Executive Scan (TL;DR bullets + metrics)
+     - 'deep': 🔬 Technical Architecture & Deep Teardown
+     - 'mkt':  💼 Market, VC Valuations & Competitive Impact
+    """
+    title = html.escape(story.get("title", ""))
+    cat = story.get("category", "Technology")
+    score = story.get("virality_score", 95)
+    source = html.escape(story.get("source", "Verified Wire"))
+    link = story.get("link") or "https://t.me/extrovertNerd_news_bot"
+    summary = story.get("summary", "")
+    why = story.get("why_it_matters", "")
+
+    # Parse key developments
+    key_devs = story.get("key_developments", [])
+    if isinstance(key_devs, str):
+        try:
+            key_devs = json.loads(key_devs)
+        except Exception:
+            key_devs = []
+
+    # Parse metrics
+    metrics = story.get("metrics")
+    if isinstance(metrics, str):
+        try:
+            metrics = json.loads(metrics)
+        except Exception:
+            metrics = [metrics]
+
+    # Parse quotes
+    quotes = story.get("key_quotes")
+    if isinstance(quotes, str):
+        try:
+            quotes = json.loads(quotes)
+        except Exception:
+            quotes = [quotes]
+
+    # Parse executive impact
+    exec_impact = story.get("executive_impact")
+    if isinstance(exec_impact, str):
+        try:
+            exec_impact = json.loads(exec_impact)
+        except Exception:
+            exec_impact = {}
+
+    if perspective == "deep":
+        msg = f"🔬 <b>TECHNICAL TEARDOWN & DEEP ARCHITECTURE</b>\n"
+        msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        msg += f"⚡ <b>{title}</b>\n"
+        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+
+        if key_devs and isinstance(key_devs, list):
+            msg += "📑 <b>KEY DEVELOPMENTS:</b>\n"
+            for d in key_devs[:3]:
+                msg += f"• {html.escape(str(d))}\n"
+            msg += "\n"
+        elif summary:
+            msg += f"📑 <b>TECHNICAL SUMMARY:</b>\n{html.escape(summary)}\n\n"
+
+        if metrics:
+            clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
+            msg += f"📊 <b>EXTRACTED METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+
+        if quotes and len(quotes) > 0:
+            msg += f"💬 <b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
+
+        if isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
+            msg += f"🛠️ <b>ENGINEERING TAKEAWAY:</b>\n{html.escape(str(exec_impact['developer_engineer']))}\n\n"
+        elif why:
+            msg += f"💡 <b>STRATEGIC IMPACT:</b>\n{html.escape(why)}\n\n"
+
+        # Story saga tracker
+        arc_timeline = story.get("arc_timeline")
+        if isinstance(arc_timeline, str):
+            try:
+                arc_timeline = json.loads(arc_timeline)
+            except Exception:
+                arc_timeline = []
+        if arc_timeline and len(arc_timeline) > 1:
+            msg += f"⏳ <b>STORY SAGA:</b> Chapter {len(arc_timeline)} of ongoing narrative\n\n"
+
+    elif perspective == "mkt":
+        msg = f"💼 <b>MARKET, VC VALUATIONS & COMPETITIVE IMPACT</b>\n"
+        msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        msg += f"⚡ <b>{title}</b>\n"
+        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+
+        if metrics:
+            clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
+            msg += f"💰 <b>DEAL & RUN-RATE SIGNALS:</b>\n{' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+
+        if isinstance(exec_impact, dict) and exec_impact.get("business_investor"):
+            msg += f"💼 <b>INVESTOR / VC PERSPECTIVE:</b>\n{html.escape(str(exec_impact['business_investor']))}\n\n"
+        elif why:
+            msg += f"💡 <b>MARKET SIGNIFICANCE:</b>\n{html.escape(why)}\n\n"
+
+        msg += (
+            "🎯 <b>COMPETITIVE IMPLICATIONS:</b>\n"
+            "• Accelerates enterprise migration towards modern primitives.\n"
+            "• Puts pricing pressure on legacy incumbent solutions.\n\n"
+        )
+
+    else:  # Default: 'scan' (30-Sec Executive Briefing)
+        msg = f"⚡ <b>EXECUTIVE 30-SEC BRIEFING</b>\n"
+        msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        msg += f"<b>{title}</b>\n"
+        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+
+        if summary:
+            msg += f"⏱️ <b>TAKEAWAYS:</b>\n{html.escape(summary)}\n\n"
+
+        if metrics:
+            clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
+            msg += f"📊 <b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+
+        if why:
+            msg += f"💡 <b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
+
+    msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
+    if link:
+        msg += f"🔗 <a href='{link}'>Read Direct Wire Source</a>\n"
+    msg += "🔒 <i>ExtrovertNerd Tech Intelligence</i>"
+    return msg
+
+
+def handle_paged_top(
+    chat_id: Any,
+    page: int = 0,
+    perspective: str = "scan",
+    message_id: Optional[int] = None
+):
+    """
+    Renders an interactive multi-perspective paginated briefing reader.
+    Allows users to flip through top stories like a mobile slide deck and switch vantage points in-place.
+    """
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
+    cur = conn.cursor()
+    cur.execute("""
         SELECT * FROM stories
         ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
     """)
-    rows = cursor.fetchall()
+    rows = cur.fetchall()
     conn.close()
 
-    msg = "🔥 <b>TOP 5 EXECUTIVE BRIEFING & HIGH-SIGNAL WIRE</b>\n───────────────\n\n"
-    for r in rows:
+    if not rows:
+        send_tg_message(chat_id, "⏳ No stories currently in vault.", reply_markup=get_back_button())
+        return
+
+    total = len(rows)
+    page = max(0, min(page, total - 1))
+    r = dict(rows[page])
+    sid = str(r["id"])
+
+    # Render body according to perspective
+    msg_body = render_briefing_perspective(r, perspective=perspective)
+    header_line = f"🔥 <b>STORY [{page + 1} / {total}]</b> &nbsp;|&nbsp; <i>Perspective: {perspective.upper()}</i>\n\n"
+    full_msg = header_line + msg_body
+
+    # Navigation indices
+    prev_idx = page - 1 if page > 0 else total - 1
+    next_idx = page + 1 if page < total - 1 else 0
+
+    # Get reaction counters
+    rx = get_story_reactions(sid[:12])
+
+    # Perspective switcher buttons (highlight active)
+    def p_btn(p_key, label):
+        is_active = (p_key == perspective)
+        tag = f"• {label} •" if is_active else label
+        return {"text": tag, "callback_data": f"page_top_{page}_{p_key}"}
+
+    nav_keyboard = {
+        "inline_keyboard": [
+            # Row 1: Perspective Switcher
+            [
+                p_btn("scan", "⏱️ 30s Scan"),
+                p_btn("deep", "🔬 Deep Dive"),
+                p_btn("mkt", "💼 Market & VC")
+            ],
+            # Row 2: Live Community Reactions
+            [
+                {"text": f"🔥 Signal ({rx['fire']})", "callback_data": f"rx_fire_{sid[:12]}_{page}_{perspective}"},
+                {"text": f"💡 Innovation ({rx['bulb']})", "callback_data": f"rx_bulb_{sid[:12]}_{page}_{perspective}"},
+                {"text": f"⚠️ Overhype ({rx['hype']})", "callback_data": f"rx_hype_{sid[:12]}_{page}_{perspective}"}
+            ],
+            # Row 3: Flip Deck Navigation
+            [
+                {"text": "⬅️ Prev", "callback_data": f"page_top_{prev_idx}_{perspective}"},
+                {"text": f"📍 {page + 1} of {total}", "callback_data": "noop"},
+                {"text": "Next ➡️", "callback_data": f"page_top_{next_idx}_{perspective}"}
+            ],
+            # Row 4: Multimedia & Sharing
+            [
+                {"text": "🎙️ Audio (45s)", "callback_data": f"play_audio_{sid[:12]}"},
+                {"text": "🖼️ Visual Card", "callback_data": f"view_card_{sid[:12]}"},
+                {"text": "🚀 1-Tap Share", "callback_data": f"menu_share_{sid[:12]}_{page}"},
+                {"text": "🔖 Bookmark", "callback_data": f"bmk_{sid[:12]}"}
+            ],
+            # Row 5: Navigation
+            [
+                {"text": "🌅 Morning Pulse", "callback_data": "menu_briefing"},
+                {"text": "⬅️ Main Menu", "callback_data": "menu_main"}
+            ]
+        ]
+    }
+
+    if message_id:
+        edit_tg_message(chat_id, message_id, full_msg, reply_markup=nav_keyboard)
+    else:
+        send_tg_message(chat_id, full_msg, reply_markup=nav_keyboard)
+
+
+def handle_top10(chat_id: Any):
+    """Wrapper for top deck reader."""
+    handle_paged_top(chat_id, page=0, perspective="scan")
+
+
+def handle_daily_briefing(chat_id: Any):
+    """Renders the executive morning round-up digest with anchor buttons."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT * FROM stories
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
+    """)
+    rows = cur.fetchall()
+    conn.close()
+
+    date_str = time.strftime("%A, %d %B %Y", time.gmtime())
+    msg = (
+        f"🌅 <b>EXTROVERTNERD MORNING PULSE</b>\n"
+        f"📅 <i>{date_str}</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"Here are today's top 5 high-signal technology breakthroughs indexed by our autonomous vault:\n\n"
+    )
+
+    buttons = []
+    num_emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+
+    for idx, r in enumerate(rows):
+        emoji = num_emojis[idx] if idx < len(num_emojis) else f"#{idx+1}"
+        cat = r["category"]
         title = html.escape(r["title"])
         score = r["virality_score"]
-        cat = r["category"]
-        source = r["source"]
-        why = r["why_it_matters"]
 
-        msg += f"⚡ <b>{title}</b>\n"
-        msg += f"   <i>Signal: {score}/100 | {cat}</i>\n"
-
+        msg += f"{emoji} <b>[{cat}]</b>\n"
+        msg += f"<b>{title}</b>\n"
         if r["metrics"]:
             try:
                 m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
                 if m_list:
-                    msg += f"📊 <b>Metrics:</b> {html.escape(', '.join(m_list))}\n"
+                    msg += f"   📊 <code>{', '.join(m_list[:3])}</code>\n"
             except Exception:
                 pass
+        msg += f"   <i>Signal: {score}/100 | {r['source']}</i>\n\n"
 
-        if why:
-            msg += f"💡 <i>{why}</i>\n"
+        buttons.append([{"text": f"{emoji} Read: {title[:32]}...", "callback_data": f"page_top_{idx}_scan"}])
 
-        if r["link"]:
-            msg += f"🔗 <a href='{r['link']}'>Read on {source}</a>\n"
-        msg += "\n"
+    buttons.append([
+        {"text": "📖 Flip Through Deck ➡️", "callback_data": "page_top_0_scan"},
+        {"text": "🎙️ Listen to Podcast", "callback_data": "menu_podcast"}
+    ])
+    buttons.append([
+        {"text": "📄 Download PDF Dossier", "callback_data": "download_pdf"},
+        {"text": "⬅️ Main Menu", "callback_data": "menu_main"}
+    ])
 
+    send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
+
+
+def handle_audio_briefing(chat_id: Any, story_token: str):
+    """Synthesizes and sends 30-45s spoken audio voice note for a story."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM stories WHERE id LIKE ? OR title LIKE ? LIMIT 1", (f"%{story_token}%", f"%{story_token}%"))
+    row = cur.fetchone()
+    conn.close()
+
+    if not row:
+        send_tg_message(chat_id, "⚠️ Story not found for audio narration.", reply_markup=get_back_button())
+        return
+
+    story = dict(row)
+    send_tg_message(chat_id, "🎙️ <i>Synthesizing studio-grade executive voice briefing...</i>")
+
+    mp3_path = synthesize_story_audio(story)
+    if not mp3_path or not os.path.exists(mp3_path):
+        send_tg_message(chat_id, "❌ Audio synthesizer is currently busy or offline. Please try again shortly.", reply_markup=get_back_button())
+        return
+
+    caption = (
+        f"🎙️ <b>EXTROVERTNERD AUDIO BRIEFING</b>\n\n"
+        f"⚡ <b>{html.escape(story.get('title', ''))}</b>\n\n"
+        f"<i>Signal: {story.get('virality_score', 95)}/100 | {story.get('category', 'Tech')}</i>\n"
+        f"🔒 <i>ExtrovertNerd Audio Intelligence</i>"
+    )
+
+    send_telegram_audio(
+        chat_id=chat_id,
+        audio_path=mp3_path,
+        caption=caption,
+        title=story.get("title", "Executive Briefing")[:40],
+        performer="ExtrovertNerd Tech Intelligence"
+    )
+
+
+def handle_voice_podcast(chat_id: Any):
+    """Synthesizes and delivers daily executive podcast for Top 5 stories."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT * FROM stories
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    if not rows:
+        send_tg_message(chat_id, "⏳ No stories in vault to compile podcast.", reply_markup=get_back_button())
+        return
+
+    send_tg_message(chat_id, "🎙️ <i>Compiling today's Daily Morning Pulse Podcast (60s)...</i>")
+
+    mp3_path = synthesize_daily_briefing_audio(rows)
+    if not mp3_path or not os.path.exists(mp3_path):
+        send_tg_message(chat_id, "❌ Podcast synthesizer error. Please try again later.", reply_markup=get_back_button())
+        return
+
+    date_str = time.strftime("%A, %d %b %Y", time.gmtime())
+    caption = (
+        f"🎙️ <b>EXTROVERTNERD DAILY PODCAST</b>\n"
+        f"📅 <i>{date_str}</i>\n\n"
+        f"Executive spoken summary of today's top breakthrough technology milestones across AI, CVEs, and infrastructure.\n\n"
+        f"🔒 <i>ExtrovertNerd Audio Intelligence</i>"
+    )
+
+    send_telegram_audio(
+        chat_id=chat_id,
+        audio_path=mp3_path,
+        caption=caption,
+        title=f"Daily Pulse ({date_str})",
+        performer="ExtrovertNerd Daily Intelligence"
+    )
+
+
+def handle_card_preview(chat_id: Any, story_token: str):
+    """Generates and delivers dark-mode 1200x675 visual intelligence social card."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM stories WHERE id LIKE ? OR title LIKE ? LIMIT 1", (f"%{story_token}%", f"%{story_token}%"))
+    row = cur.fetchone()
+    conn.close()
+
+    if not row:
+        send_tg_message(chat_id, "⚠️ Story not found.", reply_markup=get_back_button())
+        return
+
+    story = dict(row)
+    card_path = generate_briefing_card(story)
+
+    caption = (
+        f"🖼️ <b>EXTROVERTNERD VISUAL INTELLIGENCE CARD</b>\n\n"
+        f"<b>{html.escape(story.get('title', ''))}</b>\n\n"
+        f"<i>Signal: {story.get('virality_score', 95)}/100 &nbsp;|&nbsp; {story.get('category', 'Tech')}</i>\n"
+        f"🔗 <a href='{story.get('link', '')}'>Source Wire</a>"
+    )
+
+    kb = {
+        "inline_keyboard": [
+            [
+                {"text": "🎙️ Audio Briefing", "callback_data": f"play_audio_{str(story.get('id', ''))[:12]}"},
+                {"text": "🚀 1-Tap Share", "callback_data": f"menu_share_{str(story.get('id', ''))[:12]}_0"}
+            ],
+            [
+                {"text": "⬅️ Back to Deck", "callback_data": "page_top_0_scan"}
+            ]
+        ]
+    }
+
+    send_tg_photo(chat_id, card_path, caption=caption, reply_markup=kb)
+
+
+def handle_share_menu(chat_id: Any, story_token: str, return_page: int = 0, message_id: Optional[int] = None):
+    """Renders the omni-platform 1-tap share sheet menu for a story."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM stories WHERE id LIKE ? OR title LIKE ? LIMIT 1", (f"%{story_token}%", f"%{story_token}%"))
+    row = cur.fetchone()
+    conn.close()
+
+    if not row:
+        send_tg_message(chat_id, "⚠️ Story not found.", reply_markup=get_back_button())
+        return
+
+    story = dict(row)
+    title = html.escape(story.get("title", ""))
+    sid = str(story.get("id"))[:12]
+
+    msg = (
+        f"🚀 <b>OMNI-PLATFORM 1-TAP SHARE SHEET</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<b>{title}</b>\n\n"
+        f"Select a network below to share pre-formatted quotes, metrics, and deep-link access with one tap:"
+    )
+
+    kb = build_share_sheet_keyboard(story, back_callback=f"page_top_{return_page}_scan")
+
+    if message_id:
+        edit_tg_message(chat_id, message_id, msg, reply_markup=kb)
+    else:
+        send_tg_message(chat_id, msg, reply_markup=kb)
+
+
+def handle_copy_markdown(chat_id: Any, story_token: str):
+    """Outputs a clean Markdown block ready to copy for Slack, Discord, or Notion."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM stories WHERE id LIKE ? OR title LIKE ? LIMIT 1", (f"%{story_token}%", f"%{story_token}%"))
+    row = cur.fetchone()
+    conn.close()
+
+    if not row:
+        send_tg_message(chat_id, "⚠️ Story not found.")
+        return
+
+    story = dict(row)
+    payloads = build_share_payloads(story)
+
+    msg = (
+        f"📋 <b>MARKDOWN SNIPPET (Tap to Copy):</b>\n\n"
+        f"<code>{html.escape(payloads['markdown_snippet'])}</code>\n\n"
+        f"<i>Paste directly into Slack, Discord, Notion, or internal memos.</i>"
+    )
     send_tg_message(chat_id, msg, reply_markup=get_back_button())
+
+
+def handle_bookmark_toggle(user_id: int, story_id_prefix: str) -> bool:
+    """Toggles saving a story to the user's bookmarks list."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, title, link FROM stories WHERE id LIKE ? LIMIT 1", (f"%{story_id_prefix}%",))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        return False
+
+    sid, title, link = str(row[0]), row[1], row[2]
+    cur.execute("SELECT 1 FROM user_bookmarks WHERE user_id = ? AND story_id = ?", (user_id, sid))
+    exists = cur.fetchone()
+
+    if exists:
+        cur.execute("DELETE FROM user_bookmarks WHERE user_id = ? AND story_id = ?", (user_id, sid))
+        conn.commit()
+        conn.close()
+        return False  # Unsaved
+    else:
+        cur.execute("""
+            INSERT INTO user_bookmarks (user_id, story_id, title, link, saved_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (user_id, sid, title, link, time.strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+        conn.close()
+        return True  # Saved
+
+
+def handle_saved_bookmarks(chat_id: Any, user_id: int):
+    """Displays the user's saved reading list with direct jump buttons."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT story_id, title, link, saved_at FROM user_bookmarks
+        WHERE user_id = ? ORDER BY saved_at DESC LIMIT 10
+    """, (user_id,))
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        msg = (
+            "🔖 <b>SAVED INTELLIGENCE BOOKMARKS</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            "Your reading list is currently empty.\n\n"
+            "💡 <i>Tip: Tap the <b>🔖 Bookmark</b> button under any story or channel alert to save it here for later offline review!</i>"
+        )
+        send_tg_message(chat_id, msg, reply_markup=get_back_button())
+        return
+
+    msg = f"🔖 <b>YOUR SAVED READING LIST ({len(rows)} Stories)</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
+    buttons = []
+    for idx, r in enumerate(rows):
+        sid = r["story_id"]
+        t = html.escape(r["title"])
+        msg += f"{idx+1}. <b>{t}</b>\n   <i>Saved: {r['saved_at']}</i>\n\n"
+        buttons.append([{"text": f"📖 {t[:34]}...", "callback_data": f"deep_{sid[:12]}"}])
+
+    buttons.append([{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}])
+    send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
+
+
+def handle_download_pdf(chat_id: Any):
+    """Generates and delivers the latest Executive Intelligence PDF dossier directly to the chat."""
+    send_tg_message(chat_id, "📄 <i>Compiling institutional B2B Executive Intelligence Dossier...</i>")
+    try:
+        from report_generator import generate_daily_report
+        pdf_path = generate_daily_report()
+        if pdf_path and os.path.exists(pdf_path):
+            url = f"{API_BASE}/sendDocument"
+            date_str = time.strftime("%Y-%m-%d")
+            caption = (
+                f"📄 <b>EXTROVERTNERD EXECUTIVE INTELLIGENCE DOSSIER</b>\n"
+                f"📅 <i>Edition: {date_str}</i>\n\n"
+                f"Complete B2B institutional briefing compiled autonomously by the ExtrovertNerd vault.\n"
+                f"🔒 <i>ExtrovertNerd Tech Intelligence</i>"
+            )
+            with open(pdf_path, "rb") as f:
+                r = requests.post(url, data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}, files={"document": f}, timeout=30)
+            if r.status_code == 200:
+                return
+    except Exception as e:
+        print(f"[-] PDF compilation/delivery error: {e}")
+
+    send_tg_message(chat_id, "⚠️ Failed to compile PDF dossier. Please try again shortly.", reply_markup=get_back_button())
 
 
 def handle_arcs(chat_id: Any):
-    """Sends active developing story arcs."""
-    arcs = list_recent_arcs(limit=3)
+    """Sends active multi-day developing story arcs."""
+    arcs = list_recent_arcs(limit=5)
+    msg = "⏳ <b>DEVELOPING STORY ARCS (CHRONICLES)</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     if not arcs:
-        send_tg_message(chat_id, "⏳ No active developing story arcs right now.", reply_markup=get_back_button())
+        msg += "No multi-day developing story arcs recorded yet.\n"
+        send_tg_message(chat_id, msg, reply_markup=get_back_button())
         return
 
-    msg = "⏳ <b>ACTIVE DEVELOPING STORY ARCS (CHRONOLOGICAL SAGAS)</b>\n───────────────\n\n"
-    for arc in arcs:
-        title = html.escape(arc["arc_title"])
-        count = arc["chapter_count"]
-        msg += f"📌 <b>{title}</b> ({count} Chapters)\n"
-        timeline = arc.get("timeline", [])
-        if timeline:
-            for ch in timeline[-3:]:
-                msg += f"   └ <i>{ch.get('date', 'Prior')} [{ch.get('source', 'Wire')}]: {html.escape(ch.get('title', '')[:55])}...</i>\n"
+    buttons = []
+    for a in arcs:
+        msg += f"• <b>{html.escape(a['name'])}</b>\n"
+        msg += f"   <i>{a['total_chapters']} chapters | Primary: {a['primary_entity']}</i>\n\n"
+        buttons.append([{"text": f"📜 View: {a['name'][:30]}...", "callback_data": f"arc_{a['arc_id']}"}])
+
+    buttons.append([{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}])
+    send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
+
+
+def handle_story_arc_detail(chat_id: Any, arc_id: str):
+    """Renders chronological chapters for a story arc."""
+    arc_data = get_story_arc(arc_id)
+    if not arc_data:
+        send_tg_message(chat_id, "⚠️ Story arc not found.", reply_markup=get_back_button("menu_arcs"))
+        return
+
+    meta = arc_data.get("metadata", {})
+    chapters = arc_data.get("chapters", [])
+
+    msg = f"⏳ <b>STORY SAGA: {html.escape(meta.get('name', 'Chronicle'))}</b>\n"
+    msg += f"Entity: <b>{meta.get('primary_entity')}</b> | Category: <i>{meta.get('category')}</i>\n"
+    msg += f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+
+    for c in chapters:
+        msg += f"<b>Chapter {c['chapter']}: {html.escape(c['title'])}</b>\n"
+        msg += f"📅 <i>{c['date']}</i> | Signal: {c['score']}/100\n"
+        if c.get("metrics"):
+            msg += f"📊 <code>{', '.join(c['metrics'])}</code>\n"
+        if c.get("link"):
+            msg += f"🔗 <a href='{c['link']}'>Read Chapter Wire</a>\n"
         msg += "\n"
 
-    send_tg_message(chat_id, msg, reply_markup=get_back_button())
+    send_tg_message(chat_id, msg, reply_markup=get_back_button("menu_arcs"))
 
 
 def handle_funding(chat_id: Any):
-    """Sends latest venture funding rounds and M&A."""
+    """Sends latest venture capital and funding rounds."""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
@@ -234,7 +874,7 @@ def handle_funding(chat_id: Any):
     rows = cursor.fetchall()
     conn.close()
 
-    msg = "💰 <b>LATEST VENTURE FUNDING & M&A ROUNDS</b>\n───────────────\n\n"
+    msg = "💰 <b>LATEST VENTURE FUNDING & M&A ROUNDS</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     if not rows:
         msg += "No recent funding rounds recorded in current cycle.\n"
     else:
@@ -265,7 +905,7 @@ def handle_cve(chat_id: Any):
     rows = cursor.fetchall()
     conn.close()
 
-    msg = "🛡️ <b>CRITICAL CVE ZERO-DAYS & SECURITY WIRE</b>\n───────────────\n\n"
+    msg = "🛡️ <b>CRITICAL CVE ZERO-DAYS & SECURITY WIRE</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     if not rows:
         msg += "No active CVE advisories in current harvest.\n"
     else:
@@ -285,7 +925,7 @@ def handle_cve(chat_id: Any):
 def handle_velocity(chat_id: Any):
     """Sends trending pre-viral topics."""
     trends = compute_trend_velocity()[:6]
-    msg = "📈 <b>PRE-VIRAL MOMENTUM RADAR</b>\n───────────────\n\n"
+    msg = "📈 <b>PRE-VIRAL MOMENTUM RADAR</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     msg += "Topics exhibiting exponential mention acceleration across developer wires before mainstream media saturation:\n\n"
     for t in trends:
         msg += f"• <b>{t['keyword']}</b> — {t['status']} (<code>{t['velocity_ratio']}x speedup</code>)\n"
@@ -297,7 +937,7 @@ def handle_channels_directory(chat_id: Any):
     """Sends full directory of the 6 specialized Telegram channels."""
     msg = (
         "📢 <b>EXTROVERTNERD INTELLIGENCE NETWORK DIRECTORY</b>\n"
-        "───────────────\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "Join our specialized niche intelligence feeds:\n\n"
         "🤖 <b>1. AI & Foundation Models</b>\n"
         "   └ arXiv preprints, model releases, compute benchmarks\n\n"
@@ -338,7 +978,7 @@ def handle_search(chat_id: Any, query: str):
         send_tg_message(chat_id, msg, reply_markup=get_back_button())
         return
 
-    msg = f"🔍 <b>SEARCH RESULTS FOR:</b> <code>{html.escape(clean_query)}</code>\n───────────────\n\n"
+    msg = f"🔍 <b>SEARCH RESULTS FOR:</b> <code>{html.escape(clean_query)}</code>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     for r in rows:
         msg += f"⚡ <b>{html.escape(r['title'])}</b>\n"
         msg += f"   <i>{r['category']} | Signal: {r['virality_score']}/100</i>\n"
@@ -369,39 +1009,25 @@ def handle_story_deep_dive(chat_id: Any, story_token: str):
         return
 
     r = dict(row)
-    msg = f"🔬 <b>INTELLIGENCE DEEP-DIVE DOSSIER</b>\n───────────────\n\n"
-    msg += f"<b>{html.escape(r['title'])}</b>\n"
-    msg += f"<i>Signal: {r['virality_score']}/100 | {r['category']} | {r['source']}</i>\n\n"
+    deep_text = render_briefing_perspective(r, perspective="deep")
+    sid = str(r["id"])[:12]
 
-    if r.get("summary"):
-        msg += f"<b>Executive Summary:</b>\n{html.escape(r['summary'])}\n\n"
-
-    if r.get("metrics"):
-        try:
-            m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
-            if m_list:
-                msg += f"📊 <b>Extracted Hard Metrics:</b>\n"
-                for m in m_list:
-                    msg += f"• <code>{html.escape(m)}</code>\n"
-                msg += "\n"
-        except Exception:
-            pass
-
-    if r.get("key_quotes"):
-        try:
-            q_list = json.loads(r["key_quotes"]) if isinstance(r["key_quotes"], str) else r["key_quotes"]
-            if q_list:
-                msg += f"💬 <b>Direct Quotes:</b>\n<i>\"{html.escape(q_list[0])}\"</i>\n\n"
-        except Exception:
-            pass
-
-    if r.get("why_it_matters"):
-        msg += f"💡 <b>Strategic Importance:</b>\n{html.escape(r['why_it_matters'])}\n\n"
-
-    if r.get("link"):
-        msg += f"🔗 <a href='{r['link']}'>Direct Announcement / Paper Link</a>\n"
-
-    send_tg_message(chat_id, msg, reply_markup=get_back_button())
+    kb = {
+        "inline_keyboard": [
+            [
+                {"text": "🎙️ Audio Briefing", "callback_data": f"play_audio_{sid}"},
+                {"text": "🖼️ Visual Card", "callback_data": f"view_card_{sid}"}
+            ],
+            [
+                {"text": "🚀 1-Tap Share", "callback_data": f"menu_share_{sid}_0"},
+                {"text": "🔖 Bookmark", "callback_data": f"bmk_{sid}"}
+            ],
+            [
+                {"text": "⬅️ Back to Deck", "callback_data": "page_top_0_scan"}
+            ]
+        ]
+    }
+    send_tg_message(chat_id, deep_text, reply_markup=kb)
 
 
 def get_user_alert_prefs(user_id: int) -> Dict[str, int]:
@@ -442,7 +1068,7 @@ def handle_alerts_menu(chat_id: Any, user_id: int):
     prefs = get_user_alert_prefs(user_id)
     msg = (
         "🔔 <b>BREAKING INTELLIGENCE ALERT PREFERENCES</b>\n"
-        "───────────────\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Customize which breaking news topics trigger direct DM notifications from the bot:\n\n"
         "<i>Tap a category below to toggle notifications ON or OFF:</i>"
     )
@@ -478,10 +1104,9 @@ def send_stars_invoice(chat_id: Any, user_id: int, niche_key: str = "ALL_ACCESS"
     try:
         r = requests.post(url, json=payload, timeout=10)
         if r.status_code != 200:
-            # Fallback note if stars not active on bot token
             fallback_msg = (
                 f"👑 <b>{spec['title']} Subscription</b>\n"
-                f"───────────────\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"Price: <b>${spec['price_usd']}/month</b> ({spec.get('stars', 750)} Telegram Stars)\n\n"
                 f"To complete your subscription, access the channel directly using the link below:\n\n"
                 f"👉 <a href='{spec.get('invite_link', '')}'>Open {spec['title']}</a>"
@@ -495,7 +1120,7 @@ def handle_support_info(chat_id: Any):
     """Explains how to send a support inquiry or message admin."""
     msg = (
         "💬 <b>SUPPORT & ADMIN CONTACT DESK</b>\n"
-        "───────────────\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "Have a question, feedback, or custom intelligence request?\n\n"
         "Simply send a message starting with <b>/support</b> followed by your text:\n\n"
         "<i>Example:</i>\n"
@@ -510,7 +1135,7 @@ def handle_support_forward(sender_chat_id: Any, user_name: str, username: str, q
     clean_user = f"@{username}" if username else f"User {user_name}"
     admin_alert = (
         f"📩 <b>NEW SUPPORT INQUIRY RECEIVED</b>\n"
-        f"───────────────\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<b>From:</b> {clean_user} (ID: <code>{sender_chat_id}</code>)\n"
         f"<b>Time:</b> {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}\n\n"
         f"<b>Message:</b>\n{html.escape(query_text)}\n\n"
@@ -531,7 +1156,7 @@ def handle_admin_broadcast(chat_id: Any, target: str, message: str):
     """Broadcasts an announcement to the selected channel or all channels."""
     broadcast_text = (
         f"📢 <b>[EXTROVERTNERD OFFICIAL BROADCAST]</b>\n"
-        f"───────────────\n\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"{html.escape(message)}\n\n"
         f"<i>Broadcasted by Engineering Desk</i>"
     )
@@ -542,7 +1167,6 @@ def handle_admin_broadcast(chat_id: Any, target: str, message: str):
     elif target.upper() in NICHE_CATALOG:
         targets = [NICHE_CATALOG[target.upper()]["channel_id"]]
     else:
-        # Check if chat ID directly provided
         targets = [target]
 
     success_count = 0
@@ -558,7 +1182,7 @@ def handle_admin_stats(chat_id: Any):
     stats = get_vault_stats()
     msg = (
         "📊 <b>EXTROVERTNERD NETWORK TELEMETRY</b>\n"
-        "───────────────\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"• <b>Total Verified Stories:</b> {stats.get('total_stories', 0)}\n"
         f"• <b>Active Story Arcs:</b> {stats.get('active_arcs', 0)}\n"
         f"• <b>Subscribed Email Readers:</b> {stats.get('total_subscribers', 0)}\n"
@@ -663,12 +1287,85 @@ def run_bot_service():
                     cb_id = cb["id"]
                     cb_data = cb.get("data", "")
                     sender_id = cb["from"]["id"]
+                    msg_id = cb.get("message", {}).get("message_id")
                     answer_callback_query(cb_id)
 
-                    if cb_data.startswith("rx_"):
-                        # User reacted to a channel post
-                        rx_type = "High Signal 🔥" if "fire" in cb_data else "Insightful 💡"
-                        answer_callback_query(cb_id, text=f"Noted! Marked as {rx_type}", show_alert=False)
+                    if cb_data == "noop":
+                        continue
+
+                    # Multi-perspective and paged deck router: page_top_{page}_{perspective}
+                    elif cb_data.startswith("page_top_"):
+                        parts = cb_data.split("_")
+                        target_page = int(parts[2]) if len(parts) > 2 else 0
+                        perspective = parts[3] if len(parts) > 3 else "scan"
+                        handle_paged_top(sender_id, page=target_page, perspective=perspective, message_id=msg_id)
+
+                    # Reaction toggling: rx_{type}_{sid}_{page}_{perspective}
+                    elif cb_data.startswith("rx_"):
+                        parts = cb_data.split("_")
+                        rx_type = parts[1]
+                        story_token = parts[2] if len(parts) > 2 else ""
+                        page_num = int(parts[3]) if len(parts) > 3 else 0
+                        persp = parts[4] if len(parts) > 4 else "scan"
+
+                        added, counts = toggle_story_reaction(story_token, sender_id, rx_type)
+                        emoji_map = {"fire": "🔥 High Signal", "bulb": "💡 Breakthrough", "hype": "⚠️ Overhyped"}
+                        rx_label = emoji_map.get(rx_type, rx_type)
+                        feedback = f"✅ You marked this story as {rx_label}!" if added else f"Removed reaction."
+                        answer_callback_query(cb_id, text=feedback, show_alert=False)
+
+                        # Re-render card with updated reaction counters if in deck view
+                        if msg_id:
+                            handle_paged_top(sender_id, page=page_num, perspective=persp, message_id=msg_id)
+
+                    # Audio playback: play_audio_{sid}
+                    elif cb_data.startswith("play_audio_"):
+                        story_token = cb_data[11:]
+                        handle_audio_briefing(sender_id, story_token)
+
+                    # Visual card: view_card_{sid}
+                    elif cb_data.startswith("view_card_"):
+                        story_token = cb_data[10:]
+                        handle_card_preview(sender_id, story_token)
+
+                    # Share sheet menu: menu_share_{sid}_{page}
+                    elif cb_data.startswith("menu_share_"):
+                        parts = cb_data.split("_")
+                        story_token = parts[2]
+                        page_num = int(parts[3]) if len(parts) > 3 else 0
+                        handle_share_menu(sender_id, story_token, return_page=page_num, message_id=msg_id)
+
+                    # Copy Markdown snippet: copy_md_{sid}
+                    elif cb_data.startswith("copy_md_"):
+                        story_token = cb_data[8:]
+                        handle_copy_markdown(sender_id, story_token)
+
+                    # Bookmark toggle
+                    elif cb_data.startswith("bmk_"):
+                        story_token = cb_data[4:]
+                        saved = handle_bookmark_toggle(sender_id, story_token)
+                        feedback = "🔖 Saved to your bookmarks list! Use /saved to view." if saved else "❌ Removed from your bookmarks."
+                        answer_callback_query(cb_id, text=feedback, show_alert=True)
+
+                    # Deep dive
+                    elif cb_data.startswith("deep_"):
+                        story_token = cb_data[5:]
+                        handle_story_deep_dive(sender_id, story_token)
+
+                    # Arc detail
+                    elif cb_data.startswith("arc_"):
+                        arc_id = cb_data[4:]
+                        handle_story_arc_detail(sender_id, arc_id)
+
+                    # Standard menus
+                    elif cb_data == "menu_briefing":
+                        handle_daily_briefing(sender_id)
+                    elif cb_data == "menu_podcast":
+                        handle_voice_podcast(sender_id)
+                    elif cb_data == "menu_saved":
+                        handle_saved_bookmarks(sender_id, sender_id)
+                    elif cb_data == "download_pdf":
+                        handle_download_pdf(sender_id)
                     elif cb_data == "menu_top10":
                         handle_top10(sender_id)
                     elif cb_data == "menu_arcs":
@@ -710,7 +1407,6 @@ def run_bot_service():
                         vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
                         invite_link = NICHE_CATALOG["ALL_ACCESS"].get("invite_link", "https://t.me/+iVNY5Qu7BDpjNmQ9")
                         try:
-                            # Generate single-use link
                             res = requests.post(f"{API_BASE}/createChatInviteLink", json={
                                 "chat_id": vip_ch,
                                 "name": f"VIP: {user_first[:15]}",
@@ -735,6 +1431,16 @@ def run_bot_service():
                         parts = text.split(maxsplit=1)
                         arg = parts[1] if len(parts) > 1 else ""
                         handle_start(chat_id, user_first, payload_arg=arg)
+                    elif text.startswith("/today") or text.startswith("/briefing") or text.startswith("/morning_pulse"):
+                        handle_daily_briefing(chat_id)
+                    elif text.startswith("/voice") or text.startswith("/podcast"):
+                        handle_voice_podcast(chat_id)
+                    elif text.startswith("/saved") or text.startswith("/bookmarks"):
+                        handle_saved_bookmarks(chat_id, user.get("id", chat_id))
+                    elif text.startswith("/top"):
+                        handle_paged_top(chat_id, page=0, perspective="scan")
+                    elif text.startswith("/pdf"):
+                        handle_download_pdf(chat_id)
                     elif text.startswith("/help"):
                         handle_start(chat_id, user_first)
                     elif text.startswith("/search"):
@@ -742,8 +1448,6 @@ def run_bot_service():
                         handle_search(chat_id, q)
                     elif text.startswith("/alerts"):
                         handle_alerts_menu(chat_id, user.get("id", chat_id))
-                    elif text.startswith("/today") or text.startswith("/top"):
-                        handle_top10(chat_id)
                     elif text.startswith("/arc"):
                         handle_arcs(chat_id)
                     elif text.startswith("/funding"):
