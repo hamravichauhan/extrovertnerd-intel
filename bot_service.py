@@ -71,12 +71,20 @@ def get_main_menu_keyboard() -> Dict[str, Any]:
     }
 
 
+def get_back_button() -> Dict[str, Any]:
+    return {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
+
+
 def get_channels_menu_keyboard() -> Dict[str, Any]:
-    """Generates keyboard buttons representing each specialized channel."""
+    """Generates keyboard buttons representing each specialized channel with direct join links."""
     from platforms.telegram_pro.config import NICHE_CATALOG
     buttons = []
     for key, spec in NICHE_CATALOG.items():
-        buttons.append([{"text": spec.get("title", key), "callback_data": f"chan_{key}"}])
+        link = spec.get("invite_link")
+        if link:
+            buttons.append([{"text": f"👉 Join {spec.get('title', key)}", "url": link}])
+        else:
+            buttons.append([{"text": spec.get("title", key), "callback_data": f"chan_{key}"}])
     buttons.append([{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}])
     return {"inline_keyboard": buttons}
 
@@ -143,8 +151,7 @@ def handle_top10(chat_id: Any):
             msg += f"🔗 <a href='{r['link']}'>Read on {source}</a>\n"
         msg += "\n"
 
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_arcs(chat_id: Any):
@@ -165,8 +172,7 @@ def handle_arcs(chat_id: Any):
                 msg += f"   └ <i>{ch['date']} [{ch['source']}]: {html.escape(ch['title'][:55])}...</i>\n"
         msg += "\n"
 
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_funding(chat_id: Any):
@@ -198,8 +204,7 @@ def handle_funding(chat_id: Any):
                 msg += f"   🔗 <a href='{r['link']}'>Source</a>\n"
             msg += "\n"
 
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_cve(chat_id: Any):
@@ -229,8 +234,7 @@ def handle_cve(chat_id: Any):
                     pass
             msg += f"   {html.escape(r['summary'][:110])}...\n\n"
 
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_velocity(chat_id: Any):
@@ -241,8 +245,7 @@ def handle_velocity(chat_id: Any):
     for t in trends:
         msg += f"• <b>{t['keyword']}</b> — {t['status']} (<code>{t['velocity_ratio']}x speedup</code>)\n"
 
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_channels_directory(chat_id: Any):
@@ -264,8 +267,7 @@ def handle_channels_directory(chat_id: Any):
         "👑 <b>6. ExtrovertNerd VIP (Master Radar)</b>\n"
         "   └ Daily visual carousels, PDF dossiers, and master briefings\n"
     )
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_channels_menu_keyboard())
 
 
 def handle_support_info(chat_id: Any):
@@ -279,8 +281,7 @@ def handle_support_info(chat_id: Any):
         "<code>/support I would like to suggest a new AI research source</code>\n\n"
         "Your message will be routed directly to the ExtrovertNerd engineering desk!"
     )
-    back_button = {"inline_keyboard": [[{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}]]}
-    send_tg_message(chat_id, msg, reply_markup=back_button)
+    send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
 
 def handle_support_forward(sender_chat_id: Any, user_name: str, username: str, query_text: str):

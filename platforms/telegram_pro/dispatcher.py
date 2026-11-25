@@ -7,11 +7,48 @@ from security import mask_secret
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
 
-def send_telegram_alert(channel_id: str, text: str) -> bool:
-    """Safely dispatches an alert to a private Telegram channel with isolated error handling."""
+def send_telegram_alert(
+    channel_id: str,
+    text: str,
+    image_path: Optional[str] = None,
+    image_url: Optional[str] = None
+) -> bool:
+    """Safely dispatches an alert (with photo if available) to a private Telegram channel."""
     if not TELEGRAM_PRO_BOT_TOKEN or not channel_id:
         return False
 
+    # Try photo dispatch if image is available
+    if image_path and os.path.exists(image_path):
+        try:
+            url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
+            caption = text[:1020]
+            with open(image_path, "rb") as f:
+                res = requests.post(
+                    url,
+                    data={"chat_id": channel_id, "caption": caption, "parse_mode": "HTML"},
+                    files={"photo": f},
+                    timeout=12
+                )
+            if res.status_code == 200:
+                return True
+        except Exception as e:
+            print(f"[-] Photo dispatch error ({channel_id}): {e}")
+
+    elif image_url and (image_url.startswith("http://") or image_url.startswith("https://")):
+        try:
+            url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
+            caption = text[:1020]
+            res = requests.post(
+                url,
+                json={"chat_id": channel_id, "photo": image_url, "caption": caption, "parse_mode": "HTML"},
+                timeout=10
+            )
+            if res.status_code == 200:
+                return True
+        except Exception:
+            pass
+
+    # Fallback to standard formatted text message
     url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": channel_id,
@@ -128,13 +165,19 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     return msg
 
 
-def dispatch_high_signal_stories(stories: List[Dict[str, Any]], min_score: int = 65) -> Dict[str, int]:
+def dispatch_high_signal_stories(
+    stories: List[Dict[str, Any]],
+    min_score: int = 50,
+    max_per_channel: int = 4
+) -> Dict[str, Any]:
     """
     Scans analyzed stories and routes high-signal stories to their designated niche channel.
     Operates in isolated sandbox: errors on one channel never affect other channels or the main pipeline.
     """
-    stats = {"routed": 0, "skipped_no_channel": 0, "failed": 0}
+    stats = {"routed": 0, "skipped_no_channel": 0, "failed": 0, "by_channel": {}}
 
+    # Group qualified stories by channel
+    channel_buckets: Dict[str, List[Dict[str, Any]]] = {}
     for story in stories:
         score = story.get("virality_score", 0)
         if score < min_score:
@@ -142,22 +185,34 @@ def dispatch_high_signal_stories(stories: List[Dict[str, Any]], min_score: int =
 
         category = story.get("category", "")
         channel_id = get_channel_for_category(category)
-
         if not channel_id:
             stats["skipped_no_channel"] += 1
             continue
 
-        alert_text = format_pro_alert(story)
-        success = send_telegram_alert(channel_id, alert_text)
+        channel_buckets.setdefault(channel_id, []).append(story)
 
-        if success:
-            stats["routed"] += 1
-            # Also mirror to ALL_ACCESS VIP channel if configured
-            vip_channel = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
-            if vip_channel and vip_channel != channel_id:
-                send_telegram_alert(vip_channel, alert_text)
-        else:
-            stats["failed"] += 1
+    # Sort each bucket by virality score descending and dispatch top stories
+    vip_channel = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
+
+    for ch_id, ch_stories in channel_buckets.items():
+        sorted_stories = sorted(ch_stories, key=lambda s: s.get("virality_score", 0), reverse=True)
+        top_slice = sorted_stories[:max_per_channel]
+
+        for s in top_slice:
+            alert_text = format_pro_alert(s)
+            img_path = s.get("image_path")
+            img_url = s.get("image_url") or s.get("lead_image_url")
+
+            success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url)
+            if success:
+                stats["routed"] += 1
+                stats["by_channel"][ch_id] = stats["by_channel"].get(ch_id, 0) + 1
+
+                # Also mirror top 1 per channel to ALL_ACCESS VIP channel
+                if vip_channel and vip_channel != ch_id and s == top_slice[0]:
+                    send_telegram_alert(vip_channel, alert_text, image_path=img_path, image_url=img_url)
+            else:
+                stats["failed"] += 1
 
     return stats
 
