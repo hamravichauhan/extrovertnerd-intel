@@ -42,7 +42,7 @@ def dispatch_twitter_thread(
         try:
             res = requests.post(
                 TWITTER_WEBHOOK_URL,
-                json={"thread": tweets, "source": "Antigravity Intelligence Engine"},
+                json={"thread": tweets, "source": "ExtrovertNerd Intelligence Engine"},
                 timeout=15
             )
             if res.status_code in (200, 201, 204):

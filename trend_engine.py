@@ -28,7 +28,7 @@ def get_live_search_keywords():
     try:
         yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y/%m/%d')
         wiki_url = f"https://en.wikipedia.org/api/rest_v1/feed/featured/{yesterday}"
-        headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Antigravity/2.0"}
+        headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ExtrovertNerd/2.0"}
         resp = requests.get(wiki_url, headers=headers, timeout=5)
         if resp.status_code == 200:
             data = resp.json()

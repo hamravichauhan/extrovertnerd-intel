@@ -104,7 +104,7 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     story_elements = []
 
     # 1. Header / Cover Block
-    story_elements.append(Paragraph(f"<b>ANTIGRAVITY INTELLIGENCE GROUP</b> | EXECUTIVE DOSSIER", style_cover_sub))
+    story_elements.append(Paragraph(f"<b>EXTROVERTNERD INTELLIGENCE GROUP</b> | EXECUTIVE DOSSIER", style_cover_sub))
     story_elements.append(Paragraph(f"GLOBAL TECH & AI RADAR REPORT", style_cover_title))
     story_elements.append(Paragraph(f"<b>Edition:</b> {date_str} &nbsp;|&nbsp; <b>Publisher:</b> {PAGE_HANDLE} &nbsp;|&nbsp; <b>Distribution:</b> Proprietary & Confidential", style_cover_sub))
     story_elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor('#0284C7'), spaceAfter=15))
@@ -216,7 +216,7 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     # Footer note
     story_elements.append(Spacer(1, 20))
     story_elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#E2E8F0'), spaceAfter=10))
-    story_elements.append(Paragraph(f"<i>Prepared autonomously by Antigravity Intelligence Engine. Confidential B2B subscriber dossier. Contact: {PAGE_HANDLE}</i>", style_body))
+    story_elements.append(Paragraph(f"<i>Prepared autonomously by ExtrovertNerd Intelligence Engine. Confidential B2B subscriber dossier. Contact: {PAGE_HANDLE}</i>", style_body))
 
     doc.build(story_elements)
     print(f"📊 B2B Executive Intelligence Dossier generated: {pdf_path}")

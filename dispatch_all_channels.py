@@ -18,8 +18,9 @@ from intelligence import cluster_and_enrich_stories
 from data_refiner import batch_refine_high_signal_stories
 from procedural_visual import ensure_story_visual
 from platforms.telegram_pro.config import NICHE_CATALOG, get_channel_for_category
-from platforms.telegram_pro.dispatcher import format_pro_alert, send_telegram_alert
+from platforms.telegram_pro.dispatcher import format_pro_alert, send_telegram_alert, build_channel_post_keyboard, send_telegram_document
 from vault import init_vault, save_stories_to_vault
+from report_generator import generate_b2b_executive_report
 
 
 def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
@@ -97,8 +98,9 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
             alert_text = format_pro_alert(s)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
+            kb = build_channel_post_keyboard(s)
 
-            ok = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url)
+            ok = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if ok:
                 delivered += 1
                 print(f"   ✅ Posted: {s.get('title')[:55]}...")
@@ -108,6 +110,24 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
 
         stats[spec_key] = delivered
         print()
+
+    # Also deliver B2B Executive Dossier PDF to VIP Channel
+    vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
+    if vip_ch:
+        print(f"📄 Delivering Daily Executive Dossier PDF to VIP Channel ({vip_ch})...")
+        try:
+            pdf_path = generate_b2b_executive_report()
+            caption = (
+                "👑 <b>EXTROVERTNERD VIP EXECUTIVE BRIEFING DOSSIER</b>\n"
+                "───────────────\n"
+                "Proprietary deep-dive intelligence report covering verified milestones, "
+                "venture funding rounds, and zero-day vulnerabilities across the global technology landscape."
+            )
+            doc_ok = send_telegram_document(vip_ch, pdf_path, caption=caption)
+            if doc_ok:
+                print("   ✅ Delivered Executive PDF Dossier to VIP Channel!")
+        except Exception as pdf_err:
+            print(f"   [-] PDF dossier delivery notice: {pdf_err}")
 
     print("=" * 65)
     print(" 🎉 DISPATCH COMPLETE! SUMMARY OF POSTS DELIVERED:")

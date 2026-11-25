@@ -41,7 +41,7 @@ def _load_keys() -> Dict[str, Dict[str, Any]]:
     default_keys = {
         "agy_free_dev_001": {
             "tier": "free",
-            "owner": "community_dev@antigravity.ai",
+            "owner": "community_dev@extrovertnerd.io",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "daily_limit": TIER_LIMITS["free"]
         },
@@ -59,7 +59,7 @@ def _load_keys() -> Dict[str, Dict[str, Any]]:
         },
         "agy_admin_master_secret": {
             "tier": "admin",
-            "owner": "system_admin@antigravity.ai",
+            "owner": "system_admin@extrovertnerd.io",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "daily_limit": TIER_LIMITS["admin"]
         }

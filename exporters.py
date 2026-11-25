@@ -224,7 +224,7 @@ def export_daily_newsletter(
 
     html_lines.extend([
         "<div class='footer'>",
-        f"<p>Curated automatically with Antigravity Intelligence Engine for {PAGE_HANDLE}.</p>",
+        f"<p>Curated automatically with ExtrovertNerd Intelligence Engine for {PAGE_HANDLE}.</p>",
         "</div></body></html>"
     ])
 

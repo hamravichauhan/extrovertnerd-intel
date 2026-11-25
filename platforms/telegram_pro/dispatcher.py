@@ -1,19 +1,44 @@
 import os
+import json
+import urllib.parse
 import requests
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN, get_channel_for_category, NICHE_CATALOG
 from security import mask_secret
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
 
+def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
+    """Builds interactive community reaction, discussion, and 1-tap share buttons for channel posts."""
+    title = story.get("title", "Tech News")
+    link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
+    sid = story.get("id") or str(abs(hash(title)))[:10]
+    encoded_share_text = urllib.parse.quote(f"⚡ {title}\n\nVia @extrovertNerd_news_bot")
+    share_url = f"https://t.me/share/url?url={urllib.parse.quote(link)}&text={encoded_share_text}"
+
+    buttons = [
+        [
+            {"text": "🔥 High Signal", "callback_data": f"rx_fire_{sid[:12]}"},
+            {"text": "💡 Insightful", "callback_data": f"rx_bulb_{sid[:12]}"},
+            {"text": "🚀 Share", "url": share_url}
+        ],
+        [
+            {"text": "🤖 Deep Dive in Bot", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid[:12]}"},
+            {"text": "🔗 Source Wire", "url": link}
+        ]
+    ]
+    return {"inline_keyboard": buttons}
+
+
 def send_telegram_alert(
     channel_id: str,
     text: str,
     image_path: Optional[str] = None,
-    image_url: Optional[str] = None
+    image_url: Optional[str] = None,
+    reply_markup: Optional[Dict[str, Any]] = None
 ) -> bool:
-    """Safely dispatches an alert (with photo if available) to a private Telegram channel."""
+    """Safely dispatches an alert (with photo and inline buttons if available) to a private Telegram channel."""
     if not TELEGRAM_PRO_BOT_TOKEN or not channel_id:
         return False
 
@@ -22,10 +47,14 @@ def send_telegram_alert(
         try:
             url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
             caption = text[:1020]
+            data_payload = {"chat_id": channel_id, "caption": caption, "parse_mode": "HTML"}
+            if reply_markup:
+                data_payload["reply_markup"] = json.dumps(reply_markup)
+
             with open(image_path, "rb") as f:
                 res = requests.post(
                     url,
-                    data={"chat_id": channel_id, "caption": caption, "parse_mode": "HTML"},
+                    data=data_payload,
                     files={"photo": f},
                     timeout=12
                 )
@@ -38,11 +67,11 @@ def send_telegram_alert(
         try:
             url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
             caption = text[:1020]
-            res = requests.post(
-                url,
-                json={"chat_id": channel_id, "photo": image_url, "caption": caption, "parse_mode": "HTML"},
-                timeout=10
-            )
+            payload = {"chat_id": channel_id, "photo": image_url, "caption": caption, "parse_mode": "HTML"}
+            if reply_markup:
+                payload["reply_markup"] = reply_markup
+
+            res = requests.post(url, json=payload, timeout=10)
             if res.status_code == 200:
                 return True
         except Exception:
@@ -56,6 +85,8 @@ def send_telegram_alert(
         "parse_mode": "HTML",
         "disable_web_page_preview": False
     }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
 
     try:
         res = requests.post(url, json=payload, timeout=8)
@@ -66,6 +97,29 @@ def send_telegram_alert(
             return False
     except Exception as e:
         print(f"[-] Telegram dispatch error for channel {channel_id}: {e}")
+        return False
+
+
+def send_telegram_document(
+    channel_id: str,
+    document_path: str,
+    caption: str = ""
+) -> bool:
+    """Dispatches an executive PDF dossier or file directly to a Telegram channel."""
+    if not TELEGRAM_PRO_BOT_TOKEN or not channel_id or not os.path.exists(document_path):
+        return False
+    try:
+        url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendDocument"
+        with open(document_path, "rb") as f:
+            res = requests.post(
+                url,
+                data={"chat_id": channel_id, "caption": caption[:1020], "parse_mode": "HTML"},
+                files={"document": f},
+                timeout=25
+            )
+        return res.status_code == 200
+    except Exception as e:
+        print(f"[-] Telegram document dispatch error ({channel_id}): {e}")
         return False
 
 
@@ -161,7 +215,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         msg += f"🔗 <a href='{link}'>Direct Paper / Announcement Link</a>\n"
 
     msg += "\n───────────────\n"
-    msg += "🔒 <i>Antigravity Pro Intelligence Feed</i>"
+    msg += "🔒 <i>ExtrovertNerd Pro Intelligence Feed</i>"
     return msg
 
 
@@ -202,15 +256,16 @@ def dispatch_high_signal_stories(
             alert_text = format_pro_alert(s)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
+            kb = build_channel_post_keyboard(s)
 
-            success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url)
+            success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if success:
                 stats["routed"] += 1
                 stats["by_channel"][ch_id] = stats["by_channel"].get(ch_id, 0) + 1
 
                 # Also mirror top 1 per channel to ALL_ACCESS VIP channel
                 if vip_channel and vip_channel != ch_id and s == top_slice[0]:
-                    send_telegram_alert(vip_channel, alert_text, image_path=img_path, image_url=img_url)
+                    send_telegram_alert(vip_channel, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             else:
                 stats["failed"] += 1
 

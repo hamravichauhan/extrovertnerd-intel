@@ -12,7 +12,7 @@ from velocity import compute_trend_velocity, get_pre_viral_alerts
 from auth_manager import authenticate_api_key, generate_new_api_key, get_key_quota_info
 
 app = FastAPI(
-    title="Antigravity Enterprise Tech Intelligence API",
+    title="ExtrovertNerd Enterprise Tech Intelligence API",
     description=(
         "Industrial-grade autonomous intelligence API delivering multi-source deduplicated tech news, "
         "chronological story arcs, extracted metrics (funding, CVEs, parameter counts), executive direct quotes, "
@@ -83,7 +83,7 @@ def api_health():
         stats = get_vault_stats()
         return {
             "status": "healthy",
-            "service": "Antigravity Intelligence API",
+            "service": "ExtrovertNerd Intelligence API",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "database": {
                 "status": "connected",
@@ -798,7 +798,7 @@ def web_dashboard():
             </div>
 
             <footer>
-                Powered autonomously by Antigravity Intelligence Vault. Zero manual curation. Contact: @extrovernerd
+                Powered autonomously by ExtrovertNerd Intelligence Vault. Zero manual curation. Contact: @extrovernerd
             </footer>
         </div>
 
@@ -857,5 +857,5 @@ def web_dashboard():
 
 if __name__ == "__main__":
     import uvicorn
-    print("Launching Antigravity Tech Intelligence API & Dashboard on http://localhost:8000...")
+    print("Launching ExtrovertNerd Tech Intelligence API & Dashboard on http://localhost:8000...")
     uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=True)

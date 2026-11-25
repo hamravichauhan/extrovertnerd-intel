@@ -73,7 +73,7 @@ def get_niche_menu_markup() -> Dict[str, Any]:
 def handle_start_command(chat_id: int, username: str = ""):
     """Handles /start command: displays the niche subscription catalog."""
     welcome_text = (
-        "⚡ <b>Welcome to Antigravity Pro Tech Intelligence</b>\n\n"
+        "⚡ <b>Welcome to ExtrovertNerd Pro Tech Intelligence</b>\n\n"
         "We monitor 400+ papers, repos, and CVE advisories daily across arXiv, "
         "Hugging Face, and Hacker News—delivering pre-viral breakthroughs directly to private channels.\n\n"
         "<b>Select a niche below to start your subscription:</b>"

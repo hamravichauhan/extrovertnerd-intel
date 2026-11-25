@@ -75,7 +75,7 @@ def build_daily_newsletter(
         "### 💬 Feedback & Thoughts",
         "Hit reply to tell us which story surprised you today.",
         "",
-        f"*Curated autonomously by Antigravity Intelligence Engine for {PAGE_HANDLE}.*"
+        f"*Curated autonomously by ExtrovertNerd Intelligence Engine for {PAGE_HANDLE}.*"
     ])
 
     md_file = os.path.join(output_folder, "daily_newsletter.md")
@@ -138,7 +138,7 @@ def build_daily_newsletter(
 
     html_lines.extend([
         "<div class='footer'>",
-        f"<p>Curated automatically with Antigravity Intelligence Engine for {PAGE_HANDLE}.</p>",
+        f"<p>Curated automatically with ExtrovertNerd Intelligence Engine for {PAGE_HANDLE}.</p>",
         "</div></body></html>"
     ])
 

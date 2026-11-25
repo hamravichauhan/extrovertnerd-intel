@@ -117,7 +117,7 @@ def check_feed_connectivity() -> Dict[str, Any]:
     for name, url in PROBE_FEEDS:
         t0 = time.time()
         try:
-            resp = requests.get(url, timeout=5, headers={"User-Agent": "AntigravityWatchdog/1.0"})
+            resp = requests.get(url, timeout=5, headers={"User-Agent": "ExtrovertNerdWatchdog/1.0"})
             elapsed_ms = round((time.time() - t0) * 1000, 1)
             results[name] = {
                 "status": "UP" if resp.status_code == 200 else f"HTTP_{resp.status_code}",
