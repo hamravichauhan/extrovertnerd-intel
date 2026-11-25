@@ -18,7 +18,16 @@ from intelligence import cluster_and_enrich_stories
 from data_refiner import batch_refine_high_signal_stories
 from procedural_visual import ensure_story_visual
 from platforms.telegram_pro.config import NICHE_CATALOG, get_channel_for_category
-from platforms.telegram_pro.dispatcher import format_pro_alert, send_telegram_alert, build_channel_post_keyboard, send_telegram_document
+from platforms.telegram_pro.dispatcher import (
+    format_pro_alert,
+    send_telegram_alert,
+    build_channel_post_keyboard,
+    send_telegram_document
+)
+from platforms.telegram_pro.tailored_formatters import (
+    format_tailored_alert,
+    build_tailored_keyboard
+)
 from vault import init_vault, save_stories_to_vault
 from report_generator import generate_b2b_executive_report
 
@@ -95,10 +104,10 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
         for s in top_stories:
             # Ensure visual exists (photo or procedural graphic)
             ensure_story_visual(s)
-            alert_text = format_pro_alert(s)
+            alert_text = format_tailored_alert(s, channel_key=spec_key)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
-            kb = build_channel_post_keyboard(s)
+            kb = build_tailored_keyboard(s, channel_key=spec_key)
 
             ok = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if ok:

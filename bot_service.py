@@ -52,6 +52,12 @@ from platforms.telegram_pro.audio_narrator import (
 )
 from platforms.telegram_pro.visual_card import generate_briefing_card
 from platforms.telegram_pro.share_sheet import build_share_payloads, build_share_sheet_keyboard
+from analysis_engine import (
+    generate_day_analysis,
+    generate_month_analysis,
+    build_analysis_response_keyboard,
+    normalize_genre
+)
 
 
 def init_bot_db():
@@ -211,8 +217,21 @@ def get_main_menu_keyboard() -> Dict[str, Any]:
 
 
 def get_channels_menu_keyboard() -> Dict[str, Any]:
-    """Generates keyboard buttons representing each specialized channel with direct join links."""
-    buttons = []
+    """Generates keyboard buttons representing each specialized channel with join links & on-demand analysis."""
+    buttons = [
+        [
+            {"text": "💰 VC Deal Digest", "callback_data": "anl_startups_venture_day"},
+            {"text": "🤖 AI Model Report", "callback_data": "anl_ai_research_day"}
+        ],
+        [
+            {"text": "🛡️ Zero-Day Threat Matrix", "callback_data": "anl_cyber_security_day"},
+            {"text": "💻 Dev & Cloud Radar", "callback_data": "anl_dev_infra_day"}
+        ],
+        [
+            {"text": "🚀 Space & Quantum Log", "callback_data": "anl_deeptech_space_day"},
+            {"text": "👑 VIP Master Digest", "callback_data": "anl_all_access_day"}
+        ]
+    ]
     for key, spec in NICHE_CATALOG.items():
         link = spec.get("invite_link")
         if link:
@@ -268,6 +287,26 @@ def toggle_story_reaction(story_id_prefix: str, user_id: int, rx_type: str) -> (
     return added, get_story_reactions(full_sid)
 
 
+def handle_on_demand_analysis(
+    chat_id: Any,
+    genre: str,
+    timeframe: str = "day",
+    date_target: Optional[str] = None,
+    message_id: Optional[int] = None
+):
+    """Generates and delivers tailored Day or 30-Day Month Sector Analysis with interactive controls."""
+    if timeframe == "month":
+        report_text = generate_month_analysis(genre, target_month=date_target)
+    else:
+        report_text = generate_day_analysis(genre, target_date=date_target)
+
+    kb = build_analysis_response_keyboard(genre, timeframe=timeframe)
+    if message_id:
+        edit_tg_message(chat_id, message_id, report_text, reply_markup=kb)
+    else:
+        send_tg_message(chat_id, report_text, reply_markup=kb)
+
+
 def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
     """Sends the welcome terminal card or routes deep links."""
     if payload_arg:
@@ -278,6 +317,18 @@ def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
         elif payload_arg.startswith("audio_"):
             story_token = payload_arg[6:].strip()
             handle_audio_briefing(chat_id, story_token)
+            return
+        elif payload_arg.startswith("req_day_"):
+            parts = payload_arg[8:].split("_")
+            genre = parts[0]
+            date_code = parts[1] if len(parts) > 1 else ""
+            handle_on_demand_analysis(chat_id, genre, timeframe="day", date_target=date_code)
+            return
+        elif payload_arg.startswith("req_month_"):
+            parts = payload_arg[10:].split("_")
+            genre = parts[0]
+            date_code = parts[1] if len(parts) > 1 else ""
+            handle_on_demand_analysis(chat_id, genre, timeframe="month", date_target=date_code)
             return
 
     stats = get_vault_stats()
@@ -1358,6 +1409,11 @@ def run_bot_service():
                         handle_story_arc_detail(sender_id, arc_id)
 
                     # Standard menus
+                    elif cb_data.startswith("anl_"):
+                        parts = cb_data.split("_")
+                        timeframe = parts[-1] if parts[-1] in ["day", "month"] else "day"
+                        genre = "_".join(parts[1:-1]) if parts[-1] in ["day", "month"] else parts[1]
+                        handle_on_demand_analysis(sender_id, genre, timeframe=timeframe, message_id=msg_id)
                     elif cb_data == "menu_briefing":
                         handle_daily_briefing(sender_id)
                     elif cb_data == "menu_podcast":
@@ -1439,6 +1495,11 @@ def run_bot_service():
                         handle_saved_bookmarks(chat_id, user.get("id", chat_id))
                     elif text.startswith("/top"):
                         handle_paged_top(chat_id, page=0, perspective="scan")
+                    elif text.startswith("/analyze"):
+                        parts = text.split()
+                        topic = parts[1] if len(parts) > 1 else "startups"
+                        timeframe = parts[2] if len(parts) > 2 else "day"
+                        handle_on_demand_analysis(chat_id, topic, timeframe=timeframe)
                     elif text.startswith("/pdf"):
                         handle_download_pdf(chat_id)
                     elif text.startswith("/help"):

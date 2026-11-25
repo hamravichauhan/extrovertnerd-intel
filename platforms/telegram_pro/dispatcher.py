@@ -7,9 +7,22 @@ from typing import List, Dict, Any, Optional
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN, get_channel_for_category, NICHE_CATALOG
 from platforms.telegram_pro.visual_card import generate_briefing_card
 from platforms.telegram_pro.share_sheet import build_share_payloads
+from platforms.telegram_pro.tailored_formatters import (
+    format_tailored_alert,
+    build_tailored_keyboard,
+    CHANNEL_PROFILES
+)
 from security import mask_secret
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
+
+
+def get_niche_key_for_channel_id(ch_id: str) -> str:
+    """Finds catalog key matching channel_id with fallback to ALL_ACCESS."""
+    for key, spec in NICHE_CATALOG.items():
+        if str(spec.get("channel_id")) == str(ch_id):
+            return key
+    return "ALL_ACCESS"
 
 
 def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
@@ -247,11 +260,12 @@ def dispatch_high_signal_stories(
     vip_channel = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
 
     for ch_id, ch_stories in channel_buckets.items():
+        ch_key = get_niche_key_for_channel_id(ch_id)
         sorted_stories = sorted(ch_stories, key=lambda s: s.get("virality_score", 0), reverse=True)
         top_slice = sorted_stories[:max_per_channel]
 
         for s in top_slice:
-            alert_text = format_pro_alert(s)
+            alert_text = format_tailored_alert(s, channel_key=ch_key)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
 
@@ -262,7 +276,7 @@ def dispatch_high_signal_stories(
                 except Exception as e:
                     print(f"[-] Visual card generation notice: {e}")
 
-            kb = build_channel_post_keyboard(s)
+            kb = build_tailored_keyboard(s, channel_key=ch_key)
 
             success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if success:
@@ -271,7 +285,9 @@ def dispatch_high_signal_stories(
 
                 # Also mirror top 1 per channel to ALL_ACCESS VIP channel
                 if vip_channel and vip_channel != ch_id and s == top_slice[0]:
-                    send_telegram_alert(vip_channel, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
+                    vip_text = format_tailored_alert(s, channel_key="ALL_ACCESS")
+                    vip_kb = build_tailored_keyboard(s, channel_key="ALL_ACCESS")
+                    send_telegram_alert(vip_channel, vip_text, image_path=img_path, image_url=img_url, reply_markup=vip_kb)
             else:
                 stats["failed"] += 1
 
