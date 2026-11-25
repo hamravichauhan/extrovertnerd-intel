@@ -1,5 +1,10 @@
 import os
+from dotenv import load_dotenv
 from security import mask_secret
+
+# Ensure .env is loaded
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 # The central gateway bot token
 TELEGRAM_PRO_BOT_TOKEN = os.getenv("TELEGRAM_PRO_BOT_TOKEN", "").strip()
