@@ -37,20 +37,42 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     cat = story.get("category", "TECH INTELLIGENCE").upper()
     title = story.get("title", "")
     summary = story.get("summary", "")
-    source = story.get("source", "Verified Source")
+    covered_by = story.get("covered_by", story.get("source", "Verified Source"))
     score = story.get("virality_score", 0)
     why = story.get("why_it_matters", "")
     link = story.get("link", "")
+    urgency = story.get("urgency", "STANDARD")
+    event_type = story.get("event_type", "ANALYSIS")
+    tags = story.get("tech_tags", [])
+    key_devs = story.get("key_developments", [])
+    exec_impact = story.get("executive_impact", {})
 
-    msg = f"🚨 <b>[{cat} RADAR]</b> &nbsp;⚡ <i>Momentum: {score}/100</i>\n\n"
+    urgency_badge = "🚨 <b>[CRITICAL ALERT]</b>" if urgency == "CRITICAL" else f"⚡ <b>[{cat} RADAR]</b>"
+
+    msg = f"{urgency_badge} &nbsp;<i>Signal: {score}/100 | {event_type}</i>\n\n"
     msg += f"<b>{title}</b>\n\n"
-    if summary:
+
+    # Fused Multi-Source Developments
+    if key_devs:
+        msg += "📑 <b>Key Developments:</b>\n"
+        for d in key_devs[:3]:
+            msg += f"• {d}\n"
+        msg += "\n"
+    elif summary:
         msg += f"{summary}\n\n"
 
-    if why:
+    # 3-Way Executive Impact if available
+    if exec_impact and exec_impact.get("developer_engineer"):
+        msg += f"🛠️ <b>Engineering:</b> {exec_impact['developer_engineer']}\n"
+        msg += f"💼 <b>Investor:</b> {exec_impact.get('business_investor', why)}\n\n"
+    elif why:
         msg += f"💡 <b>Strategic Impact:</b>\n{why}\n\n"
 
-    msg += f"🔍 <b>Source:</b> {source}\n"
+    if tags:
+        tag_line = " ".join([f"#{t.replace(' ', '').replace('&', '')}" for t in tags[:3]])
+        msg += f"🏷️ {tag_line}\n"
+
+    msg += f"📢 <b>Covered by:</b> {covered_by}\n"
     if link:
         msg += f"🔗 <a href='{link}'>Direct Paper / Announcement Link</a>\n"
 

@@ -33,17 +33,21 @@ def api_stats():
 @app.get("/api/v1/feed")
 def api_feed(
     domain: Optional[str] = Query(None, description="Filter by category/domain"),
+    entity: Optional[str] = Query(None, description="Filter by primary entity (e.g. Nvidia, OpenAI)"),
+    event_type: Optional[str] = Query(None, description="Filter by event type (e.g. SECURITY_INCIDENT, PRODUCT_LAUNCH)"),
     min_score: int = Query(0, ge=0, le=100, description="Minimum virality score"),
     limit: int = Query(25, ge=1, le=100),
     hours: int = Query(72, ge=1, le=720)
 ):
-    """Fetches high-signal stories filtered by domain and virality score."""
+    """Fetches high-signal stories filtered by domain, entity, event type, and virality score."""
     conn = get_db_connection()
     cursor = conn.cursor()
 
     query = """
         SELECT id, title, summary, link, source, category, virality_score,
-               image_url, harvested_at, tier, why_it_matters
+               image_url, harvested_at, tier, why_it_matters,
+               primary_entity, event_type, urgency, key_people, tech_tags,
+               executive_impact, key_developments
         FROM stories
         WHERE virality_score >= ?
     """
@@ -52,6 +56,14 @@ def api_feed(
     if domain and domain.upper() != "ALL":
         query += " AND category LIKE ?"
         params.append(f"%{domain}%")
+
+    if entity:
+        query += " AND primary_entity LIKE ?"
+        params.append(f"%{entity}%")
+
+    if event_type:
+        query += " AND event_type = ?"
+        params.append(event_type.upper())
 
     query += " ORDER BY virality_score DESC, harvested_at DESC LIMIT ?"
     params.append(limit)

@@ -28,16 +28,30 @@ for idx, s in enumerate(multi_source_clusters[:10], start=1):
     print(f"\n--- Cluster #{idx} (Score: {s.get('virality_score')}/100 | Sources: {s.get('source_count')}) ---")
     print(f"👑 MASTER HEADLINE: {s.get('title')}")
     print(f"📢 COVERED BY     : {s.get('covered_by')}")
-    print(f"💡 WHY IT MATTERS : {s.get('why_it_matters')}")
+    print(f"🏷️ METADATA       : Entity: {s.get('primary_entity')} | Event: {s.get('event_type')} | Urgency: {s.get('urgency')}")
+    if s.get("key_people"):
+        print(f"👤 KEY PEOPLE     : {', '.join(s.get('key_people'))}")
+    print(f"⚡ TECH TAGS      : {', '.join(s.get('tech_tags', []))}")
     print(f"🖼️ VISUAL ASSET   : {'Real Photo' if 'procedural_' not in str(s.get('image_path')) else 'Procedural'}")
-    print(f"📑 CONSOLIDATED ARTICLES ({len(s.get('member_titles', []))} total):")
-    for m in s.get('member_titles', [])[:4]:
-        print(f"   • {m}")
+    
+    devs = s.get("key_developments", [])
+    if devs:
+        print(f"📑 FUSED DEVELOPMENTS ({len(devs)} facts from reporting outlets):")
+        for d in devs[:3]:
+            print(f"   • {d}")
+
+    imp = s.get("executive_impact", {})
+    if imp:
+        print("💡 3-WAY EXECUTIVE IMPACT:")
+        print(f"   💼 Investor : {imp.get('business_investor')}")
+        print(f"   🛠️ Developer: {imp.get('developer_engineer')}")
+        print(f"   🛡️ Security : {imp.get('security_ciso')}")
 
 print("\n" + "=" * 70)
-print("🏆 TOP 5 OVERALL RANKED STORIES AFTER DEDUPLICATION:")
+print("🏆 TOP 5 OVERALL RANKED STORIES AFTER INTELLIGENCE ENRICHMENT:")
 print("=" * 70)
 for idx, s in enumerate(clustered[:5], start=1):
-    print(f"{idx}. [{s.get('category')}] {s.get('title')}")
-    print(f"   Score: {s.get('virality_score')} | Covered by: {s.get('covered_by')}")
+    print(f"{idx}. [{s.get('category')} | {s.get('event_type')}] {s.get('title')}")
+    print(f"   Score: {s.get('virality_score')} | Covered by: {s.get('covered_by')} | Urgency: {s.get('urgency')}")
+    print(f"   Entity: {s.get('primary_entity')} | Tags: {', '.join(s.get('tech_tags', []))}")
     print(f"   Takeaway: {s.get('why_it_matters')}\n")

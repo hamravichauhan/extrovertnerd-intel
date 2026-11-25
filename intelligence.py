@@ -26,6 +26,57 @@ ENTITY_ALIASES = {
     "linux": ["linux", "linus torvalds", "kernel", "ubuntu"]
 }
 
+KEY_PEOPLE = {
+    "Jensen Huang": ["jensen huang", "jensen"],
+    "Sam Altman": ["sam altman", "altman"],
+    "Elon Musk": ["elon musk", "musk"],
+    "Satya Nadella": ["satya nadella", "nadella"],
+    "Sundar Pichai": ["sundar pichai", "pichai"],
+    "Mark Zuckerberg": ["mark zuckerberg", "zuckerberg", "zuck"],
+    "Tim Cook": ["tim cook"],
+    "Dario Amodei": ["dario amodei", "amodei"],
+    "Demis Hassabis": ["demis hassabis", "hassabis"],
+    "Liang Wenfeng": ["liang wenfeng"],
+    "Linus Torvalds": ["linus torvalds", "torvalds"],
+    "Donald Trump": ["donald trump", "trump"],
+    "Joe Biden": ["joe biden", "biden"]
+}
+
+KEY_ORGANIZATIONS = {
+    "Nvidia": ["nvidia", "blackwell", "geforce", "cuda", "h100", "b200"],
+    "OpenAI": ["openai", "chatgpt", "sora", "gpt-4", "gpt-5", "gpt4", "gpt5", "o1", "o3"],
+    "Google": ["google", "alphabet", "deepmind", "gemini", "waymo"],
+    "Apple": ["apple", "iphone", "ipad", "macbook", "ios", "macos"],
+    "Microsoft": ["microsoft", "azure", "copilot", "windows"],
+    "Meta": ["meta", "facebook", "instagram", "llama", "threads"],
+    "Amazon": ["amazon", "aws", "bedrock"],
+    "Anthropic": ["anthropic", "claude"],
+    "DeepSeek": ["deepseek"],
+    "TSMC": ["tsmc", "taiwan semiconductor"],
+    "SpaceX": ["spacex", "starship", "falcon"],
+    "Tesla": ["tesla", "cybertruck", "autopilot", "fsd"],
+    "NASA": ["nasa", "artemis", "jwst", "james webb"],
+    "CISA": ["cisa", "us-cert"],
+    "CrowdStrike": ["crowdstrike", "falcon sensor"],
+    "Cloudflare": ["cloudflare"],
+    "Intel": ["intel", "gaudi"],
+    "AMD": ["amd", "radeon", "instinct", "epyc"],
+    "Hugging Face": ["hugging face", "huggingface"]
+}
+
+TECH_TAGS = {
+    "LLM & Generative AI": ["llm", "foundation model", "generative ai", "diffusion", "transformer", "prompt", "weights", "moe", "fine-tuning"],
+    "AI Agents & Automation": ["agent", "agents", "autonomous", "reasoning", "chain of thought", "tool use", "claude code"],
+    "Semiconductors & Silicon": ["semiconductor", "chip", "gpu", "silicon", "foundry", "wafer", "packaging", "blackwell", "cuda", "qubit"],
+    "Cybersecurity & CVE": ["zero-day", "cve", "vulnerability", "ransomware", "malware", "exploit", "breach", "phishing", "backdoor", "ddos", "spyware"],
+    "Cloud & Distributed Systems": ["kubernetes", "docker", "serverless", "aws", "azure", "gcp", "datacenter", "database", "postgres", "linux", "kernel"],
+    "Quantum Computing": ["quantum", "qubits", "superconducting", "gate fidelity", "quantum supremacy"],
+    "Autonomous & Robotics": ["robot", "robotics", "humanoid", "autonomous driving", "self-driving", "waymo", "fsd"],
+    "Space & DeepTech": ["orbit", "orbital", "satellite", "starship", "rocket", "lunar", "moon", "mars", "telescope", "astronomy"],
+    "CleanTech & Mobility": ["ev", "electric vehicle", "battery", "cleantech", "solar", "grid", "energy storage", "lithium"],
+    "Gaming & Engines": ["gta", "gameplay", "ps5", "xbox", "nintendo", "steam", "unreal engine", "cd projekt"]
+}
+
 EVENT_ACTIONS = {
     "LAUNCH_RELEASE": [
         "launch", "launches", "unveils", "releases", "announces", "debuts",
@@ -33,19 +84,19 @@ EVENT_ACTIONS = {
     ],
     "LEGAL_ANTITRUST": [
         "antitrust", "lawsuit", "sues", "judge", "court", "penalty", "fine",
-        "ruling", "bans", "illegal", "monopoly", "regulator", "investigation"
+        "ruling", "bans", "illegal", "monopoly", "regulator", "investigation", "pardon"
     ],
     "SECURITY_BREACH": [
         "hack", "hacked", "breach", "vulnerability", "zero-day", "cve",
-        "exploit", "ransomware", "malware", "leak", "compromised", "patch"
+        "exploit", "ransomware", "malware", "leak", "compromised", "patch", "cyberattack"
     ],
     "FUNDING_MNA": [
         "funding", "raises", "series a", "series b", "series c", "valuation",
-        "acquired", "acquisition", "merger", "billion", "million", "invests"
+        "acquired", "acquisition", "merger", "billion", "million", "invests", "ipo"
     ],
     "RESEARCH_BENCHMARK": [
         "benchmark", "paper", "accuracy", "fidelity", "breakthrough",
-        "quantum", "algorithm", "qubit", "outperforms", "physics"
+        "quantum", "algorithm", "qubit", "outperforms", "physics", "preprint", "arxiv"
     ],
     "CONTROVERSY_DEEPFAKE": [
         "deepfake", "scandal", "backlash", "criticism", "fake", "slop",
@@ -286,6 +337,198 @@ def generate_why_it_matters(story: Dict[str, Any]) -> str:
     return f"Key structural shift in {cat} with long-term implications for product roadmaps and adoption."
 
 
+def extract_deep_metadata(title: str, summary: str, source: str = "", score: int = 50) -> Dict[str, Any]:
+    """Extracts structured entities, individuals, tech tags, event type, and urgency level."""
+    text_lower = f"{title} {summary}".lower()
+    words = set(re.findall(r'\b[a-z0-9\-]+\b', text_lower))
+
+    # 1. Key Individuals
+    people_found = []
+    for person, aliases in KEY_PEOPLE.items():
+        if any(re.search(r'\b' + re.escape(alias) + r'\b', text_lower) for alias in aliases):
+            people_found.append(person)
+
+    # 2. Key Organizations & Primary Entity
+    orgs_found = []
+    for org, aliases in KEY_ORGANIZATIONS.items():
+        if any(re.search(r'\b' + re.escape(alias) + r'\b', text_lower) for alias in aliases):
+            orgs_found.append(org)
+
+    primary_entity = orgs_found[0] if orgs_found else "Technology Ecosystem"
+
+    # 3. Granular Tech Tags
+    matched_tags = []
+    for tag, kws in TECH_TAGS.items():
+        if matches_any_topic(words, text_lower, kws):
+            matched_tags.append(tag)
+    if not matched_tags:
+        matched_tags.append("Software & Systems")
+
+    # 4. Strict Event Type Classification
+    if matches_any_topic(words, text_lower, [
+        "cve", "zero-day", "breach", "ransomware", "malware", "vulnerability",
+        "exploit", "cyberattack", "backdoor", "hacked", "cyber incident"
+    ]):
+        event_type = "SECURITY_INCIDENT"
+    elif matches_any_topic(words, text_lower, [
+        "antitrust", "lawsuit", "court", "judge", "ruling", "fine", "bans",
+        "pardon", "monopoly", "regulator", "investigation"
+    ]):
+        event_type = "LEGAL_REGULATORY"
+    elif matches_any_topic(words, text_lower, [
+        "funding", "raises", "series a", "series b", "series c", "valuation",
+        "acquired", "acquisition", "merger", "ipo"
+    ]):
+        event_type = "FUNDING_MNA"
+    elif matches_any_topic(words, text_lower, [
+        "outage", "ground stop", "downtime", "disruption", "blackout"
+    ]):
+        event_type = "INFRASTRUCTURE_OUTAGE"
+    elif matches_any_topic(words, text_lower, [
+        "paper", "arxiv", "benchmark", "preprint", "research", "accuracy", "fidelity", "qubit"
+    ]):
+        event_type = "RESEARCH_PREPRINT"
+    elif matches_any_topic(words, text_lower, [
+        "launch", "launches", "unveils", "releases", "debuts", "introduces", "announces", "rolls out"
+    ]):
+        event_type = "PRODUCT_LAUNCH"
+    else:
+        event_type = "INDUSTRY_ANALYSIS"
+
+    # 5. Risk & Urgency Level
+    if event_type in ("SECURITY_INCIDENT", "INFRASTRUCTURE_OUTAGE") or (score >= 80 and event_type == "LEGAL_REGULATORY"):
+        urgency = "CRITICAL"
+    elif score >= 65 or len(orgs_found) >= 2 or len(people_found) >= 2:
+        urgency = "HIGH"
+    elif score >= 50:
+        urgency = "STANDARD"
+    else:
+        urgency = "LOW"
+
+    return {
+        "primary_entity": primary_entity,
+        "organizations": orgs_found,
+        "key_people": people_found,
+        "tech_tags": matched_tags[:3],
+        "event_type": event_type,
+        "urgency": urgency
+    }
+
+
+def synthesize_three_way_impact(event_type: str, tech_tags: List[str], entity: str, title: str, summary: str) -> Dict[str, str]:
+    """Contextually synthesizes Business, Developer, and Security perspectives."""
+    tag_str = " ".join(tech_tags).lower()
+
+    # 1. Business & Investor
+    if event_type == "SECURITY_INCIDENT":
+        biz = f"Elevates enterprise breach liability and vendor risk scrutiny around {entity}; potential near-term customer friction."
+    elif event_type == "LEGAL_REGULATORY":
+        biz = f"Signals aggressive antitrust and regulatory enforcement, reshaping competitive moats and platform governance for {entity}."
+    elif event_type == "FUNDING_MNA":
+        biz = f"Validates institutional investor conviction in foundational {entity} infrastructure amidst a flight to quality."
+    elif "semiconductors" in tag_str:
+        biz = f"Directly impacts compute capex and supply chain lead times for enterprise AI hyperscalers reliant on {entity}."
+    else:
+        biz = f"Accelerates market consolidation and expands total addressable market (TAM) for modern {entity} enterprise workflows."
+
+    # 2. Engineering & Architecture
+    if "llm" in tag_str or "reasoning" in tag_str:
+        eng = "Compresses inference unit economics; developers can replace expensive commercial APIs with optimized local weights."
+    elif event_type == "SECURITY_INCIDENT":
+        eng = "Requires immediate dependency audits, credential rotation, and egress traffic inspection across vulnerable runtime environments."
+    elif "cloud" in tag_str or event_type == "INFRASTRUCTURE_OUTAGE":
+        eng = "Exposes single-point-of-failure vulnerabilities in hyperscaler dependencies, accelerating multi-cloud and failover architecture."
+    elif "semiconductors" in tag_str:
+        eng = "Bypasses thermal and memory bandwidth bottlenecks, unlocking faster kernel execution for high-throughput training."
+    else:
+        eng = f"Streamlines developer toolchains and reduces operational overhead across production {entity} deployments."
+
+    # 3. Security & CISO Risk
+    if event_type == "SECURITY_INCIDENT":
+        sec = "Active exploit threat in the wild; perimeter defensive teams must apply emergency mitigations within 24 hours."
+    elif "llm" in tag_str or "agents" in tag_str:
+        sec = "Expands autonomous prompt injection and untrusted tool invocation attack surfaces across internal enterprise networks."
+    elif event_type == "LEGAL_REGULATORY":
+        sec = "Requires updated compliance documentation, audit trails, and strict data provenance tracking to avert regulatory fines."
+    else:
+        sec = "Standard risk posture; baseline identity verification and access controls remain sufficient."
+
+    return {
+        "business_investor": biz,
+        "developer_engineer": eng,
+        "security_ciso": sec
+    }
+
+
+def fuse_cluster_intelligence(members: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Synthesizes distinctive reporting angles from all cluster members into a unified fact dossier."""
+    if not members:
+        return {
+            "fused_brief": "",
+            "key_developments": [],
+            "deep_metadata": {},
+            "executive_impact": {}
+        }
+
+    extracted_facts = []
+    seen_sentence_tokens = []
+
+    for m in members:
+        src = m.get("source", "Verified Source")
+        text = f"{m.get('title', '')}. {m.get('summary', '')}"
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if len(s.strip()) >= 25]
+
+        for sent in sentences[:2]:
+            sent_tokens = get_token_set(sent)
+            if len(sent_tokens) < 3:
+                continue
+
+            # Check similarity against previously extracted sentences to eliminate redundancy
+            is_redundant = False
+            for existing_tokens in seen_sentence_tokens:
+                sim = calculate_jaccard_similarity(sent_tokens, existing_tokens)
+                if sim >= 0.40:
+                    is_redundant = True
+                    break
+
+            if not is_redundant:
+                seen_sentence_tokens.append(sent_tokens)
+                extracted_facts.append((src, sent))
+
+    key_developments = []
+    brief_sentences = []
+
+    for src, fact in extracted_facts[:4]:
+        clean_fact = fact.rstrip(".") + "."
+        key_developments.append(f"[{src}] {clean_fact}")
+        brief_sentences.append(clean_fact)
+
+    fused_brief = " ".join(brief_sentences[:3])
+
+    head_member = members[0]
+    deep_meta = extract_deep_metadata(
+        head_member.get("title", ""),
+        fused_brief or head_member.get("summary", ""),
+        head_member.get("source", ""),
+        head_member.get("virality_score", 50)
+    )
+
+    exec_impact = synthesize_three_way_impact(
+        deep_meta["event_type"],
+        deep_meta["tech_tags"],
+        deep_meta["primary_entity"],
+        head_member.get("title", ""),
+        fused_brief
+    )
+
+    return {
+        "fused_brief": fused_brief,
+        "key_developments": key_developments,
+        "deep_metadata": deep_meta,
+        "executive_impact": exec_impact
+    }
+
+
 def cluster_and_enrich_stories(stories: List[Dict[str, Any]], trends=None) -> List[Dict[str, Any]]:
     """
     Advanced Multi-Source Clustering:
@@ -365,13 +608,29 @@ def cluster_and_enrich_stories(stories: List[Dict[str, Any]], trends=None) -> Li
         else:
             master["covered_by"] = master.get("source", "Verified Source")
 
+        # Multi-Source Fact Fusion & Deep Intelligence Extraction
+        fusion = fuse_cluster_intelligence(c["members"])
+        master["fused_brief"] = fusion["fused_brief"]
+        master["key_developments"] = fusion["key_developments"]
+        master["executive_impact"] = fusion["executive_impact"]
+        master["deep_metadata"] = fusion["deep_metadata"]
+        master["event_type"] = fusion["deep_metadata"]["event_type"]
+        master["primary_entity"] = fusion["deep_metadata"]["primary_entity"]
+        master["key_people"] = fusion["deep_metadata"]["key_people"]
+        master["tech_tags"] = fusion["deep_metadata"]["tech_tags"]
+        master["urgency"] = fusion["deep_metadata"]["urgency"]
+
+        # If fusion created a deeper combined summary, set it as canonical summary
+        if fusion["fused_brief"] and len(fusion["fused_brief"]) > len(master.get("summary", "")):
+            master["summary"] = fusion["fused_brief"]
+
         # Multi-Source Saturation Virality Boost
         if source_count >= 4:
             master["virality_score"] = min(100, master.get("virality_score", 0) + 25)
-        elif source_count == 2:
-            master["virality_score"] = min(100, master.get("virality_score", 0) + 10)
         elif source_count == 3:
             master["virality_score"] = min(100, master.get("virality_score", 0) + 18)
+        elif source_count == 2:
+            master["virality_score"] = min(100, master.get("virality_score", 0) + 10)
 
         master["why_it_matters"] = generate_why_it_matters(master)
         canonical_stories.append(master)

@@ -36,9 +36,31 @@ def init_vault():
         tier TEXT DEFAULT 'ARCHIVE',
         cluster_id TEXT,
         why_it_matters TEXT,
-        raw_json TEXT
+        raw_json TEXT,
+        primary_entity TEXT,
+        event_type TEXT,
+        urgency TEXT,
+        key_people TEXT,
+        tech_tags TEXT,
+        executive_impact TEXT,
+        key_developments TEXT
     );
     """)
+
+    # Safe dynamic column migrations for existing databases
+    for col, col_type in [
+        ("primary_entity", "TEXT"),
+        ("event_type", "TEXT"),
+        ("urgency", "TEXT"),
+        ("key_people", "TEXT"),
+        ("tech_tags", "TEXT"),
+        ("executive_impact", "TEXT"),
+        ("key_developments", "TEXT")
+    ]:
+        try:
+            cursor.execute(f"ALTER TABLE stories ADD COLUMN {col} {col_type};")
+        except sqlite3.OperationalError:
+            pass  # Column already exists
 
     cursor.execute("""
     CREATE INDEX IF NOT EXISTS idx_stories_category ON stories(category);
@@ -48,6 +70,12 @@ def init_vault():
     """)
     cursor.execute("""
     CREATE INDEX IF NOT EXISTS idx_stories_harvested ON stories(harvested_at DESC);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_entity ON stories(primary_entity);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_event ON stories(event_type);
     """)
 
     cursor.execute("""
@@ -98,6 +126,13 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         tier = story.get("tier", "ARCHIVE")
         cluster_id = story.get("cluster_id", "")
         why_it_matters = story.get("why_it_matters", "")
+        primary_entity = story.get("primary_entity", "Technology Ecosystem")
+        event_type = story.get("event_type", "INDUSTRY_ANALYSIS")
+        urgency = story.get("urgency", "STANDARD")
+        key_people_json = json.dumps(story.get("key_people", []), ensure_ascii=False)
+        tech_tags_json = json.dumps(story.get("tech_tags", []), ensure_ascii=False)
+        exec_impact_json = json.dumps(story.get("executive_impact", {}), ensure_ascii=False)
+        key_devs_json = json.dumps(story.get("key_developments", []), ensure_ascii=False)
         raw_json = json.dumps(story, ensure_ascii=False)
 
         cursor.execute("SELECT id FROM stories WHERE id = ?", (sid,))
@@ -109,21 +144,37 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                 SET virality_score = MAX(virality_score, ?),
                     tier = CASE WHEN ? = 'TOP_10' THEN 'TOP_10' ELSE tier END,
                     image_path = COALESCE(?, image_path),
-                    why_it_matters = COALESCE(NULLIF(?, ''), why_it_matters)
+                    why_it_matters = COALESCE(NULLIF(?, ''), why_it_matters),
+                    primary_entity = COALESCE(?, primary_entity),
+                    event_type = COALESCE(?, event_type),
+                    urgency = COALESCE(?, urgency),
+                    key_people = COALESCE(?, key_people),
+                    tech_tags = COALESCE(?, tech_tags),
+                    executive_impact = COALESCE(?, executive_impact),
+                    key_developments = COALESCE(?, key_developments)
                 WHERE id = ?
-            """, (score, tier, image_path, why_it_matters, sid))
+            """, (
+                score, tier, image_path, why_it_matters,
+                primary_entity, event_type, urgency,
+                key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
+                sid
+            ))
             updated_count += 1
         else:
             cursor.execute("""
                 INSERT INTO stories (
                     id, title, summary, link, source, category,
                     virality_score, image_url, image_path, harvested_at,
-                    tier, cluster_id, why_it_matters, raw_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    tier, cluster_id, why_it_matters, raw_json,
+                    primary_entity, event_type, urgency,
+                    key_people, tech_tags, executive_impact, key_developments
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sid, title, summary, link, source, category,
                 score, image_url, image_path, now_iso,
-                tier, cluster_id, why_it_matters, raw_json
+                tier, cluster_id, why_it_matters, raw_json,
+                primary_entity, event_type, urgency,
+                key_people_json, tech_tags_json, exec_impact_json, key_devs_json
             ))
             inserted_count += 1
 
