@@ -1,0 +1,197 @@
+import os
+from datetime import datetime, timedelta
+from typing import List, Dict, Any
+from reportlab.lib.pagesizes import letter
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, HRFlowable
+from vault import get_db_connection, get_vault_stats, get_categorized_digest
+from velocity import compute_trend_velocity, get_pre_viral_alerts
+from config import DATA_DIR, PAGE_HANDLE
+
+REPORT_DIR = os.path.join(DATA_DIR, "exports", "b2b_reports")
+os.makedirs(REPORT_DIR, exist_ok=True)
+
+
+def generate_b2b_executive_report(output_filename: str = None) -> str:
+    """
+    Generates an authoritative, multi-page B2B Executive Intelligence Dossier (PDF).
+    Designed for CTOs, founders, engineering leaders, and investors.
+    """
+    date_str = datetime.now().strftime("%d %B %Y").upper()
+    date_code = datetime.now().strftime("%Y%m%d")
+
+    if not output_filename:
+        output_filename = f"Executive_Tech_Dossier_{date_code}.pdf"
+
+    pdf_path = os.path.join(REPORT_DIR, output_filename)
+    doc = SimpleDocTemplate(
+        pdf_path,
+        pagesize=letter,
+        rightMargin=45,
+        leftMargin=45,
+        topMargin=45,
+        bottomMargin=45
+    )
+
+    styles = getSampleStyleSheet()
+
+    # Custom Executive Styles
+    style_cover_title = ParagraphStyle(
+        'CoverTitle',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=26,
+        leading=32,
+        textColor=colors.HexColor('#0F172A'),
+        spaceAfter=12
+    )
+
+    style_cover_sub = ParagraphStyle(
+        'CoverSub',
+        parent=styles['Normal'],
+        fontName='Helvetica',
+        fontSize=12,
+        leading=18,
+        textColor=colors.HexColor('#475569'),
+        spaceAfter=25
+    )
+
+    style_h1 = ParagraphStyle(
+        'SecHeading',
+        parent=styles['Heading1'],
+        fontName='Helvetica-Bold',
+        fontSize=16,
+        leading=22,
+        textColor=colors.HexColor('#0284C7'),
+        spaceBefore=14,
+        spaceAfter=8
+    )
+
+    style_h2 = ParagraphStyle(
+        'StoryTitle',
+        parent=styles['Heading2'],
+        fontName='Helvetica-Bold',
+        fontSize=12,
+        leading=16,
+        textColor=colors.HexColor('#1E293B'),
+        spaceBefore=8,
+        spaceAfter=4
+    )
+
+    style_body = ParagraphStyle(
+        'BodyDark',
+        parent=styles['BodyText'],
+        fontName='Helvetica',
+        fontSize=9.5,
+        leading=14,
+        textColor=colors.HexColor('#334155'),
+        spaceAfter=4
+    )
+
+    style_impact = ParagraphStyle(
+        'ImpactBox',
+        parent=styles['BodyText'],
+        fontName='Helvetica-Bold',
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor('#0369A1'),
+        spaceBefore=2,
+        spaceAfter=6
+    )
+
+    story_elements = []
+
+    # 1. Header / Cover Block
+    story_elements.append(Paragraph(f"<b>ANTIGRAVITY INTELLIGENCE GROUP</b> | EXECUTIVE DOSSIER", style_cover_sub))
+    story_elements.append(Paragraph(f"GLOBAL TECH & AI RADAR REPORT", style_cover_title))
+    story_elements.append(Paragraph(f"<b>Edition:</b> {date_str} &nbsp;|&nbsp; <b>Publisher:</b> {PAGE_HANDLE} &nbsp;|&nbsp; <b>Distribution:</b> Proprietary & Confidential", style_cover_sub))
+    story_elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor('#0284C7'), spaceAfter=15))
+
+    # Executive Overview
+    stats = get_vault_stats()
+    overview_text = (
+        f"This briefing synthesizes intelligence harvested across 30+ tier-1 engineering feeds, "
+        f"Hacker News, Hugging Face research papers, and arXiv AI preprints. "
+        f"Currently indexing <b>{stats['total_stories']} verified technology milestones</b> across "
+        f"foundation models, cybersecurity, infrastructure, and deeptech."
+    )
+    story_elements.append(Paragraph(overview_text, style_body))
+    story_elements.append(Spacer(1, 15))
+
+    # 2. Pre-Viral Velocity Radar Table
+    story_elements.append(Paragraph("1. PRE-VIRAL MOMENTUM RADAR (ACCELERATING TOPICS)", style_h1))
+    story_elements.append(Paragraph("Topics exhibiting exponential mention acceleration across developer and research channels before mainstream media saturation:", style_body))
+    story_elements.append(Spacer(1, 8))
+
+    trends = compute_trend_velocity(hours_recent=48)[:6]
+    table_data = [["KEYWORD / TOPIC", "STATUS", "ACCELERATION", "DOMAIN / VERTICAL"]]
+    for t in trends:
+        table_data.append([
+            t['keyword'],
+            t['status'],
+            f"{t['velocity_ratio']}x velocity",
+            ", ".join(t['categories'])
+        ])
+
+    trend_table = Table(table_data, colWidths=[150, 110, 110, 150])
+    trend_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0F172A')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#F8FAFC')),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 0), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.HexColor('#F8FAFC'), colors.HexColor('#FFFFFF')])
+    ]))
+    story_elements.append(trend_table)
+    story_elements.append(Spacer(1, 18))
+
+    # 3. Top Strategic Breakthroughs & Impact
+    story_elements.append(Paragraph("2. STRATEGIC BREAKTHROUGHS & EXECUTIVE TAKEAWAYS", style_h1))
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT title, summary, why_it_matters, source, link, virality_score
+        FROM stories
+        ORDER BY virality_score DESC, harvested_at DESC
+        LIMIT 5
+    """)
+    top_items = cursor.fetchall()
+    conn.close()
+
+    for idx, item in enumerate(top_items, start=1):
+        story_elements.append(Paragraph(f"<b>0{idx}. {item['title']}</b> &nbsp;[Score: {item['virality_score']}/100 | {item['source']}]", style_h2))
+        story_elements.append(Paragraph(f"{item['summary']}", style_body))
+        if item['why_it_matters']:
+            story_elements.append(Paragraph(f"💡 <b>STRATEGIC IMPACT:</b> {item['why_it_matters']}", style_impact))
+        story_elements.append(Spacer(1, 6))
+
+    story_elements.append(Spacer(1, 10))
+
+    # 4. Domain Radar (Categorized Quick Hits)
+    story_elements.append(Paragraph("3. CROSS-DOMAIN INTELLIGENCE RADAR", style_h1))
+    digest = get_categorized_digest(hours=48, per_category_limit=3)
+
+    for cat, items in digest.items():
+        if not items:
+            continue
+        story_elements.append(Paragraph(f"<b>📌 {cat.upper()}</b>", style_h2))
+        for itm in items[:2]:
+            story_elements.append(Paragraph(f"• <b>{itm['title']}</b> — {itm['summary']} <i>({itm['source']})</i>", style_body))
+        story_elements.append(Spacer(1, 4))
+
+    # Footer note
+    story_elements.append(Spacer(1, 20))
+    story_elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#E2E8F0'), spaceAfter=10))
+    story_elements.append(Paragraph(f"<i>Prepared autonomously by Antigravity Intelligence Engine. Confidential B2B subscriber dossier. Contact: {PAGE_HANDLE}</i>", style_body))
+
+    doc.build(story_elements)
+    print(f"📊 B2B Executive Intelligence Dossier generated: {pdf_path}")
+    return pdf_path
+
+
+if __name__ == "__main__":
+    generate_b2b_executive_report()

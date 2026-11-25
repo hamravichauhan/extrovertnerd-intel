@@ -1,0 +1,125 @@
+import os
+from datetime import datetime
+from typing import List, Dict, Any
+from config import PAGE_HANDLE
+
+
+def build_daily_newsletter(
+    top_stories: List[Dict[str, Any]],
+    categorized_digest: Dict[str, List[Dict[str, Any]]],
+    date_str: str,
+    output_folder: str
+) -> Dict[str, str]:
+    """
+    Renders an isolated, sponsor-ready Daily Email Newsletter
+    in both Markdown (.md) and responsive HTML (.html) formats.
+    """
+    os.makedirs(output_folder, exist_ok=True)
+
+    # 1. Build Markdown (.md)
+    md_lines = [
+        f"# ⚡ THE DAILY BYTE: Tech & AI Intelligence",
+        f"**Date**: {date_str} | **Publisher**: {PAGE_HANDLE}",
+        "",
+        "---",
+        "",
+        "### 📢 SPONSOR SPOTLIGHT",
+        "> *Reach 10,000+ software engineers, founders, and tech executives.*  ",
+        "> [**Reserve Your Sponsorship Slot**](https://example.com/sponsor)",
+        "",
+        "---",
+        "",
+        "## 🔥 TOP STRATEGIC DEVELOPMENTS",
+        ""
+    ]
+
+    for idx, s in enumerate(top_stories[:3], start=1):
+        md_lines.append(f"### {idx}. {s.get('title')}")
+        if s.get("why_it_matters"):
+            md_lines.append(f"**💡 Why it matters:** {s.get('why_it_matters')}")
+        md_lines.append(f"{s.get('summary', '')}")
+        if s.get("link"):
+            md_lines.append(f"👉 [Read full article on {s.get('source')}]({s.get('link')})")
+        md_lines.append("")
+
+    md_lines.append("---")
+    md_lines.append("## 🌐 CATEGORY RADAR (QUICK BITES)")
+    md_lines.append("")
+
+    for cat, items in categorized_digest.items():
+        if not items:
+            continue
+        md_lines.append(f"### 📌 {cat}")
+        for item in items[:4]:
+            link_part = f" — [Source]({item.get('link')})" if item.get('link') else ""
+            md_lines.append(f"- **{item.get('title')}**: {item.get('summary', '')}{link_part}")
+        md_lines.append("")
+
+    md_lines.extend([
+        "---",
+        "",
+        "### 💬 Feedback & Thoughts",
+        "Hit reply to tell us which story surprised you today.",
+        "",
+        f"*Curated autonomously by Antigravity Intelligence Engine for {PAGE_HANDLE}.*"
+    ])
+
+    md_file = os.path.join(output_folder, "daily_newsletter.md")
+    with open(md_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines))
+
+    # 2. Build Responsive HTML (.html)
+    html_lines = [
+        "<!DOCTYPE html>",
+        "<html><head><meta charset='utf-8'>",
+        "<style>",
+        "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #1e293b; max-width: 640px; margin: 0 auto; padding: 20px; }",
+        "h1 { color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; }",
+        "h2 { color: #1e3a8a; margin-top: 30px; border-left: 4px solid #3b82f6; padding-left: 10px; }",
+        ".sponsor-card { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 16px; border-radius: 8px; margin: 20px 0; }",
+        ".story-block { margin-bottom: 24px; padding: 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }",
+        ".why-box { background: #eff6ff; color: #1e40af; padding: 8px 12px; border-radius: 6px; font-size: 0.9em; margin: 8px 0; font-weight: 500; }",
+        "a { color: #2563eb; text-decoration: none; font-weight: 500; }",
+        ".footer { margin-top: 40px; font-size: 0.85em; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 20px; }",
+        "</style></head><body>",
+        f"<h1>⚡ The Daily Byte</h1>",
+        f"<p style='color: #64748b;'><strong>{date_str}</strong> | Executive Briefing by {PAGE_HANDLE}</p>",
+        "<div class='sponsor-card'>",
+        "<strong>📢 Sponsor Spotlight:</strong> Reach 10,000+ tech leaders and developers. <a href='https://example.com/sponsor'>Book here →</a>",
+        "</div>",
+        "<h2>🔥 Top Strategic Developments</h2>"
+    ]
+
+    for idx, s in enumerate(top_stories[:3], start=1):
+        why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
+        link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} →</a>" if s.get('link') else ""
+        html_lines.append(
+            f"<div class='story-block'>"
+            f"<h3>{idx}. {s.get('title')}</h3>"
+            f"{why_html}"
+            f"<p>{s.get('summary', '')}{link_html}</p>"
+            f"</div>"
+        )
+
+    html_lines.append("<h2>🌐 Category Radar</h2>")
+    for cat, items in categorized_digest.items():
+        if not items:
+            continue
+        html_lines.append(f"<h3>📌 {cat}</h3><ul>")
+        for item in items[:4]:
+            link_part = f" — <a href='{item.get('link')}'>Source</a>" if item.get('link') else ""
+            html_lines.append(f"<li><strong>{item.get('title')}</strong>: {item.get('summary', '')}{link_part}</li>")
+        html_lines.append("</ul>")
+
+    html_lines.extend([
+        "<div class='footer'>",
+        f"<p>Curated automatically with Antigravity Intelligence Engine for {PAGE_HANDLE}.</p>",
+        "</div></body></html>"
+    ])
+
+    html_file = os.path.join(output_folder, "daily_newsletter.html")
+    with open(html_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(html_lines))
+
+    print(f"📧 Newsletter generated: {md_file} & {html_file}")
+    return {"markdown": md_file, "html": html_file}

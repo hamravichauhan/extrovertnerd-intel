@@ -1,0 +1,43 @@
+# Virtual Environment
+venv/
+.venv/
+
+# Environment and Secrets (CRITICAL)
+.env
+.env.*
+*.vault_key
+**/.vault_key
+
+# Databases and Local Storage
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+*.sqlite3
+data/*
+!data/.gitkeep
+
+# Python Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Scraper & Engine Downloads
+downloads/
+data/downloads/
+data/visuals/
+data/exports/
+instagram_posts/
+
+# Logs & OS Crap
+*.log
+.DS_Store
+Thumbs.db
+
+# Social & Telegram Session state
+ig_session.json*
+posted_history_ig.json
+*.stale_bak
+*.bak

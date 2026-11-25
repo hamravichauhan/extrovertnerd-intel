@@ -1,0 +1,214 @@
+import os
+import json
+import html
+import sqlite3
+from datetime import datetime, timedelta
+from typing import List, Dict, Any, Optional
+from config import DATA_DIR, get_deterministic_id
+
+DB_PATH = os.path.join(DATA_DIR, "tech_vault.db")
+
+
+def get_db_connection():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_vault():
+    """Initializes the permanent intelligence database."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS stories (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        summary TEXT,
+        link TEXT,
+        source TEXT,
+        category TEXT,
+        virality_score INTEGER DEFAULT 0,
+        image_url TEXT,
+        image_path TEXT,
+        harvested_at TEXT NOT NULL,
+        tier TEXT DEFAULT 'ARCHIVE',
+        cluster_id TEXT,
+        why_it_matters TEXT,
+        raw_json TEXT
+    );
+    """)
+
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_category ON stories(category);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_score ON stories(virality_score DESC);
+    """)
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_stories_harvested ON stories(harvested_at DESC);
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS trends_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        keyword TEXT NOT NULL,
+        frequency INTEGER DEFAULT 1,
+        source TEXT,
+        first_seen TEXT,
+        last_seen TEXT
+    );
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
+    """
+    Saves 100% of harvested stories permanently.
+    Prevents duplicates while updating scores and metadata.
+    """
+    if not stories:
+        return {"inserted": 0, "updated": 0, "total": 0}
+
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    now_iso = datetime.now().isoformat()
+    inserted_count = 0
+    updated_count = 0
+
+    for story in stories:
+        link = story.get("link", "")
+        raw_title = story.get("title", "").strip()
+        title = html.unescape(raw_title)
+        if not title:
+            continue
+
+        sid = str(story.get("id") or get_deterministic_id(link or title))
+        summary = html.unescape(story.get("summary", ""))
+        source = story.get("source", "Verified Source")
+        category = story.get("category", "Tech & Web Culture")
+        score = int(story.get("virality_score", story.get("score", 0)))
+        image_url = story.get("image_url", "")
+        image_path = story.get("image_path", "")
+        tier = story.get("tier", "ARCHIVE")
+        cluster_id = story.get("cluster_id", "")
+        why_it_matters = story.get("why_it_matters", "")
+        raw_json = json.dumps(story, ensure_ascii=False)
+
+        cursor.execute("SELECT id FROM stories WHERE id = ?", (sid,))
+        existing = cursor.fetchone()
+
+        if existing:
+            cursor.execute("""
+                UPDATE stories
+                SET virality_score = MAX(virality_score, ?),
+                    tier = CASE WHEN ? = 'TOP_10' THEN 'TOP_10' ELSE tier END,
+                    image_path = COALESCE(?, image_path),
+                    why_it_matters = COALESCE(NULLIF(?, ''), why_it_matters)
+                WHERE id = ?
+            """, (score, tier, image_path, why_it_matters, sid))
+            updated_count += 1
+        else:
+            cursor.execute("""
+                INSERT INTO stories (
+                    id, title, summary, link, source, category,
+                    virality_score, image_url, image_path, harvested_at,
+                    tier, cluster_id, why_it_matters, raw_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                sid, title, summary, link, source, category,
+                score, image_url, image_path, now_iso,
+                tier, cluster_id, why_it_matters, raw_json
+            ))
+            inserted_count += 1
+
+    conn.commit()
+    conn.close()
+
+    return {
+        "inserted": inserted_count,
+        "updated": updated_count,
+        "total": len(stories)
+    }
+
+
+def get_stories_by_tier(tier: str = "TOP_10", hours: int = 24, limit: int = 10) -> List[Dict[str, Any]]:
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+
+    cursor.execute("""
+        SELECT * FROM stories
+        WHERE tier = ? AND harvested_at >= ?
+        ORDER BY virality_score DESC
+        LIMIT ?
+    """, (tier, cutoff, limit))
+
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_categorized_digest(hours: int = 24, per_category_limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
+    """Fetches high-scoring stories grouped by category for the daily newsletter."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+
+    cursor.execute("""
+        SELECT DISTINCT category FROM stories
+        WHERE harvested_at >= ?
+        ORDER BY category ASC
+    """, (cutoff,))
+    categories = [r["category"] for r in cursor.fetchall()]
+
+    digest = {}
+    for cat in categories:
+        cursor.execute("""
+            SELECT * FROM stories
+            WHERE category = ? AND harvested_at >= ?
+            ORDER BY virality_score DESC
+            LIMIT ?
+        """, (cat, cutoff, per_category_limit))
+        digest[cat] = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return digest
+
+
+def get_vault_stats() -> Dict[str, Any]:
+    """Returns real-time analytics on the accumulated intelligence vault."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS total FROM stories")
+    total_stories = cursor.fetchone()["total"]
+
+    cursor.execute("SELECT category, COUNT(*) as count FROM stories GROUP BY category ORDER BY count DESC")
+    by_category = {r["category"]: r["count"] for r in cursor.fetchall()}
+
+    cursor.execute("SELECT source, COUNT(*) as count FROM stories GROUP BY source ORDER BY count DESC LIMIT 8")
+    top_sources = {r["source"]: r["count"] for r in cursor.fetchall()}
+
+    conn.close()
+    return {
+        "total_stories": total_stories,
+        "by_category": by_category,
+        "top_sources": top_sources,
+        "db_location": DB_PATH
+    }
+
+
+if __name__ == "__main__":
+    init_vault()
+    stats = get_vault_stats()
+    print("Vault Initialized successfully!")
+    print(json.dumps(stats, indent=2))
