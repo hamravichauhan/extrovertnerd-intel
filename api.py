@@ -3,13 +3,13 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
-from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, status
+from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from config import DATA_DIR
 from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc, get_categorized_digest
 from velocity import compute_trend_velocity, get_pre_viral_alerts
-from auth_manager import authenticate_api_key, generate_new_api_key
+from auth_manager import authenticate_api_key, generate_new_api_key, get_key_quota_info
 
 app = FastAPI(
     title="Antigravity Enterprise Tech Intelligence API",
@@ -31,6 +31,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_rate_limit_headers(request: Request, call_next):
+    """Automatically injects standard X-RateLimit headers for authenticated callers."""
+    response: Response = await call_next(request)
+    key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    if key:
+        quota = get_key_quota_info(key)
+        if quota:
+            response.headers["X-RateLimit-Limit"] = str(quota.get("daily_limit", 100))
+            response.headers["X-RateLimit-Remaining"] = str(quota.get("remaining", 100))
+            response.headers["X-RateLimit-Tier"] = str(quota.get("tier", "free"))
+    return response
 
 
 def safe_json_loads(val: Any, default: Any = None) -> Any:
@@ -61,6 +75,7 @@ def serialize_story_row(r: Any) -> Dict[str, Any]:
 # ============================================================
 #  1. HEALTH, METRICS & KEY MANAGEMENT
 # ============================================================
+@app.get("/health", tags=["System & Health"], include_in_schema=False)
 @app.get("/api/v1/health", tags=["System & Health"])
 def api_health():
     """System heartbeat and database health check."""
@@ -325,6 +340,7 @@ def get_velocity_radar(
 # ============================================================
 #  5. AI AGENT TOOL CALLING & MCP SPECIFICATION
 # ============================================================
+@app.get("/mcp/tools", tags=["AI Agents & MCP"], include_in_schema=False)
 @app.get("/api/v1/mcp/tools", tags=["AI Agents & MCP"])
 def get_mcp_tool_schema():
     """
@@ -422,20 +438,38 @@ def trigger_pipeline_run(
 
 
 # ============================================================
+#  6.5 NEWSLETTER SUBSCRIBERS
+# ============================================================
+@app.post("/api/v1/newsletter/subscribe", tags=["Newsletter & Subscribers"])
+def newsletter_subscribe(payload: Dict[str, str]):
+    """Collects reader email subscriptions for The Daily Byte newsletter."""
+    email = payload.get("email", "").strip()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Invalid email address.")
+    from vault import save_subscriber
+    success = save_subscriber(email)
+    if success:
+        return {"status": "subscribed", "email": email, "message": "Successfully subscribed to The Daily Byte."}
+    else:
+        raise HTTPException(status_code=500, detail="Subscription failed.")
+
+
+# ============================================================
 #  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
 @app.get("/", response_class=HTMLResponse, tags=["Web Dashboard"])
 def web_dashboard():
-    """Renders the Live Searchable Tech Intelligence Terminal with Real-Time Metrics."""
+    """Renders the Live Searchable Tech Intelligence Terminal with Real-Time Metrics & Story Arcs."""
     stats = get_vault_stats()
     trends = compute_trend_velocity()[:6]
+    arcs = list_recent_arcs(limit=3)
 
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
         SELECT * FROM stories
         ORDER BY virality_score DESC, harvested_at DESC
-        LIMIT 20
+        LIMIT 24
     """)
     top_stories = [serialize_story_row(r) for r in cursor.fetchall()]
     conn.close()
@@ -446,6 +480,24 @@ def web_dashboard():
         f"<span class='velocity-tag'>{t['velocity_ratio']}x</span></span>"
         for t in trends
     ])
+
+    # Developing Story Arcs Section HTML
+    arcs_html = ""
+    for arc in arcs:
+        timeline_items = "".join([
+            f"<div class='timeline-node'><span class='node-date'>{ch.get('date', 'Recent')}</span> "
+            f"<strong>{ch.get('source', 'Wire')}</strong>: {ch.get('title', '')[:70]}...</div>"
+            for ch in arc.get("timeline", [])[-3:]
+        ])
+        arcs_html += f"""
+        <div class="arc-card">
+            <div class="arc-header">
+                <span class="badge arc-pill">⏳ {arc.get('chapter_count', 1)} Chapters</span>
+                <h4>{arc.get('arc_title', '')}</h4>
+            </div>
+            <div class="timeline-tree">{timeline_items}</div>
+        </div>
+        """
 
     # Story Cards HTML
     cards_html = ""
@@ -464,7 +516,7 @@ def web_dashboard():
         arc_badge = f"<span class='badge arc-badge'>⏳ Chapter {len(s['arc_timeline'])}</span>" if s.get("arc_timeline") and len(s["arc_timeline"]) > 1 else ""
 
         cards_html += f"""
-        <div class="card">
+        <div class="card" data-category="{s.get('category', '').lower()}">
             {img_tag}
             <div class="card-content">
                 <div class="badge-row">
@@ -489,12 +541,13 @@ def web_dashboard():
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Antigravity Tech Intelligence Terminal</title>
+        <title>ExtrovertNerd Tech Intelligence Terminal</title>
         <style>
             :root {{
                 --bg: #0b0f19;
                 --card-bg: #131b2e;
                 --accent: #38bdf8;
+                --accent-dim: #0284c7;
                 --text: #f8fafc;
                 --muted: #94a3b8;
                 --border: #1e293b;
@@ -506,7 +559,7 @@ def web_dashboard():
                 margin: 0;
                 padding: 0;
             }}
-            .container {{ max-width: 1200px; margin: 0 auto; padding: 24px; }}
+            .container {{ max-width: 1240px; margin: 0 auto; padding: 24px; }}
             header {{
                 border-bottom: 1px solid var(--border);
                 padding-bottom: 20px;
@@ -528,14 +581,41 @@ def web_dashboard():
                 border-radius: 10px;
                 color: #fff;
                 font-size: 1rem;
-                margin-bottom: 24px;
+                margin-bottom: 20px;
                 outline: none;
             }}
             .search-box:focus {{ border-color: var(--accent); }}
+            
+            /* Filter Tabs */
+            .tabs-row {{
+                display: flex;
+                gap: 8px;
+                overflow-x: auto;
+                padding-bottom: 12px;
+                margin-bottom: 20px;
+            }}
+            .tab-btn {{
+                background: #111827;
+                border: 1px solid var(--border);
+                color: var(--muted);
+                padding: 8px 16px;
+                border-radius: 20px;
+                cursor: pointer;
+                font-size: 0.85rem;
+                font-weight: 600;
+                white-space: nowrap;
+                transition: all 0.15s ease;
+            }}
+            .tab-btn.active, .tab-btn:hover {{
+                background: var(--accent-dim);
+                color: #fff;
+                border-color: var(--accent);
+            }}
+
             .trends-section {{
                 background: #111827;
                 border: 1px solid var(--border);
-                padding: 14px 18px;
+                padding: 12px 18px;
                 border-radius: 10px;
                 margin-bottom: 28px;
                 display: flex;
@@ -553,9 +633,41 @@ def web_dashboard():
                 gap: 6px;
             }}
             .velocity-tag {{ background: #0284c7; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; }}
+
+            /* Story Arcs Section */
+            .arcs-section {{
+                margin-bottom: 36px;
+            }}
+            .section-title {{
+                font-size: 1.25rem;
+                color: var(--accent);
+                margin: 0 0 14px 0;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }}
+            .arcs-grid {{
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+                gap: 16px;
+            }}
+            .arc-card {{
+                background: #0f172a;
+                border: 1px solid #334155;
+                border-radius: 10px;
+                padding: 16px;
+            }}
+            .arc-header {{ display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }}
+            .arc-header h4 {{ margin: 0; font-size: 1rem; color: #fff; }}
+            .arc-pill {{ background: #312e81; color: #c7d2fe; }}
+            .timeline-tree {{ font-size: 0.85rem; color: #94a3b8; border-left: 2px solid #334155; padding-left: 12px; margin-left: 6px; }}
+            .timeline-node {{ margin-bottom: 8px; line-height: 1.4; }}
+            .node-date {{ color: var(--accent); font-weight: 600; font-size: 0.78rem; }}
+
+            /* Grid & Cards */
             .grid {{
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
                 gap: 20px;
             }}
             .card {{
@@ -598,13 +710,47 @@ def web_dashboard():
                 font-weight: 600;
             }}
             .read-btn:hover {{ text-decoration: underline; }}
+
+            /* Newsletter Box */
+            .newsletter-card {{
+                background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
+                border: 1px solid var(--accent);
+                border-radius: 16px;
+                padding: 32px;
+                margin: 40px 0;
+                text-align: center;
+            }}
+            .newsletter-card h3 {{ font-size: 1.5rem; margin: 0 0 8px 0; color: #fff; }}
+            .newsletter-card p {{ color: #cbd5e1; margin-bottom: 20px; font-size: 0.95rem; }}
+            .nl-form {{ display: flex; max-width: 500px; margin: 0 auto; gap: 8px; }}
+            .nl-input {{
+                flex-grow: 1;
+                padding: 12px 18px;
+                border-radius: 8px;
+                border: 1px solid #38bdf8;
+                background: #0b0f19;
+                color: #fff;
+                font-size: 1rem;
+                outline: none;
+            }}
+            .nl-btn {{
+                background: var(--accent);
+                color: #0b0f19;
+                border: none;
+                padding: 12px 24px;
+                border-radius: 8px;
+                font-weight: bold;
+                cursor: pointer;
+            }}
+            .nl-btn:hover {{ background: #7dd3fc; }}
+
             footer {{ margin-top: 50px; text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px; }}
         </style>
     </head>
     <body>
         <div class="container">
             <header>
-                <h1>⚡ Antigravity Tech Intelligence</h1>
+                <h1>⚡ ExtrovertNerd Tech Intelligence</h1>
                 <div class="stats-badge">
                     🗄️ Vault: {stats['total_stories']} Stories Indexed | 🌐 API Docs: <a href="/docs" style="color:var(--accent)">/docs</a>
                 </div>
@@ -612,28 +758,95 @@ def web_dashboard():
 
             <input type="text" id="searchInput" class="search-box" placeholder="🔍 Search across AI models, security exploits, quantum research, startups..." onkeyup="filterCards()">
 
+            <div class="tabs-row">
+                <button class="tab-btn active" onclick="setCategoryFilter('all', this)">All Feeds</button>
+                <button class="tab-btn" onclick="setCategoryFilter('ai', this)">🤖 AI & Models</button>
+                <button class="tab-btn" onclick="setCategoryFilter('security', this)">🛡️ Cybersecurity</button>
+                <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">⚡ Silicon & Hardware</button>
+                <button class="tab-btn" onclick="setCategoryFilter('space', this)">🚀 Space & DeepTech</button>
+                <button class="tab-btn" onclick="setCategoryFilter('business', this)">💰 Startups & Funding</button>
+                <button class="tab-btn" onclick="setCategoryFilter('clean', this)">🔋 CleanTech</button>
+            </div>
+
             <div class="trends-section">
                 <span style="font-size: 0.9rem; font-weight: bold; color: var(--accent);">PRE-VIRAL RADAR:</span>
                 {trends_html}
             </div>
 
+            <!-- Active Developing Story Arcs -->
+            <div class="arcs-section">
+                <h3 class="section-title">⏳ ACTIVE DEVELOPING STORY ARCS (CHRONOLOGICAL SAGAS)</h3>
+                <div class="arcs-grid">
+                    {arcs_html}
+                </div>
+            </div>
+
+            <!-- Story Cards Grid -->
             <div class="grid" id="storiesGrid">
                 {cards_html}
             </div>
 
+            <!-- Newsletter Subscription Capture Box -->
+            <div class="newsletter-card">
+                <h3>⚡ Get The Daily Byte in Your Inbox</h3>
+                <p>Join 10,000+ engineers, founders, and executives receiving our autonomous daily tech & AI radar.</p>
+                <form class="nl-form" onsubmit="handleSubscribe(event)">
+                    <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
+                    <button type="submit" class="nl-btn">Subscribe</button>
+                </form>
+                <div id="nlMsg" style="margin-top: 10px; font-weight: 500;"></div>
+            </div>
+
             <footer>
-                Powered autonomously by Antigravity Intelligence Vault. Zero manual curation.
+                Powered autonomously by Antigravity Intelligence Vault. Zero manual curation. Contact: @extrovernerd
             </footer>
         </div>
 
         <script>
+            let currentFilter = 'all';
+
             function filterCards() {{
                 const input = document.getElementById('searchInput').value.toLowerCase();
                 const cards = document.querySelectorAll('.card');
                 cards.forEach(card => {{
                     const text = card.innerText.toLowerCase();
-                    card.style.display = text.includes(input) ? '' : 'none';
+                    const cat = card.getAttribute('data-category') || '';
+                    const matchesCategory = (currentFilter === 'all') || cat.includes(currentFilter);
+                    const matchesText = text.includes(input);
+                    card.style.display = (matchesCategory && matchesText) ? '' : 'none';
                 }});
+            }}
+
+            function setCategoryFilter(cat, btn) {{
+                currentFilter = cat;
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                filterCards();
+            }}
+
+            async function handleSubscribe(e) {{
+                e.preventDefault();
+                const emailInput = document.getElementById('nlEmail');
+                const msg = document.getElementById('nlMsg');
+                try {{
+                    const res = await fetch('/api/v1/newsletter/subscribe', {{
+                        method: 'POST',
+                        headers: {{ 'Content-Type': 'application/json' }},
+                        body: JSON.stringify({{ email: emailInput.value }})
+                    }});
+                    const data = await res.json();
+                    if (res.ok) {{
+                        msg.style.color = '#86efac';
+                        msg.innerText = '✅ Subscribed successfully! Check your inbox soon.';
+                        emailInput.value = '';
+                    }} else {{
+                        msg.style.color = '#f87171';
+                        msg.innerText = data.detail || 'Subscription failed. Please try again.';
+                    }}
+                }} catch (err) {{
+                    msg.style.color = '#f87171';
+                    msg.innerText = 'Connection error. Please try again.';
+                }}
             }}
         </script>
     </body>

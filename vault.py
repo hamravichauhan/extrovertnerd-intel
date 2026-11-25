@@ -120,6 +120,15 @@ def init_vault():
     );
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS subscribers (
+        email TEXT PRIMARY KEY,
+        subscribed_at TEXT NOT NULL,
+        status TEXT DEFAULT 'ACTIVE',
+        tier TEXT DEFAULT 'FREE'
+    );
+    """)
+
     conn.commit()
     conn.close()
 
@@ -404,6 +413,39 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
     return rows
+
+
+def save_subscriber(email: str, tier: str = "FREE") -> bool:
+    """Saves a new newsletter subscriber to the database."""
+    if not email or "@" not in email:
+        return False
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    now_iso = datetime.now().isoformat()
+    try:
+        cursor.execute("""
+            INSERT INTO subscribers (email, subscribed_at, status, tier)
+            VALUES (?, ?, 'ACTIVE', ?)
+            ON CONFLICT(email) DO UPDATE SET status = 'ACTIVE'
+        """, (email.strip().lower(), now_iso, tier))
+        conn.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def get_subscribers_count() -> int:
+    """Returns total active subscriber count."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM subscribers WHERE status = 'ACTIVE'")
+    cnt = cursor.fetchone()[0]
+    conn.close()
+    return cnt
 
 
 if __name__ == "__main__":

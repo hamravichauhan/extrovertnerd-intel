@@ -62,17 +62,38 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         msg += f"{summary}\n\n"
 
     # Quantitative Metrics & Hard Numbers
+    # Safely handle serialized fields
     metrics = story.get("metrics")
+    if isinstance(metrics, str):
+        try:
+            import json
+            metrics = json.loads(metrics)
+        except Exception:
+            metrics = [metrics]
     if metrics:
         msg += f"📊 <b>Key Metrics:</b> {', '.join(metrics)}\n"
 
     # Direct Executive Quotes
     quotes = story.get("key_quotes")
+    if isinstance(quotes, str):
+        try:
+            import json
+            quotes = json.loads(quotes)
+        except Exception:
+            quotes = [quotes]
     if quotes:
         msg += f"💬 <i>\"{quotes[0]}\"</i>\n\n"
 
     # 3-Way Executive Impact if available
-    if exec_impact and exec_impact.get("developer_engineer"):
+    exec_impact = story.get("executive_impact")
+    if isinstance(exec_impact, str):
+        try:
+            import json
+            exec_impact = json.loads(exec_impact)
+        except Exception:
+            exec_impact = None
+
+    if isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
         msg += f"🛠️ <b>Engineering:</b> {exec_impact['developer_engineer']}\n"
         msg += f"💼 <b>Investor:</b> {exec_impact.get('business_investor', why)}\n\n"
     elif why:
@@ -80,11 +101,18 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
 
     # Chronological Story Arc if part of an ongoing narrative
     arc_timeline = story.get("arc_timeline")
+    if isinstance(arc_timeline, str):
+        try:
+            import json
+            arc_timeline = json.loads(arc_timeline)
+        except Exception:
+            arc_timeline = []
     if arc_timeline and len(arc_timeline) > 1:
         chapter = story.get("arc_chapter", len(arc_timeline))
         msg += f"⏳ <b>Story Arc:</b> Chapter {chapter} of {len(arc_timeline)}\n"
         for ch in arc_timeline[:-1]:
-            msg += f"   └ <i>{ch['date']}: {ch['title'][:55]}...</i>\n"
+            if isinstance(ch, dict):
+                msg += f"   └ <i>{ch.get('date', 'Prior')}: {ch.get('title', '')[:55]}...</i>\n"
         msg += "\n"
 
     if tags:

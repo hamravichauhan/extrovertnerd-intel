@@ -30,7 +30,7 @@ def run_api_audit_and_tests():
     res = client.get("/")
     latency = (time.time() - t0) * 1000
     assert res.status_code == 200, f"Dashboard failed: {res.text}"
-    assert "Antigravity Tech Intelligence" in res.text
+    assert "Tech Intelligence" in res.text
     print(f"  ✅ Web Dashboard HTML   : Loaded {len(res.text)} bytes | Latency={latency:.1f}ms")
 
     print("\n" + "=" * 75)

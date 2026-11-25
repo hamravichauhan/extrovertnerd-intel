@@ -58,16 +58,16 @@ NICHE_CATALOG = {
 
 
 def get_channel_for_category(category: str) -> str:
-    """Maps taxonomy category to the appropriate private Telegram channel."""
+    """Maps taxonomy category to the appropriate private Telegram channel with guaranteed fallback."""
     cat_lower = (category or "").lower()
-    if "ai" in cat_lower or "model" in cat_lower:
+    if any(k in cat_lower for k in ["ai", "model", "neural", "llm"]):
         return NICHE_CATALOG["AI_RESEARCH"]["channel_id"]
-    elif "security" in cat_lower or "hack" in cat_lower or "exploit" in cat_lower:
+    elif any(k in cat_lower for k in ["security", "hack", "exploit", "cve", "cyber"]):
         return NICHE_CATALOG["CYBER_SECURITY"]["channel_id"]
-    elif "space" in cat_lower or "quantum" in cat_lower or "deep" in cat_lower:
+    elif any(k in cat_lower for k in ["space", "quantum", "deep", "astronomy", "energy", "clean"]):
         return NICHE_CATALOG["DEEPTECH_SPACE"]["channel_id"]
-    elif "dev" in cat_lower or "cloud" in cat_lower or "culture" in cat_lower:
+    elif any(k in cat_lower for k in ["dev", "cloud", "culture", "hardware", "gadget", "silicon"]):
         return NICHE_CATALOG["DEV_INFRA"]["channel_id"]
-    elif "startup" in cat_lower or "business" in cat_lower or "funding" in cat_lower:
+    elif any(k in cat_lower for k in ["startup", "business", "funding", "crypto", "web3"]):
         return NICHE_CATALOG["STARTUPS_VENTURE"]["channel_id"]
-    return ""
+    return NICHE_CATALOG["ALL_ACCESS"]["channel_id"]

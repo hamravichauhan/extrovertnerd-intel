@@ -255,6 +255,53 @@ def run(target_genre=None):
     except Exception as ig_err:
         print(f"[-] Instagram dispatch notice: {ig_err}")
 
+    # Production Dispatch: LinkedIn
+    try:
+        from platforms.linkedin.dispatcher import dispatch_linkedin_deck_and_post
+        with open(os.path.join(DIR_LINKEDIN, "linkedin_post.txt"), "r", encoding="utf-8") as f:
+            post_copy = f.read()
+        li_res = dispatch_linkedin_deck_and_post(linkedin_pdf, post_copy, DIR_LINKEDIN)
+        print(f"[*] LinkedIn Dispatch: {li_res['status']}")
+    except Exception as li_err:
+        print(f"[-] LinkedIn dispatch notice: {li_err}")
+
+    # Production Dispatch: X / Twitter
+    try:
+        from platforms.twitter.dispatcher import dispatch_twitter_thread
+        with open(twitter_file, "r", encoding="utf-8") as f:
+            raw_content = f.read()
+            tweets = [t.strip() for t in raw_content.split("─" * 40) if t.strip()]
+        tw_res = dispatch_twitter_thread(tweets, DIR_TWITTER)
+        print(f"[*] Twitter/X Dispatch: {tw_res['status']}")
+    except Exception as tw_err:
+        print(f"[-] Twitter dispatch notice: {tw_err}")
+
+    # Production Dispatch: Newsletter
+    try:
+        from platforms.newsletter.dispatcher import dispatch_newsletter_edition
+        with open(newsletter_result["html"], "r", encoding="utf-8") as f:
+            html_content = f.read()
+        subject = f"⚡ The Daily Byte ({date_display}): Top 10 Tech & AI Shifts"
+        nl_res = dispatch_newsletter_edition(subject, html_content, DIR_NEWSLETTER)
+        print(f"[*] Newsletter Dispatch: {nl_res['status']}")
+    except Exception as nl_err:
+        print(f"[-] Newsletter dispatch notice: {nl_err}")
+
+    # Watchdog Heartbeat Update
+    try:
+        from watchdog import record_pipeline_heartbeat
+        record_pipeline_heartbeat(status="SUCCESS", story_count=len(enriched_stories))
+    except Exception as wd_err:
+        print(f"[-] Watchdog telemetry notice: {wd_err}")
+
 
 if __name__ == "__main__":
-    run()
+    try:
+        run()
+    except Exception as main_err:
+        try:
+            from watchdog import record_pipeline_heartbeat
+            record_pipeline_heartbeat(status="FAILED", error=str(main_err))
+        except Exception:
+            pass
+        raise main_err

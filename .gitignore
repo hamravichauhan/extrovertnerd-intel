@@ -5,8 +5,11 @@ venv/
 # Environment and Secrets (CRITICAL)
 .env
 .env.*
+*.key
 *.vault_key
 **/.vault_key
+api_keys.json
+**/api_keys.json
 
 # Databases and Local Storage
 *.db

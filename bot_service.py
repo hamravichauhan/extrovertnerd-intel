@@ -71,6 +71,21 @@ def get_main_menu_keyboard() -> Dict[str, Any]:
     }
 
 
+def get_channels_menu_keyboard() -> Dict[str, Any]:
+    """Generates keyboard buttons representing each specialized channel."""
+    from platforms.telegram_pro.config import NICHE_CATALOG
+    buttons = []
+    for key, spec in NICHE_CATALOG.items():
+        buttons.append([{"text": spec.get("title", key), "callback_data": f"chan_{key}"}])
+    buttons.append([{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}])
+    return {"inline_keyboard": buttons}
+
+
+# Aliases for external test suites and callers
+build_main_menu = get_main_menu_keyboard
+build_channels_menu = get_channels_menu_keyboard
+
+
 def handle_start(chat_id: Any, user_first_name: str):
     """Sends the welcome terminal card with interactive menu buttons."""
     stats = get_vault_stats()

@@ -172,3 +172,23 @@ def authenticate_api_key(
         "used_today": used_today + 1,
         "remaining": max(0, daily_limit - (used_today + 1))
     }
+
+
+def get_key_quota_info(key: str) -> Optional[Dict[str, Any]]:
+    """Returns current quota status for rate-limit response headers."""
+    keys = _load_keys()
+    if key not in keys:
+        return None
+    info = keys[key]
+    tier = info.get("tier", "free")
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    bucket = f"{key}:{today_str}"
+    used = _USAGE_COUNTER.get(bucket, 0)
+    limit = info.get("daily_limit", TIER_LIMITS.get(tier, 100))
+    return {
+        "tier": tier,
+        "daily_limit": limit,
+        "used_today": used,
+        "remaining": max(0, limit - used)
+    }
+
