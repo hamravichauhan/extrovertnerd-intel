@@ -369,7 +369,7 @@ def check_feature_access(user_id: int, feature: str) -> Dict[str, Any]:
         }
 
     # Free Tier Logic
-    if feature in ["pager", "pdf", "month_analysis"]:
+    if feature in ["pager", "pdf", "month_analysis", "brief_me", "battlecard", "team_brief"]:
         return {
             "granted": False,
             "tier": "free",

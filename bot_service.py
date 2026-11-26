@@ -99,6 +99,15 @@ from platforms.telegram_pro.subscription_engine import (
     link_telegram_to_email,
     FREE_DAILY_QUERY_LIMIT
 )
+from platforms.telegram_pro.terminal_features import (
+    set_user_role,
+    get_user_role,
+    format_contrarian_radar,
+    format_weekly_recap,
+    format_cross_story_brief_tg,
+    format_entity_battlecard_tg,
+    format_team_brief
+)
 
 
 def init_bot_db():
@@ -1247,6 +1256,12 @@ def register_bot_commands():
         {"command": "ask", "description": "Context-anchored Q&A on a story"},
         {"command": "pager", "description": "Configure bespoke Signal Pager"},
         {"command": "watch", "description": "Add entity alert keyword (Pro)"},
+        {"command": "brief_me", "description": "Cross-story research brief (Pro)"},
+        {"command": "battlecard", "description": "Competitor dossier (Pro)"},
+        {"command": "team_brief", "description": "Forwardable team summary (Pro)"},
+        {"command": "role", "description": "Set role lens: engineer|founder|investor"},
+        {"command": "contrarian", "description": "High-hype vs low-conviction radar"},
+        {"command": "recap", "description": "Weekly 60s saga catch-up"},
         {"command": "pdf", "description": "Download 2-page PDF dossier (Pro)"},
         {"command": "account", "description": "View tier, quota & Stripe sync"},
         {"command": "help", "description": "Full command reference"}
@@ -1889,6 +1904,52 @@ def run_bot_service():
                             send_tg_message(chat_id, f"<b>[WATCHLIST UPDATED]</b> Removed <code>{html.escape(kw.lower())}</code>.")
                         else:
                             send_tg_message(chat_id, "Keyword not found in your watchlist.")
+                    elif text.startswith("/role"):
+                        arg = text[5:].strip().lower()
+                        if not arg:
+                            cur_role = get_user_role(chat_id)
+                            send_tg_message(chat_id, f"<b>[ROLE LENS]</b> Current: <code>{cur_role}</code>\nUsage: <code>/role engineer|founder|investor|general</code>")
+                        else:
+                            try:
+                                saved_r = set_user_role(chat_id, arg)
+                                send_tg_message(chat_id, f"<b>[ROLE LENS UPDATED]</b> Active lens: <code>{saved_r.upper()}</code>.")
+                            except ValueError as ve:
+                                send_tg_message(chat_id, f"<b>[ROLE NOTICE]</b> {html.escape(str(ve))}")
+                    elif text.startswith("/contrarian"):
+                        send_tg_message(chat_id, format_contrarian_radar(limit=5), reply_markup=get_back_button())
+                    elif text.startswith("/recap"):
+                        send_tg_message(chat_id, format_weekly_recap(limit=3), reply_markup=get_back_button())
+                    elif text.startswith("/brief_me"):
+                        access = check_feature_access(chat_id, "brief_me")
+                        if not access["granted"]:
+                            send_tg_message(chat_id, format_paywall_card("Cross-Story Research Brief", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                        else:
+                            topic_arg = text[9:].strip()
+                            if not topic_arg:
+                                send_tg_message(chat_id, "Usage: <code>/brief_me &lt;topic&gt;</code>\n<i>Example:</i> <code>/brief_me inference chips</code>")
+                            else:
+                                send_tg_message(chat_id, format_cross_story_brief_tg(topic_arg), reply_markup=get_back_button())
+                    elif text.startswith("/battlecard"):
+                        access = check_feature_access(chat_id, "battlecard")
+                        if not access["granted"]:
+                            send_tg_message(chat_id, format_paywall_card("Competitor Battlecard", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                        else:
+                            ent_arg = text[11:].strip()
+                            if not ent_arg:
+                                send_tg_message(chat_id, "Usage: <code>/battlecard &lt;company&gt;</code>\n<i>Example:</i> <code>/battlecard Nvidia</code>")
+                            else:
+                                send_tg_message(chat_id, format_entity_battlecard_tg(ent_arg), reply_markup=get_back_button())
+                    elif text.startswith("/team_brief"):
+                        access = check_feature_access(chat_id, "team_brief")
+                        if not access["granted"]:
+                            send_tg_message(chat_id, format_paywall_card("Forwardable Team Brief", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                        else:
+                            sid_arg = text[11:].strip()
+                            if not sid_arg:
+                                send_tg_message(chat_id, "Usage: <code>/team_brief &lt;story_id&gt;</code>")
+                            else:
+                                tb = format_team_brief(sid_arg)
+                                send_tg_message(chat_id, tb or "Story not found for team brief.", reply_markup=get_back_button())
                     elif text.startswith("/search"):
                         q = text[7:].strip()
                         handle_search(chat_id, q)

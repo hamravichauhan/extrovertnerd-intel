@@ -362,6 +362,32 @@ def search_stories(
     }
 
 
+@app.get("/api/v1/battlecard/{entity}", tags=["Institutional Intelligence"])
+def get_entity_battlecard_api(
+    entity: str,
+    limit: int = Query(8, ge=1, le=25),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Returns a live competitor/company battlecard synthesized from tech_vault.db."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Battlecards.")
+    from platforms.telegram_pro.terminal_features import generate_entity_battlecard
+    return generate_entity_battlecard(entity, limit=limit)
+
+
+@app.get("/api/v1/brief", tags=["Institutional Intelligence"])
+def get_cross_story_brief_api(
+    topic: str = Query(..., min_length=2, description="Topic to synthesize across stories"),
+    limit: int = Query(6, ge=1, le=20),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Synthesizes multiple matching stories into a single cross-story research brief."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Cross-Story Briefs.")
+    from platforms.telegram_pro.terminal_features import generate_cross_story_brief
+    return generate_cross_story_brief(topic, limit=limit)
+
+
 # ============================================================
 #  3. TEMPORAL STORY ARCS & SAGAS
 # ============================================================

@@ -331,6 +331,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             "platforms/newsletter/dispatcher.py",
             "platforms/linkedin/dispatcher.py",
             "platforms/telegram_pro/subscription_engine.py",
+            "platforms/telegram_pro/terminal_features.py",
             "platforms/slack/dispatcher.py",
             "syndication_engine.py",
             "bot_service.py",
@@ -549,6 +550,67 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         metrics = get_investor_metrics()
         self.assertGreater(metrics["mrr_usd"], 0)
         self.assertGreaterEqual(metrics["pre_viral_alpha"]["mainstream_confirmed"], 1)
+
+    def test_16_terminal_features_free_and_pro(self):
+        from platforms.telegram_pro.terminal_features import (
+            set_user_role,
+            get_user_role,
+            format_role_takeaway,
+            format_contrarian_radar,
+            format_weekly_recap,
+            format_cross_story_brief_tg,
+            format_entity_battlecard_tg,
+            format_team_brief,
+        )
+        from platforms.telegram_pro.subscription_engine import check_feature_access, set_user_subscription
+
+        uid = 991122334
+        # Free role lens
+        self.assertEqual(set_user_role(uid, "engineer"), "engineer")
+        self.assertEqual(get_user_role(uid), "engineer")
+        lens = format_role_takeaway({"executive_impact": {"developer_engineer": "2x throughput"}, "why_it_matters": "Big"}, "engineer")
+        self.assertIn("[ENGINEER LENS]", lens)
+        self.assertIn("2x throughput", lens)
+
+        # Free contrarian & recap
+        contrarian = format_contrarian_radar(limit=3)
+        self.assertIn("CONTRARIAN", contrarian)
+        self.assertEqual(EMOJI_PATTERN.findall(contrarian), [])
+
+        recap = format_weekly_recap(limit=3)
+        self.assertIn("SAGA RECAP", recap)
+        self.assertEqual(EMOJI_PATTERN.findall(recap), [])
+
+        # Pro gating for /brief_me, /battlecard, /team_brief
+        for feat in ("brief_me", "battlecard", "team_brief"):
+            self.assertFalse(check_feature_access(uid, feat)["granted"])
+
+        set_user_subscription(uid, tier="pro", duration_days=30)
+        for feat in ("brief_me", "battlecard", "team_brief"):
+            self.assertTrue(check_feature_access(uid, feat)["granted"])
+
+        brief_tg = format_cross_story_brief_tg("Cerebras")
+        self.assertIn("RESEARCH BRIEF", brief_tg)
+        self.assertEqual(EMOJI_PATTERN.findall(brief_tg), [])
+
+        bc_tg = format_entity_battlecard_tg("Cerebras")
+        self.assertIn("COMPETITOR BATTLECARD", bc_tg)
+        self.assertEqual(EMOJI_PATTERN.findall(bc_tg), [])
+
+        tb = format_team_brief(self.test_story_id)
+        self.assertIsNotNone(tb)
+        self.assertIn("READY TO FORWARD", tb)
+        self.assertEqual(EMOJI_PATTERN.findall(tb), [])
+
+        # API endpoints gated for Free, open for Pro
+        self.assertEqual(self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": "agy_free_dev_001"}).status_code, 403)
+        res_bc = self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_bc.status_code, 200)
+        self.assertGreaterEqual(res_bc.json()["signal_count"], 1)
+
+        res_br = self.client.get("/api/v1/brief?topic=Cerebras", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_br.status_code, 200)
+        self.assertGreaterEqual(res_br.json()["story_count"], 1)
 
 
 if __name__ == "__main__":
