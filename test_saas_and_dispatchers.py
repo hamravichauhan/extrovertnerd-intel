@@ -80,12 +80,23 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertNotIn(FORBIDDEN_KEYWORD, html.lower())
 
     def test_02_direct_pdf_dossier_download(self):
-        res = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
+        # Unauthenticated request must be gated (403)
+        res_unauth = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
+        self.assertEqual(res_unauth.status_code, 403)
+
+        # Pro API Key unlocks direct PDF download
+        res = self.client.get(
+            f"/api/v1/stories/{self.test_story_id}/pdf",
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.headers.get("content-type"), "application/pdf")
         self.assertTrue(res.content.startswith(b"%PDF"), "Response must be a valid PDF binary")
 
-        res_404 = self.client.get("/api/v1/stories/nonexistent_story_999999/pdf")
+        res_404 = self.client.get(
+            "/api/v1/stories/nonexistent_story_999999/pdf",
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
         self.assertEqual(res_404.status_code, 404)
 
     def test_03_stripe_checkout_sandbox_and_live_mock(self):
@@ -319,6 +330,119 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 content = f.read()
             self.assertEqual(EMOJI_PATTERN.findall(content), [], f"Emoji found in {rel_path}")
             self.assertNotIn(FORBIDDEN_KEYWORD, content.lower(), f"Forbidden keyword found in {rel_path}")
+
+    def test_08_fts5_search_and_wal_mode(self):
+        conn = get_db_connection()
+        mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        conn.close()
+        self.assertEqual(str(mode).lower(), "wal")
+
+        res = self.client.get("/api/v1/search?q=Cerebras&limit=5", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertGreaterEqual(data["count"], 1)
+        self.assertTrue(any("Cerebras" in r["title"] for r in data["results"]))
+
+    def test_09_magic_link_auth_pager_api_key_and_billing_portal(self):
+        pro_email = f"portal_pro_{int(time.time())}@extrovertnerd.com"
+        cust_id = f"cus_portal_{int(time.time())}"
+        # Activate Pro via Stripe webhook
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
+            self.client.post("/api/v1/billing/webhook", json={
+                "type": "checkout.session.completed",
+                "data": {"object": {"customer": cust_id, "customer_email": pro_email, "subscription": "sub_p1", "metadata": {"email": pro_email}}}
+            })
+
+        # Request magic link
+        res_ml = self.client.post("/api/v1/auth/magic-link", json={"email": pro_email})
+        self.assertEqual(res_ml.status_code, 200)
+        magic_url = res_ml.json().get("magic_link", "")
+        self.assertIn("/api/v1/auth/verify?token=", magic_url)
+        token = magic_url.split("token=")[1]
+
+        # Verify magic link (sets HttpOnly en_session cookie)
+        res_ver = self.client.get(f"/api/v1/auth/verify?token={token}", headers={"Accept": "application/json"})
+        self.assertEqual(res_ver.status_code, 200)
+        self.assertEqual(res_ver.json()["status"], "authenticated")
+
+        # Check /api/v1/auth/me
+        res_me = self.client.get("/api/v1/auth/me")
+        self.assertEqual(res_me.status_code, 200)
+        self.assertTrue(res_me.json()["authenticated"])
+        self.assertTrue(res_me.json()["is_pro"])
+
+        # Pro session unlocks PDF download without X-API-Key
+        res_pdf = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
+        self.assertEqual(res_pdf.status_code, 200)
+        self.assertTrue(res_pdf.content.startswith(b"%PDF"))
+
+        # Update & read Pager preferences
+        res_pager_set = self.client.post("/api/v1/portal/pager", json={"min_deal_millions": 100, "min_cvss": 9.5, "pager_active": True})
+        self.assertEqual(res_pager_set.status_code, 200)
+        self.assertEqual(res_pager_set.json()["min_deal_millions"], 100)
+
+        # Provision personal Pro API key
+        res_key = self.client.post("/api/v1/portal/api-key", json={"rotate": False})
+        self.assertEqual(res_key.status_code, 200)
+        self.assertTrue(res_key.json()["api_key"].startswith("agy_pro_"))
+
+        # Stripe Billing Portal (sandbox & mocked live)
+        with patch.dict(os.environ, {"STRIPE_SECRET_KEY": ""}, clear=False):
+            res_bp_off = self.client.post("/api/v1/billing/portal", json={"email": pro_email})
+            self.assertEqual(res_bp_off.status_code, 200)
+            self.assertEqual(res_bp_off.json()["status"], "sandbox_offline")
+
+        mock_portal = MagicMock(url="https://billing.stripe.com/p/session/test_123")
+        with patch.dict(os.environ, {"STRIPE_SECRET_KEY": "sk_test_mock"}, clear=False):
+            with patch("api.stripe.billing_portal.Session.create", return_value=mock_portal):
+                res_bp_live = self.client.post("/api/v1/billing/portal", json={"email": pro_email})
+                self.assertEqual(res_bp_live.status_code, 200)
+                self.assertEqual(res_bp_live.json()["portal_url"], "https://billing.stripe.com/p/session/test_123")
+
+        # Logout clears session
+        self.client.post("/api/v1/auth/logout")
+
+    def test_10_stripe_telegram_vip_auto_provisioning(self):
+        tg_uid = 554433221
+        inv_resp = MagicMock(status_code=200)
+        inv_resp.json.return_value = {"ok": True, "result": {"invite_link": "https://t.me/+MockVipInvite123"}}
+        dm_resp = MagicMock(status_code=200)
+
+        with patch.dict(os.environ, {
+            "STRIPE_WEBHOOK_SECRET": "",
+            "TELEGRAM_PRO_BOT_TOKEN": "123456:MOCK_BOT_TOKEN",
+            "TELEGRAM_VIP_CHANNEL_ID": "-100999888777"
+        }, clear=False):
+            with patch("platforms.telegram_pro.subscription_engine.requests.post", side_effect=[inv_resp, dm_resp]) as m_tg:
+                res = self.client.post("/api/v1/billing/webhook", json={
+                    "type": "checkout.session.completed",
+                    "data": {
+                        "object": {
+                            "customer": "cus_tg_vip_001",
+                            "customer_email": "tgvip@extrovertnerd.com",
+                            "subscription": "sub_tg_vip",
+                            "client_reference_id": str(tg_uid),
+                            "metadata": {"telegram_user_id": str(tg_uid), "email": "tgvip@extrovertnerd.com"}
+                        }
+                    }
+                })
+                self.assertEqual(res.status_code, 200)
+                self.assertTrue(res.json()["vip_provisioned"])
+                self.assertEqual(m_tg.call_count, 2)
+
+    def test_11_admin_telemetry_and_security_headers(self):
+        res_health = self.client.get("/api/v1/health")
+        self.assertEqual(res_health.headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(res_health.headers.get("x-frame-options"), "DENY")
+
+        res_forbidden = self.client.get("/api/v1/telemetry", headers={"X-API-Key": "agy_free_dev_001"})
+        self.assertEqual(res_forbidden.status_code, 403)
+
+        res_admin = self.client.get("/api/v1/telemetry", headers={"X-API-Key": "agy_admin_master_secret"})
+        self.assertEqual(res_admin.status_code, 200)
+        data = res_admin.json()
+        self.assertIn("subscriptions", data)
+        self.assertGreaterEqual(data["subscriptions"]["pro_active"], 1)
 
 
 if __name__ == "__main__":

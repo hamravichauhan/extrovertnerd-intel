@@ -320,6 +320,77 @@
         }
         .pdf-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+        /* Subscriber Portal Bar & Modal */
+        .portal-bar {
+            background: #111827;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 12px 18px;
+            margin-bottom: 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .portal-inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .portal-mini-input {
+            padding: 7px 12px;
+            border-radius: 6px;
+            border: 1px solid #374151;
+            background: #0b0f19;
+            color: #fff;
+            font-size: 0.85rem;
+        }
+        .portal-mini-btn {
+            background: #1e293b;
+            border: 1px solid var(--accent-dim);
+            color: var(--accent);
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .portal-mini-btn:hover { background: var(--accent-dim); color: #fff; }
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.82);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .modal-backdrop.open { display: flex; }
+        .modal-box {
+            background: #0f172a;
+            border: 1px solid var(--accent-dim);
+            border-radius: 10px;
+            max-width: 720px;
+            width: 100%;
+            max-height: 85vh;
+            overflow-y: auto;
+            padding: 24px;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .modal-close {
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 4px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: ui-monospace, monospace;
+        }
+
         /* Pro / Stripe Subscription Portal */
         .pro-section {
             background: linear-gradient(135deg, #0f172a 0%, #131b2e 100%);
@@ -439,6 +510,16 @@
 
         <div id="checkoutBanner" class="checkout-banner"></div>
 
+        <div class="portal-bar" id="portalBar">
+            <div id="portalAuthStatus" style="font-family: ui-monospace, monospace; font-size: 0.84rem; color: #cbd5e1;">
+                [SUBSCRIBER PORTAL] Sign in with your email for Pro PDF dossiers, API keys, and Pager config.
+            </div>
+            <div class="portal-inline-form" id="portalAuthControls">
+                <input type="email" id="loginEmail" class="portal-mini-input" placeholder="Subscriber email...">
+                <button type="button" class="portal-mini-btn" onclick="requestMagicLink()">[SEND MAGIC LINK]</button>
+            </div>
+        </div>
+
         <div class="search-row">
             <input type="text" id="searchInput" class="search-box" placeholder="[SEARCH] Filter by AI models, CVEs, funding rounds, silicon, or entities..." onkeyup="filterCards()">
             <button type="button" class="search-btn" onclick="searchVaultApi()">[SEARCH VAULT]</button>
@@ -526,7 +607,10 @@
                     {% endif %}
                     <div class="card-footer">
                         <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
-                        <a href="/api/v1/stories/{{ s.id }}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('{{ s.id }}')">[INSPECT BRIEF]</button>
+                            <a href="/api/v1/stories/{{ s.id }}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -570,6 +654,16 @@
         <footer>
             ExtrovertNerd Tech Intelligence Platform | Autonomous Vault &amp; Syndication Engine | @extrovernerd
         </footer>
+    </div>
+
+    <div class="modal-backdrop" id="storyModal" onclick="if(event.target===this) closeStoryModal()">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h3 id="modalTitle" style="margin:0; color:#fff;">Intelligence Brief</h3>
+                <button type="button" class="modal-close" onclick="closeStoryModal()">[CLOSE]</button>
+            </div>
+            <div id="modalBody" style="font-size:0.92rem; color:#cbd5e1;"></div>
+        </div>
     </div>
 
     <script>
@@ -738,6 +832,105 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
+        }
+
+        (async function loadSubscriberSession() {
+            try {
+                const res = await fetch('/api/v1/auth/me');
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.authenticated) {
+                    const statusEl = document.getElementById('portalAuthStatus');
+                    const ctrlEl = document.getElementById('portalAuthControls');
+                    statusEl.innerHTML = `[SIGNED IN] <strong>${escapeHtml(data.email)}</strong> | TIER: <span style="color:#38bdf8;">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
+                    ctrlEl.innerHTML = `
+                        <button type="button" class="portal-mini-btn" onclick="openBillingPortal()">[MANAGE BILLING]</button>
+                        <button type="button" class="portal-mini-btn" onclick="fetchPersonalApiKey()">[MY API KEY]</button>
+                        <button type="button" class="portal-mini-btn" onclick="logoutSubscriber()">[SIGN OUT]</button>
+                    `;
+                }
+            } catch (e) {}
+        })();
+
+        async function requestMagicLink() {
+            const email = document.getElementById('loginEmail').value.trim();
+            if (!email) return;
+            const statusEl = document.getElementById('portalAuthStatus');
+            const res = await fetch('/api/v1/auth/magic-link', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email })
+            });
+            const data = await res.json();
+            if (res.ok && data.magic_link) {
+                statusEl.innerHTML = `[MAGIC LINK READY] <a href="${escapeHtml(data.magic_link)}" style="color:#4ade80;">[CLICK TO SIGN IN]</a>`;
+            } else if (res.ok) {
+                statusEl.innerText = `[OK] Sign-in link dispatched to ${email}.`;
+            } else {
+                statusEl.innerText = `[ERROR] ${data.detail || 'Unable to send magic link.'}`;
+            }
+        }
+
+        async function openBillingPortal() {
+            const res = await fetch('/api/v1/billing/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const data = await res.json();
+            if (res.ok && data.portal_url) {
+                window.location.href = data.portal_url;
+            } else {
+                alert(data.message || data.detail || 'Billing portal unavailable in sandbox mode.');
+            }
+        }
+
+        async function fetchPersonalApiKey() {
+            const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const data = await res.json();
+            if (res.ok && data.api_key) {
+                document.getElementById('portalAuthStatus').innerHTML = `[PRO API KEY] <code>${escapeHtml(data.api_key)}</code>`;
+            } else {
+                alert(data.detail || 'Pro subscription required for personal API keys.');
+            }
+        }
+
+        async function logoutSubscriber() {
+            await fetch('/api/v1/auth/logout', { method: 'POST' });
+            window.location.reload();
+        }
+
+        async function openStoryModal(storyId) {
+            const modal = document.getElementById('storyModal');
+            const titleEl = document.getElementById('modalTitle');
+            const bodyEl = document.getElementById('modalBody');
+            titleEl.innerText = 'Loading Intelligence Brief...';
+            bodyEl.innerHTML = '';
+            modal.classList.add('open');
+            try {
+                const res = await fetch(`/api/v1/stories/${encodeURIComponent(storyId)}`);
+                if (!res.ok) {
+                    bodyEl.innerText = '[ERROR] Could not load story details.';
+                    return;
+                }
+                const s = await res.json();
+                titleEl.innerText = s.title || 'Intelligence Brief';
+                const metrics = (s.metrics || []).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ');
+                const quotes = (s.key_quotes || []).map(q => `<blockquote class="quote-box">"${escapeHtml(q)}"</blockquote>`).join('');
+                bodyEl.innerHTML = `
+                    <p><strong>CATEGORY:</strong> ${escapeHtml(s.category || 'TECH')} | <strong>SCORE:</strong> ${s.virality_score || 0}/100 | <strong>SOURCE:</strong> ${escapeHtml(s.source || 'Verified')}</p>
+                    <p>${escapeHtml(s.summary || '')}</p>
+                    ${metrics ? `<div class="metrics-row">[METRICS] ${metrics}</div>` : ''}
+                    ${quotes}
+                    ${s.why_it_matters ? `<div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
+                    <div style="display:flex; gap:12px; margin-top:16px;">
+                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ ORIGINAL SOURCE]</a>
+                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" class="pdf-btn">[DOWNLOAD PDF DOSSIER]</a>
+                    </div>
+                `;
+            } catch (e) {
+                bodyEl.innerText = '[ERROR] Connection failed.';
+            }
+        }
+
+        function closeStoryModal() {
+            document.getElementById('storyModal').classList.remove('open');
         }
     </script>
 </body>

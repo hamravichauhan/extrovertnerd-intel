@@ -1,28 +1,93 @@
 import os
 import re
+import hmac
+import time
 import json
+import base64
+import hashlib
+import secrets
 import sqlite3
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 import stripe
 from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 from config import DATA_DIR
-from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc, get_categorized_digest
+from vault import (
+    init_vault,
+    get_db_connection,
+    get_vault_stats,
+    list_recent_arcs,
+    get_story_arc,
+    get_categorized_digest,
+    search_stories_fts
+)
 from velocity import compute_trend_velocity, get_pre_viral_alerts
-from auth_manager import authenticate_api_key, generate_new_api_key, get_key_quota_info
+from auth_manager import (
+    authenticate_api_key,
+    generate_new_api_key,
+    get_key_quota_info,
+    get_or_create_user_api_key
+)
 from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier
 from platforms.telegram_pro.subscription_engine import (
+    init_subscription_db,
     activate_stripe_subscription,
     deactivate_stripe_subscription,
     get_user_subscription,
-    get_subscription_by_email_or_customer
+    get_subscription_by_email_or_customer,
+    provision_vip_telegram_access,
+    derive_web_user_id
 )
+from platforms.telegram_pro.threshold_pager import get_user_pager_filters, init_pager_db
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+_SESSION_SECRET = os.getenv("PORTAL_SESSION_SECRET", "").strip() or secrets.token_hex(32)
+
+
+def _sign_token(payload: Dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_token(token: str) -> Optional[Dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    try:
+        b64, sig = token.split(".", 1)
+        expected = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if data.get("exp", 0) < time.time():
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _get_portal_session(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get("en_session", "")
+    data = _verify_token(token)
+    if not data or data.get("type") != "session":
+        return None
+    return data
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_vault()
+    init_subscription_db()
+    init_pager_db()
+    yield
+
 
 app = FastAPI(
     title="ExtrovertNerd Enterprise Tech Intelligence API",
@@ -31,15 +96,20 @@ app = FastAPI(
         "chronological story arcs, extracted metrics (funding, CVEs, parameter counts), executive direct quotes, "
         "and pre-viral trend velocity feeds. Powers internal bots, public portals, and B2B subscribers."
     ),
-    version="2.5.0",
+    version="2.6.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan
 )
+
+_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
+] or ["*"]
 
 # Enable CORS for external web frontend integration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -47,9 +117,12 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_rate_limit_headers(request: Request, call_next):
-    """Automatically injects standard X-RateLimit headers for authenticated callers."""
+async def add_rate_limit_and_security_headers(request: Request, call_next):
+    """Injects standard security headers and X-RateLimit headers for authenticated callers."""
     response: Response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if key:
         quota = get_key_quota_info(key)
@@ -206,8 +279,27 @@ def get_domain_radar(
 
 
 @app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
-def download_story_pdf(story_id: str):
-    """Generates and returns the 2-page institutional PDF memorandum for a story."""
+def download_story_pdf(story_id: str, request: Request):
+    """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""
+    authorized = False
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    if api_key:
+        quota = get_key_quota_info(api_key)
+        if quota and quota.get("tier") in ("pro", "enterprise", "admin"):
+            authorized = True
+    if not authorized:
+        sess = _get_portal_session(request)
+        if sess:
+            sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
+            if sub and sub.get("is_pro"):
+                authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active ExtrovertNerd Pro subscription or Pro API key required to download PDF dossiers."
+        )
+
     try:
         pdf_path = generate_story_pdf_dossier(story_id)
     except ValueError as e:
@@ -249,19 +341,9 @@ def search_stories(
     limit: int = Query(25, ge=1, le=100),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
-    """Full-text search across titles, summaries, entities, and why-it-matters statements."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    term = f"%{q.strip()}%"
-    cursor.execute("""
-        SELECT * FROM stories
-        WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ? OR primary_entity LIKE ?
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
-    """, (term, term, term, term, limit))
-
-    rows = [serialize_story_row(r) for r in cursor.fetchall()]
-    conn.close()
+    """BM25-ranked FTS5 full-text search across titles, summaries, entities, and strategic impact."""
+    raw_rows = search_stories_fts(q, limit=limit)
+    rows = [serialize_story_row(r) for r in raw_rows]
 
     return {
         "query": q,
@@ -599,11 +681,15 @@ async def stripe_webhook(request: Request):
                 stripe_subscription_id=subscription_id,
                 duration_days=30
             )
+            vip_info = {"provisioned": False}
+            if tg_uid and event_type == "checkout.session.completed":
+                vip_info = provision_vip_telegram_access(tg_uid)
             return {
                 "status": "processed",
                 "event_type": event_type,
                 "tier": sub.get("tier"),
-                "user_id": sub.get("user_id")
+                "user_id": sub.get("user_id"),
+                "vip_provisioned": vip_info.get("provisioned", False)
             }
 
     elif event_type == "customer.subscription.deleted":
@@ -631,6 +717,237 @@ def billing_status(
         if sub:
             return sub
     raise HTTPException(status_code=400, detail="Provide telegram_user_id or email.")
+
+
+@app.post("/api/v1/billing/portal", tags=["Billing & Subscriptions"])
+def create_billing_portal(request: Request, payload: Optional[Dict[str, Any]] = None):
+    """Creates a Stripe Customer Billing Portal session for self-serve subscription management."""
+    body = payload or {}
+    sess = _get_portal_session(request)
+    email = str(body.get("email") or (sess.get("email") if sess else "") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=401, detail="Subscriber email or active session required.")
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_key:
+        return {
+            "status": "sandbox_offline",
+            "has_credentials": False,
+            "portal_url": None,
+            "message": "Stripe credentials not configured (STRIPE_SECRET_KEY). Sandbox mode active."
+        }
+
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT stripe_customer_id FROM user_subscriptions WHERE LOWER(username) = ? AND stripe_customer_id IS NOT NULL AND stripe_customer_id != '' LIMIT 1",
+        (email,)
+    ).fetchone()
+    conn.close()
+
+    if not row or not row[0]:
+        raise HTTPException(status_code=404, detail="No Stripe customer record found for this subscriber.")
+
+    stripe.api_key = stripe_key
+    return_url = str(body.get("return_url") or str(request.base_url).rstrip("/") + "/")
+    try:
+        portal = stripe.billing_portal.Session.create(
+            customer=row[0],
+            return_url=return_url
+        )
+        return {"status": "created", "has_credentials": True, "portal_url": portal.url}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe billing portal error: {str(e)}")
+
+
+# ============================================================
+#  6.7 SUBSCRIBER MAGIC-LINK AUTH & PORTAL SELF-SERVICE
+# ============================================================
+@app.post("/api/v1/auth/magic-link", tags=["Portal Auth & Self-Service"])
+def request_magic_link(payload: Dict[str, str], request: Request):
+    """Generates a 15-minute passwordless magic link for subscriber portal sign-in."""
+    email = str(payload.get("email", "")).strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email address is required.")
+
+    token = _sign_token({"type": "magic", "email": email, "exp": int(time.time()) + 900})
+    base_url = str(request.base_url).rstrip("/")
+    magic_url = f"{base_url}/api/v1/auth/verify?token={token}"
+
+    dispatched = False
+    try:
+        from platforms.newsletter.dispatcher import dispatch_newsletter_edition
+        nl_res = dispatch_newsletter_edition(
+            subject="ExtrovertNerd Portal Sign-In Link",
+            html_content=f"<p>Sign in to the ExtrovertNerd Tech Intelligence Portal:</p><p><a href='{magic_url}'>{magic_url}</a></p><p>Link expires in 15 minutes.</p>",
+            markdown_content=f"Sign in to ExtrovertNerd Tech Intelligence: {magic_url}",
+            recipients=[email]
+        )
+        dispatched = nl_res.get("status") in ("published", "published_webhook")
+    except Exception:
+        dispatched = False
+
+    resp: Dict[str, Any] = {
+        "status": "sent" if dispatched else "ready_offline",
+        "email": email,
+        "dispatched_email": dispatched
+    }
+    if not dispatched or os.getenv("ENV", "dev").lower() != "production":
+        resp["magic_link"] = magic_url
+    return resp
+
+
+@app.get("/api/v1/auth/verify", tags=["Portal Auth & Self-Service"])
+def verify_magic_link(token: str, request: Request):
+    """Verifies a magic-link token and sets an HttpOnly session cookie."""
+    data = _verify_token(token)
+    if not data or data.get("type") != "magic" or not data.get("email"):
+        raise HTTPException(status_code=401, detail="Invalid or expired magic link.")
+
+    email = data["email"]
+    session_token = _sign_token({"type": "session", "email": email, "exp": int(time.time()) + 86400 * 7})
+    if "application/json" in request.headers.get("accept", ""):
+        res = JSONResponse({"status": "authenticated", "email": email})
+    else:
+        res = RedirectResponse(url="/?auth=ok", status_code=302)
+    res.set_cookie(
+        key="en_session",
+        value=session_token,
+        httponly=True,
+        samesite="lax",
+        max_age=86400 * 7
+    )
+    return res
+
+
+@app.get("/api/v1/auth/me", tags=["Portal Auth & Self-Service"])
+def get_current_subscriber(request: Request):
+    """Returns current authenticated subscriber profile and tier."""
+    sess = _get_portal_session(request)
+    if not sess:
+        return {"authenticated": False, "tier": "free", "is_pro": False}
+    email = sess["email"]
+    sub = get_subscription_by_email_or_customer(email=email) or {"tier": "free", "is_pro": False}
+    return {
+        "authenticated": True,
+        "email": email,
+        "user_id": sub.get("user_id") or derive_web_user_id(email),
+        "tier": sub.get("tier", "free"),
+        "is_pro": bool(sub.get("is_pro", False)),
+        "expires_at": sub.get("expires_at")
+    }
+
+
+@app.post("/api/v1/auth/logout", tags=["Portal Auth & Self-Service"])
+def logout_subscriber():
+    res = JSONResponse({"status": "logged_out"})
+    res.delete_cookie("en_session")
+    return res
+
+
+@app.get("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
+def get_portal_pager(request: Request):
+    """Returns Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    uid = int(sub["user_id"])
+    return get_user_pager_filters(uid)
+
+
+@app.post("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
+def update_portal_pager(payload: Dict[str, Any], request: Request):
+    """Updates Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    uid = int(sub["user_id"])
+    init_pager_db()
+    min_deal = int(payload.get("min_deal_millions", payload.get("deal_floor_millions", 50)))
+    min_cvss = float(payload.get("min_cvss", payload.get("cvss_min", 9.0)))
+    frontier_ai = 1 if payload.get("frontier_ai_only", True) else 0
+    space_trials = 1 if payload.get("space_trials_only", True) else 0
+    pager_active = 1 if payload.get("pager_active", payload.get("enabled", True)) else 0
+    conn = get_db_connection()
+    conn.execute("""
+        INSERT INTO user_pager_filters (user_id, min_deal_millions, min_cvss, frontier_ai_only, space_trials_only, pager_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            min_deal_millions = excluded.min_deal_millions,
+            min_cvss = excluded.min_cvss,
+            frontier_ai_only = excluded.frontier_ai_only,
+            space_trials_only = excluded.space_trials_only,
+            pager_active = excluded.pager_active,
+            updated_at = excluded.updated_at
+    """, (uid, min_deal, min_cvss, frontier_ai, space_trials, pager_active, datetime.now(timezone.utc).isoformat()))
+    conn.commit()
+    conn.close()
+    return get_user_pager_filters(uid)
+
+
+@app.post("/api/v1/portal/api-key", tags=["Portal Auth & Self-Service"])
+def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]] = None):
+    """Retrieves or rotates a personal Pro API key for the signed-in Pro subscriber."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    rotate = bool((payload or {}).get("rotate", False))
+    return get_or_create_user_api_key(owner=sess["email"], tier="pro", rotate=rotate)
+
+
+# ============================================================
+#  6.8 ADMIN TELEMETRY & OBSERVABILITY
+# ============================================================
+@app.get("/api/v1/telemetry", tags=["Admin & Operations"])
+def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """(Admin Only) Unified telemetry from autonomous engine, syndication, and subscriptions."""
+    if auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
+
+    health_file = os.path.join(DATA_DIR, "health_status.json")
+    manifest_file = os.path.join(DATA_DIR, "exports", "syndication_manifest.json")
+
+    health_data: Dict[str, Any] = {}
+    if os.path.exists(health_file):
+        try:
+            with open(health_file, "r", encoding="utf-8") as f:
+                health_data = json.load(f)
+        except Exception:
+            pass
+
+    syndication_data: Dict[str, Any] = {}
+    if os.path.exists(manifest_file):
+        try:
+            with open(manifest_file, "r", encoding="utf-8") as f:
+                syndication_data = json.load(f)
+        except Exception:
+            pass
+
+    conn = get_db_connection()
+    total_users = conn.execute("SELECT COUNT(*) FROM user_subscriptions").fetchone()[0]
+    pro_active = conn.execute(
+        "SELECT COUNT(*) FROM user_subscriptions WHERE tier IN ('pro', 'vip', 'enterprise') AND status = 'active'"
+    ).fetchone()[0]
+    conn.close()
+
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "autonomous_health": health_data,
+        "syndication_manifest": syndication_data,
+        "subscriptions": {
+            "total_users": total_users,
+            "pro_active": pro_active,
+            "free_users": max(0, total_users - pro_active)
+        }
+    }
 
 
 # ============================================================

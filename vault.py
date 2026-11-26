@@ -11,8 +11,14 @@ DB_PATH = os.path.join(DATA_DIR, "tech_vault.db")
 
 def get_db_connection():
     os.makedirs(DATA_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA busy_timeout=15000;")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -129,8 +135,84 @@ def init_vault():
     );
     """)
 
+    # FTS5 Full-Text Search index for sub-millisecond search
+    try:
+        cursor.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS stories_fts USING fts5(
+            id UNINDEXED,
+            title,
+            summary,
+            why_it_matters,
+            primary_entity,
+            content='stories',
+            content_rowid='rowid'
+        );
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_ai AFTER INSERT ON stories BEGIN
+            INSERT INTO stories_fts(rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES (new.rowid, new.id, COALESCE(new.title, ''), COALESCE(new.summary, ''), COALESCE(new.why_it_matters, ''), COALESCE(new.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_ad AFTER DELETE ON stories BEGIN
+            INSERT INTO stories_fts(stories_fts, rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES ('delete', old.rowid, old.id, COALESCE(old.title, ''), COALESCE(old.summary, ''), COALESCE(old.why_it_matters, ''), COALESCE(old.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_au AFTER UPDATE ON stories BEGIN
+            INSERT INTO stories_fts(stories_fts, rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES ('delete', old.rowid, old.id, COALESCE(old.title, ''), COALESCE(old.summary, ''), COALESCE(old.why_it_matters, ''), COALESCE(old.primary_entity, ''));
+            INSERT INTO stories_fts(rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES (new.rowid, new.id, COALESCE(new.title, ''), COALESCE(new.summary, ''), COALESCE(new.why_it_matters, ''), COALESCE(new.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("SELECT COUNT(*) FROM stories_fts;")
+        fts_count = cursor.fetchone()[0]
+        if fts_count == 0:
+            cursor.execute("INSERT INTO stories_fts(stories_fts) VALUES('rebuild');")
+    except sqlite3.OperationalError:
+        pass
+
     conn.commit()
     conn.close()
+
+
+def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
+    """Executes BM25-ranked FTS5 search with safe LIKE fallback."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    clean_q = query.strip()
+    tokens = [t.strip('"\'()*:') for t in clean_q.split() if t.strip('"\'()*:')]
+
+    rows = []
+    if tokens:
+        fts_expr = " AND ".join(f'"{t}"' for t in tokens)
+        try:
+            cursor.execute("""
+                SELECT s.* FROM stories s
+                JOIN stories_fts f ON s.rowid = f.rowid
+                WHERE stories_fts MATCH ?
+                ORDER BY bm25(stories_fts), s.virality_score DESC, s.harvested_at DESC
+                LIMIT ?
+            """, (fts_expr, limit))
+            rows = [dict(r) for r in cursor.fetchall()]
+        except sqlite3.OperationalError:
+            rows = []
+
+    if not rows:
+        term = f"%{clean_q}%"
+        cursor.execute("""
+            SELECT * FROM stories
+            WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ? OR primary_entity LIKE ?
+            ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+        """, (term, term, term, term, limit))
+        rows = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return rows
 
 
 def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:

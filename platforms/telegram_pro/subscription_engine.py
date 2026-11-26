@@ -7,9 +7,11 @@ Manages multi-tier user entitlements:
 STRICT DESIGN: Zero emojis, institutional typography, 100% ExtrovertNerd branded.
 """
 
+import os
 import time
 import hashlib
 import sqlite3
+import requests
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
 from vault import get_db_connection
@@ -219,6 +221,60 @@ def get_subscription_by_email_or_customer(
     if email:
         return get_user_subscription(derive_web_user_id(email))
     return None
+
+
+def provision_vip_telegram_access(telegram_user_id: int) -> Dict[str, Any]:
+    """
+    Mints a single-use Telegram VIP Master Channel invite link (member_limit=1)
+    and sends a zero-emoji welcome DM to the subscriber when credentials are configured.
+    """
+    bot_token = (os.getenv("TELEGRAM_PRO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    vip_channel_id = (os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHAT_ID", "")).strip()
+    if not vip_channel_id:
+        try:
+            from platforms.telegram_pro.config import NICHE_CATALOG
+            vip_channel_id = str(NICHE_CATALOG.get("ALL_ACCESS", {}).get("channel_id", "")).strip()
+        except Exception:
+            vip_channel_id = ""
+
+    if not bot_token or not vip_channel_id or not telegram_user_id:
+        return {"provisioned": False, "reason": "Telegram VIP credentials not configured."}
+
+    api_base = f"https://api.telegram.org/bot{bot_token}"
+    invite_link = ""
+    try:
+        inv_res = requests.post(
+            f"{api_base}/createChatInviteLink",
+            json={"chat_id": vip_channel_id, "member_limit": 1, "name": f"VIP_{telegram_user_id}"},
+            timeout=10
+        )
+        if inv_res.status_code == 200 and inv_res.json().get("ok"):
+            invite_link = inv_res.json().get("result", {}).get("invite_link", "")
+    except Exception as e:
+        return {"provisioned": False, "error": str(e)}
+
+    welcome_text = (
+        "[EXTROVERTNERD PRO ACTIVATED]\n"
+        "Your Stripe subscription is active for 30 days.\n\n"
+        "Unlocked Capabilities:\n"
+        "- Unlimited /ask context interrogation\n"
+        "- 1-Tap 2-Page Executive PDF Dossiers (/pdf)\n"
+        "- Bespoke Signal Threshold Pager (/pager)\n"
+        "- 30-Day Macro Trajectories (/analyze <sector> month)\n"
+    )
+    if invite_link:
+        welcome_text += f"\nSingle-Use VIP Master Wire Invite:\n{invite_link}\n"
+
+    try:
+        requests.post(
+            f"{api_base}/sendMessage",
+            json={"chat_id": telegram_user_id, "text": welcome_text},
+            timeout=10
+        )
+    except Exception:
+        pass
+
+    return {"provisioned": bool(invite_link), "invite_link": invite_link}
 
 
 def increment_user_query_count(user_id: int) -> int:

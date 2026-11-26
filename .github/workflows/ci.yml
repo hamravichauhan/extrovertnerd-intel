@@ -1,0 +1,31 @@
+name: ExtrovertNerd CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest httpx
+
+      - name: Run deterministic test suites
+        run: |
+          pytest test_saas_and_dispatchers.py test_freemium_monetization.py test_multi_platform_syndication.py test_tailored_channels.py test_briefing_sharing.py test_social_dispatchers.py -v
+
+      - name: Run Enterprise API Audit
+        run: |
+          python test_api.py
