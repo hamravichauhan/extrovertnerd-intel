@@ -203,7 +203,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     score = story.get("virality_score", 95)
     why = story.get("why_it_matters", "")
     link = story.get("link", "")
-    event_type = story.get("event_type", "MILESTONE")
+    event_type = story.get("event_type") or "MILESTONE"
     key_devs = story.get("key_developments", [])
     exec_impact = story.get("executive_impact", {})
 
