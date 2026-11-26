@@ -317,6 +317,29 @@ def get_domain_radar(
     }
 
 
+@app.get("/api/v1/stories/sample/pdf", tags=["Stories & Radar"])
+def download_sample_pdf():
+    """Publicly serves a 2-page sample institutional PDF dossier for the top-ranked story."""
+    conn = get_db_connection()
+    row = conn.execute("SELECT id FROM stories ORDER BY virality_score DESC, harvested_at DESC LIMIT 1").fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="No stories available for sample dossier.")
+
+    sid = str(row[0])
+    cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{sid[:14]}.pdf")
+    if os.path.exists(cached_pdf):
+        pdf_path = cached_pdf
+    else:
+        pdf_path = generate_story_pdf_dossier(sid)
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename="ExtrovertNerd_Sample_Dossier.pdf"
+    )
+
+
 @app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
 def download_story_pdf(story_id: str, request: Request):
     """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""

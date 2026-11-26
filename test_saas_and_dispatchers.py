@@ -660,6 +660,21 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             self.assertFalse(is_telegram_admin(999888777))
             self.assertTrue(is_telegram_admin(111222333))
 
+    def test_18_conversion_ux_sample_pdf_and_comparison(self):
+        # Public sample PDF endpoint works without auth
+        res_sample = self.client.get("/api/v1/stories/sample/pdf")
+        self.assertEqual(res_sample.status_code, 200)
+        self.assertEqual(res_sample.headers.get("content-type"), "application/pdf")
+        self.assertTrue(res_sample.content.startswith(b"%PDF"))
+
+        # Portal HTML includes Free vs Pro comparison, sample PDF CTA, and graceful modal handler
+        html = self.client.get("/").text
+        self.assertIn("[FREE TIER // $0/MO]", html)
+        self.assertIn("[PRO / VIP TIER // $29/MO OR 500 STARS]", html)
+        self.assertIn("/api/v1/stories/sample/pdf", html)
+        self.assertIn("handlePdfClick", html)
+        self.assertEqual(EMOJI_PATTERN.findall(html), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -458,12 +458,14 @@ def handle_story_pdf_delivery(chat_id: Any, story_token: str):
 
     stats = get_vault_stats()
     welcome_text = (
-        f"<b>EXTROVERTNERD TECH INTELLIGENCE TERMINAL</b>\n\n"
-        f"Welcome, <b>{html.escape(user_first_name)}</b>! \n\n"
-        f"This terminal is powered autonomously by the ExtrovertNerd Intelligence Vault, "
-        f"continuously indexing <b>{stats.get('total_stories', 0)} verified milestones</b> across "
-        f"foundation AI, cybersecurity exploits, silicon compute, and venture capital.\n\n"
-        f"<i>Tip: Tap <b>[Morning Pulse]</b> for an executive summary, <b> Top Stories Deck</b> to flip through stories like a mobile deck, or <b> Audio Podcast</b> to listen!</i>"
+        f"<b>[EXTROVERTNERD TECH INTELLIGENCE TERMINAL]</b>\n\n"
+        f"Welcome, <b>{html.escape(user_first_name)}</b>.\n\n"
+        f"Autonomously indexing <b>{stats.get('total_stories', 0)} verified signals</b> across "
+        f"AI research, zero-day exploits, silicon compute, and venture capital.\n\n"
+        f"<b>[QUICK START: 3 STEPS]</b>\n"
+        f"1. Pick your lens: <code>/role engineer|founder|investor</code>\n"
+        f"2. Read today's top signal: <code>/today</code> or <b>[Top Stories Deck]</b>\n"
+        f"3. Try 1 free Q&amp;A: <code>/ask &lt;topic&gt;</code> or <code>/contrarian</code>"
     )
     send_tg_message(chat_id, welcome_text, reply_markup=get_main_menu_keyboard())
 

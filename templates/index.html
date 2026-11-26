@@ -609,7 +609,7 @@
                         <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
                         <div style="display:flex; gap:6px; align-items:center;">
                             <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('{{ s.id }}')">[INSPECT BRIEF]</button>
-                            <a href="/api/v1/stories/{{ s.id }}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
+                            <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="pdf-btn">[PDF DOSSIER]</a>
                         </div>
                     </div>
                 </div>
@@ -619,17 +619,32 @@
 
         <!-- Pro / VIP Stripe Checkout Section -->
         <div class="pro-section" id="pro-upgrade">
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-bottom:24px; padding-bottom:20px; border-bottom:1px solid var(--border);">
+                <div style="background:#0b0f19; border:1px solid var(--border); border-radius:8px; padding:16px;">
+                    <div style="font-family:ui-monospace, monospace; color:#94a3b8; font-weight:700; margin-bottom:8px;">[FREE TIER // $0/MO]</div>
+                    <ul class="pro-list" style="margin:0;">
+                        <li>5 Public Niche Channels + Daily Digest</li>
+                        <li>3 /ask Interrogation Queries per Day</li>
+                        <li>Role Lens (/role) &amp; Contrarian Radar</li>
+                        <li>1-Click Sample PDF Dossier Preview</li>
+                    </ul>
+                </div>
+                <div style="background:#082f49; border:1px solid var(--accent); border-radius:8px; padding:16px;">
+                    <div style="font-family:ui-monospace, monospace; color:var(--accent); font-weight:700; margin-bottom:8px;">[PRO / VIP TIER // $29/MO OR 500 STARS]</div>
+                    <ul class="pro-list" style="margin:0;">
+                        <li>Unlimited /ask, /brief_me, /battlecard &amp; /team_brief</li>
+                        <li>Unlimited 2-Page Executive PDF Dossiers</li>
+                        <li>Real-Time Signal Pager &amp; /watch Entity Alerts</li>
+                        <li>VIP Master Wire + Personal MCP/API Key</li>
+                    </ul>
+                </div>
+            </div>
             <div class="pro-grid">
                 <div>
                     <h3>ExtrovertNerd Pro &amp; VIP Intelligence Wire</h3>
                     <div class="pro-price">$29.00 USD / MONTH (OR 500 TELEGRAM STARS)</div>
-                    <ul class="pro-list">
-                        <li><strong>Unlimited Context Interrogation:</strong> Unrestricted /ask Q&amp;A across the entire tech vault.</li>
-                        <li><strong>1-Tap Executive PDF Dossiers:</strong> Board-ready 2-page memorandums with audit hashes.</li>
-                        <li><strong>Bespoke Signal Threshold Pager:</strong> Real-time alerts for $50M+ deals and CVSS 9.0+ CVEs.</li>
-                        <li><strong>30-Day Macro Trajectories:</strong> Sector capital flows and entity leaderboards.</li>
-                        <li><strong>Private VIP Master Channel:</strong> Single-use invite link to the ALL_ACCESS wire.</li>
-                    </ul>
+                    <p style="color:#cbd5e1; font-size:0.9rem; margin-bottom:12px;">Inspect our institutional 2-page format before subscribing:</p>
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="pdf-btn" style="display:inline-block; padding:8px 14px;">[PREVIEW FREE SAMPLE PDF DOSSIER]</a>
                 </div>
                 <form class="pro-form" onsubmit="handleStripeCheckout(event)">
                     <input type="email" id="proEmail" class="pro-input" placeholder="Subscriber email (required)..." required>
@@ -834,11 +849,14 @@
                 .replace(/'/g, '&#39;');
         }
 
+        let isProSubscriber = false;
+
         (async function loadSubscriberSession() {
             try {
                 const res = await fetch('/api/v1/auth/me');
                 if (!res.ok) return;
                 const data = await res.json();
+                isProSubscriber = Boolean(data.is_pro);
                 if (data.authenticated) {
                     const statusEl = document.getElementById('portalAuthStatus');
                     const ctrlEl = document.getElementById('portalAuthControls');
@@ -846,11 +864,39 @@
                     ctrlEl.innerHTML = `
                         <button type="button" class="portal-mini-btn" onclick="openBillingPortal()">[MANAGE BILLING]</button>
                         <button type="button" class="portal-mini-btn" onclick="fetchPersonalApiKey()">[MY API KEY]</button>
+                        <button type="button" class="portal-mini-btn" onclick="generateTelegramCode()">[LINK TELEGRAM]</button>
                         <button type="button" class="portal-mini-btn" onclick="logoutSubscriber()">[SIGN OUT]</button>
                     `;
                 }
             } catch (e) {}
         })();
+
+        function handlePdfClick(e, storyId) {
+            if (isProSubscriber) return true;
+            e.preventDefault();
+            const modal = document.getElementById('storyModal');
+            document.getElementById('modalTitle').innerText = '[PRO FEATURE] 2-Page Executive PDF Dossier';
+            document.getElementById('modalBody').innerHTML = `
+                <p>Full 2-page institutional PDF memorandums are included with <strong>ExtrovertNerd Pro ($29/mo)</strong>.</p>
+                <p>Preview our layout with a free sample dossier or upgrade below to unlock unlimited downloads.</p>
+                <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:16px;">
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="pdf-btn" style="padding:10px 14px;">[PREVIEW FREE SAMPLE PDF]</a>
+                    <a href="#pro-upgrade" onclick="closeStoryModal()" class="pro-nav-btn">[UPGRADE TO PRO - $29/MO]</a>
+                </div>
+            `;
+            modal.classList.add('open');
+            return false;
+        }
+
+        async function generateTelegramCode() {
+            const res = await fetch('/api/v1/portal/telegram-link-code', { method: 'POST' });
+            const data = await res.json();
+            if (res.ok && data.instruction) {
+                document.getElementById('portalAuthStatus').innerHTML = `[TELEGRAM SYNC] Send in bot: <code>${escapeHtml(data.instruction)}</code>`;
+            } else {
+                alert(data.detail || 'Pro subscription required to link Telegram.');
+            }
+        }
 
         async function requestMagicLink() {
             const email = document.getElementById('loginEmail').value.trim();
