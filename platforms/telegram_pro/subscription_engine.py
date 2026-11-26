@@ -277,6 +277,54 @@ def provision_vip_telegram_access(telegram_user_id: int) -> Dict[str, Any]:
     return {"provisioned": bool(invite_link), "invite_link": invite_link}
 
 
+def link_telegram_to_email(telegram_user_id: int, email: str) -> Dict[str, Any]:
+    """
+    Links a Telegram user_id to an existing web/Stripe Pro subscription by email.
+    If the email has an active Pro/VIP subscription, elevates the Telegram user immediately.
+    """
+    clean_email = email.strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return {"linked": False, "is_pro": False, "reason": "Invalid email address."}
+
+    web_sub = get_subscription_by_email_or_customer(email=clean_email)
+    if not web_sub or not web_sub.get("is_pro"):
+        return {
+            "linked": False,
+            "is_pro": False,
+            "reason": f"No active Pro subscription found for {clean_email}."
+        }
+
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT stripe_customer_id, stars_invoice_id, expires_at FROM user_subscriptions WHERE user_id = ?",
+        (web_sub["user_id"],)
+    ).fetchone()
+    stripe_cust = row[0] if row else ""
+    invoice_id = row[1] if row else ""
+    expires_at = row[2] if row else web_sub.get("expires_at")
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn.execute("""
+        INSERT INTO user_subscriptions (
+            user_id, username, tier, status, stars_invoice_id, stripe_customer_id,
+            queries_used_today, last_query_date, expires_at, created_at
+        )
+        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            tier = 'pro',
+            status = 'active',
+            stripe_customer_id = COALESCE(NULLIF(excluded.stripe_customer_id, ''), user_subscriptions.stripe_customer_id),
+            stars_invoice_id = COALESCE(NULLIF(excluded.stars_invoice_id, ''), user_subscriptions.stars_invoice_id),
+            expires_at = excluded.expires_at,
+            username = excluded.username
+    """, (telegram_user_id, clean_email, invoice_id, stripe_cust, today_str, expires_at, now_str))
+    conn.commit()
+    conn.close()
+
+    return {"linked": True, "is_pro": True, "email": clean_email, "expires_at": expires_at}
+
+
 def increment_user_query_count(user_id: int) -> int:
     """Increments the daily query usage count for interrogation."""
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -386,10 +434,11 @@ def format_paywall_card(feature_name: str, user_id: int) -> str:
 
 def build_paywall_keyboard(user_id: int) -> Dict[str, Any]:
     """Generates inline buttons for instant upgrade via Telegram Stars or Card."""
+    portal_url = os.getenv("PUBLIC_PORTAL_URL", "https://extrovertnerd.com").rstrip("/")
     buttons = [
         [
             {"text": "[Upgrade: 500 Stars (1-Tap)]", "callback_data": "buy_vip_stars"},
-            {"text": "[Web / Card ($29/mo)]", "url": "https://extrovertnerd.com/pro"}
+            {"text": "[Web / Card ($29/mo)]", "url": f"{portal_url}/#pro-upgrade"}
         ],
         [
             {"text": "[Contact Institutional Sales]", "callback_data": "menu_support"},

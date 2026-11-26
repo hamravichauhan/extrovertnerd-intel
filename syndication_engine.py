@@ -39,6 +39,8 @@ from platforms.linkedin.deck_generator import (
 from platforms.linkedin.dispatcher import dispatch_linkedin_deck_and_post
 from platforms.newsletter.generator import build_daily_newsletter
 from platforms.newsletter.dispatcher import dispatch_newsletter_edition
+from platforms.slack.dispatcher import dispatch_slack_briefing
+from agency_engine import enqueue_for_approval, get_workspace
 
 EXPORTS_DIR = os.path.join(DATA_DIR, "exports")
 DIR_TWITTER = os.path.join(EXPORTS_DIR, "twitter")
@@ -51,17 +53,29 @@ for d in [EXPORTS_DIR, DIR_TWITTER, DIR_LINKEDIN, DIR_NEWSLETTER]:
 
 def run_multi_platform_syndication(
     stories: Optional[List[Dict[str, Any]]] = None,
-    date_display: Optional[str] = None
+    date_display: Optional[str] = None,
+    workspace_id: str = "default",
+    require_approval: Optional[bool] = None
 ) -> Dict[str, Any]:
     """
-    Syndicates refined stories to Twitter, LinkedIn, and Email Newsletter.
-    Operates safely in sandbox: if API credentials are not provided, generates
-    100% production-ready artifacts in exports/ without halting execution.
+    Syndicates refined stories to Twitter, LinkedIn, Email Newsletter, and Slack.
+    When require_approval=True (or SYNDICATION_REQUIRE_APPROVAL=true), stages payloads
+    into the agency approval_queue instead of auto-publishing.
     """
     t0 = time.time()
     now_dt = datetime.now(timezone.utc)
     date_str = date_display or now_dt.strftime("%d %b %Y").upper()
     now_iso = now_dt.isoformat()
+
+    ws = get_workspace(workspace_id)
+    if require_approval is None:
+        if ws is not None:
+            approval_mode = bool(ws.get("require_approval", False))
+        else:
+            approval_mode = os.getenv("SYNDICATION_REQUIRE_APPROVAL", "false").lower() == "true"
+    else:
+        approval_mode = require_approval
+    slack_url = ws.get("slack_webhook_url", "") if ws else ""
 
     print(f"\n{'='*65}")
     print(f"[SYNDICATION] Orchestrating Multi-Platform Publishing: {date_str}")
@@ -92,7 +106,11 @@ def run_multi_platform_syndication(
         with open(macro_thread_file, "r", encoding="utf-8") as f:
             macro_tweets = [t.strip() for t in f.read().split("─" * 40) if t.strip()]
 
-        tw_macro_res = dispatch_twitter_thread(macro_tweets, output_dir=DIR_TWITTER)
+        if approval_mode:
+            q_id = enqueue_for_approval(workspace_id, "twitter", f"Macro Thread {date_str}", {"tweets": macro_tweets})
+            tw_macro_res = {"status": "pending_approval", "approval_id": q_id}
+        else:
+            tw_macro_res = dispatch_twitter_thread(macro_tweets, output_dir=DIR_TWITTER)
 
         # B. Individual ASCII Architecture Teardown for Top Breakthrough Story
         top_story = stories[0]
@@ -126,7 +144,11 @@ def run_multi_platform_syndication(
         with open(single_memo_file, "w", encoding="utf-8") as f:
             f.write(story_post_text)
 
-        li_res = dispatch_linkedin_deck_and_post(linkedin_pdf, post_text, output_dir=DIR_LINKEDIN)
+        if approval_mode:
+            q_id = enqueue_for_approval(workspace_id, "linkedin", f"Executive Deck {date_str}", {"pdf_path": linkedin_pdf, "post_text": post_text})
+            li_res = {"status": "pending_approval", "approval_id": q_id, "has_credentials": False}
+        else:
+            li_res = dispatch_linkedin_deck_and_post(linkedin_pdf, post_text, output_dir=DIR_LINKEDIN)
 
         manifest["platforms"]["linkedin"] = {
             "status": li_res.get("status", "ready_offline"),
@@ -157,12 +179,16 @@ def run_multi_platform_syndication(
             with open(md_path, "r", encoding="utf-8") as f:
                 md_content = f.read()
 
-        nl_res = dispatch_newsletter_edition(
-            subject=f"ExtrovertNerd Daily Tech Intelligence - {date_str}",
-            html_content=html_content,
-            output_dir=DIR_NEWSLETTER,
-            markdown_content=md_content
-        )
+        if approval_mode:
+            q_id = enqueue_for_approval(workspace_id, "newsletter", f"Daily Byte {date_str}", {"subject": f"ExtrovertNerd Daily Tech Intelligence - {date_str}", "html_path": html_path})
+            nl_res = {"status": "pending_approval", "approval_id": q_id, "provider": "approval_queue", "has_credentials": False}
+        else:
+            nl_res = dispatch_newsletter_edition(
+                subject=f"ExtrovertNerd Daily Tech Intelligence - {date_str}",
+                html_content=html_content,
+                output_dir=DIR_NEWSLETTER,
+                markdown_content=md_content
+            )
 
         manifest["platforms"]["newsletter"] = {
             "status": nl_res.get("status", "ready_offline"),
@@ -175,6 +201,24 @@ def run_multi_platform_syndication(
     except Exception as nl_err:
         manifest["platforms"]["newsletter"] = {"status": "FAILED", "error": str(nl_err)}
         print(f"    [ERROR] Newsletter syndication notice: {nl_err}")
+
+    # 4. ENTERPRISE SLACK BRIEFING DISPATCH
+    try:
+        top_story = stories[0]
+        slack_res = dispatch_slack_briefing(
+            title=top_story.get("title", "ExtrovertNerd Daily Signal"),
+            summary=top_story.get("summary", ""),
+            metrics=top_story.get("metrics", []),
+            link=top_story.get("link", ""),
+            webhook_url=slack_url or None,
+            output_dir=EXPORTS_DIR
+        )
+        manifest["platforms"]["slack"] = {
+            "status": slack_res.get("status", "ready_offline"),
+            "has_credentials": slack_res.get("has_credentials", False)
+        }
+    except Exception as sl_err:
+        manifest["platforms"]["slack"] = {"status": "FAILED", "error": str(sl_err)}
 
     elapsed = round(time.time() - t0, 2)
     manifest["duration_seconds"] = elapsed

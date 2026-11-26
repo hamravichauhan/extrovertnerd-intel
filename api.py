@@ -43,6 +43,14 @@ from platforms.telegram_pro.subscription_engine import (
     derive_web_user_id
 )
 from platforms.telegram_pro.threshold_pager import get_user_pager_filters, init_pager_db
+from agency_engine import (
+    init_agency_tables,
+    create_or_update_workspace,
+    list_workspaces,
+    list_pending_approvals,
+    review_approval_item
+)
+from alpha_tracker import init_alpha_tables, get_investor_metrics
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
@@ -86,6 +94,8 @@ async def lifespan(_app: FastAPI):
     init_vault()
     init_subscription_db()
     init_pager_db()
+    init_agency_tables()
+    init_alpha_tables()
     yield
 
 
@@ -938,6 +948,9 @@ def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
     ).fetchone()[0]
     conn.close()
 
+    investor = get_investor_metrics()
+    pending_approvals = len(list_pending_approvals())
+
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "autonomous_health": health_data,
@@ -946,8 +959,69 @@ def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
             "total_users": total_users,
             "pro_active": pro_active,
             "free_users": max(0, total_users - pro_active)
-        }
+        },
+        "investor_metrics": investor,
+        "pending_approvals": pending_approvals
     }
+
+
+# ============================================================
+#  6.9 B2B AGENCY WORKSPACES & APPROVAL QUEUE
+# ============================================================
+@app.get("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
+def get_agency_workspaces(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    return {"workspaces": list_workspaces()}
+
+
+@app.post("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
+def upsert_agency_workspace(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    ws_id = str(payload.get("workspace_id", "")).strip()
+    brand_name = str(payload.get("brand_name", "")).strip()
+    if not ws_id or not brand_name:
+        raise HTTPException(status_code=400, detail="workspace_id and brand_name are required.")
+    return create_or_update_workspace(
+        workspace_id=ws_id,
+        brand_name=brand_name,
+        brand_tagline=str(payload.get("brand_tagline", "Institutional Tech Intelligence")),
+        footer_text=str(payload.get("footer_text", "")),
+        accent_color=str(payload.get("accent_color", "#38bdf8")),
+        custom_feeds=payload.get("custom_feeds") or [],
+        slack_webhook_url=str(payload.get("slack_webhook_url", "")),
+        require_approval=bool(payload.get("require_approval", True))
+    )
+
+
+@app.get("/api/v1/agency/approvals", tags=["Agency & White-Label"])
+def get_agency_approvals(
+    workspace_id: Optional[str] = Query(None),
+    item_status: str = Query("PENDING", alias="status"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    return {"items": list_pending_approvals(workspace_id=workspace_id, status=item_status.upper())}
+
+
+@app.post("/api/v1/agency/approvals/{item_id}/review", tags=["Agency & White-Label"])
+def review_agency_approval(
+    item_id: int,
+    payload: Dict[str, str],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    decision = str(payload.get("decision", "")).strip().upper()
+    try:
+        updated = review_approval_item(item_id, decision, reviewer=str(auth.get("owner", "admin")))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Approval item not found.")
+    return updated
 
 
 # ============================================================

@@ -25,10 +25,20 @@ from platforms.telegram_pro.subscription_engine import (
     init_subscription_db,
     get_user_subscription,
     get_subscription_by_email_or_customer,
+    link_telegram_to_email,
+    build_paywall_keyboard,
+)
+from platforms.telegram_pro.threshold_pager import (
+    add_watch_keyword,
+    remove_watch_keyword,
+    list_watch_keywords,
+    story_matches_watchlist,
 )
 from platforms.newsletter.dispatcher import dispatch_newsletter_edition
 from platforms.linkedin.dispatcher import dispatch_linkedin_deck_and_post
+from platforms.slack.dispatcher import dispatch_slack_briefing
 from syndication_engine import run_multi_platform_syndication
+from alpha_tracker import record_pre_viral_signal, confirm_mainstream_pickup, get_investor_metrics
 
 EMOJI_PATTERN = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
 FORBIDDEN_KEYWORD = "".join(["anti", "gravity"])
@@ -321,7 +331,11 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             "platforms/newsletter/dispatcher.py",
             "platforms/linkedin/dispatcher.py",
             "platforms/telegram_pro/subscription_engine.py",
+            "platforms/slack/dispatcher.py",
             "syndication_engine.py",
+            "bot_service.py",
+            "agency_engine.py",
+            "alpha_tracker.py",
         ]
         for rel_path in required_files:
             full_path = os.path.join(BASE_DIR, rel_path)
@@ -443,6 +457,98 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         data = res_admin.json()
         self.assertIn("subscriptions", data)
         self.assertGreaterEqual(data["subscriptions"]["pro_active"], 1)
+        self.assertIn("investor_metrics", data)
+        self.assertIn("pending_approvals", data)
+
+    def test_12_telegram_end_user_upgrades(self):
+        # 1. Email-to-Telegram sync
+        web_email = f"sync_{int(time.time())}@extrovertnerd.com"
+        tg_uid = 445566778
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
+            self.client.post("/api/v1/billing/webhook", json={
+                "type": "checkout.session.completed",
+                "data": {"object": {"customer": "cus_sync_1", "customer_email": web_email, "subscription": "sub_s1", "metadata": {"email": web_email}}}
+            })
+        sync_res = link_telegram_to_email(tg_uid, web_email)
+        self.assertTrue(sync_res["linked"])
+        self.assertTrue(get_user_subscription(tg_uid)["is_pro"])
+
+        # 2. Personal Entity Watchlist
+        self.assertTrue(add_watch_keyword(tg_uid, "Cerebras"))
+        self.assertIn("cerebras", list_watch_keywords(tg_uid))
+        self.assertTrue(story_matches_watchlist({"title": "Cerebras launches WSE-4", "summary": ""}, tg_uid))
+        self.assertTrue(remove_watch_keyword(tg_uid, "Cerebras"))
+
+        # 3. Configurable PUBLIC_PORTAL_URL in paywall keyboard
+        with patch.dict(os.environ, {"PUBLIC_PORTAL_URL": "https://portal.extrovertnerd.io"}, clear=False):
+            kb = build_paywall_keyboard(tg_uid)
+            self.assertEqual(kb["inline_keyboard"][0][1]["url"], "https://portal.extrovertnerd.io/#pro-upgrade")
+
+    def test_13_agency_workspaces_and_approval_queue(self):
+        ws_id = f"agency_test_{int(time.time())}"
+        res_ws = self.client.post(
+            "/api/v1/agency/workspaces",
+            json={
+                "workspace_id": ws_id,
+                "brand_name": "Apex Venture Advisory",
+                "require_approval": True
+            },
+            headers={"X-API-Key": "agy_admin_master_secret"}
+        )
+        self.assertEqual(res_ws.status_code, 200)
+        self.assertEqual(res_ws.json()["brand_name"], "Apex Venture Advisory")
+
+        sample = [{
+            "id": self.test_story_id,
+            "title": "Cerebras Launches WSE-4",
+            "category": "AI_RESEARCH",
+            "summary": "Fast inference.",
+            "why_it_matters": "6x faster.",
+            "virality_score": 97,
+            "source": "Wire",
+            "link": "https://extrovertnerd.com",
+            "metrics": ["2,400 tok/s"],
+            "key_quotes": ["Speed matters."]
+        }]
+        manifest = run_multi_platform_syndication(stories=sample, date_display="26 NOV 2026", workspace_id=ws_id)
+        self.assertEqual(manifest["platforms"]["twitter"]["status"], "pending_approval")
+        self.assertEqual(manifest["platforms"]["linkedin"]["status"], "pending_approval")
+        self.assertEqual(manifest["platforms"]["newsletter"]["status"], "pending_approval")
+
+        res_list = self.client.get(f"/api/v1/agency/approvals?workspace_id={ws_id}", headers={"X-API-Key": "agy_admin_master_secret"})
+        self.assertEqual(res_list.status_code, 200)
+        items = res_list.json()["items"]
+        self.assertGreaterEqual(len(items), 3)
+
+        item_id = items[0]["id"]
+        res_rev = self.client.post(
+            f"/api/v1/agency/approvals/{item_id}/review",
+            json={"decision": "APPROVED"},
+            headers={"X-API-Key": "agy_admin_master_secret"}
+        )
+        self.assertEqual(res_rev.status_code, 200)
+        self.assertEqual(res_rev.json()["status"], "APPROVED")
+
+    def test_14_slack_enterprise_dispatcher(self):
+        with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": ""}, clear=False):
+            res_off = dispatch_slack_briefing("Test Title", "Test Summary", ["$50M"], "https://extrovertnerd.com")
+            self.assertEqual(res_off["status"], "ready_offline")
+
+        mock_ok = MagicMock(status_code=200)
+        with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T00/B00/XXX"}, clear=False):
+            with patch("platforms.slack.dispatcher.requests.post", return_value=mock_ok) as m_post:
+                res_live = dispatch_slack_briefing("Test Title", "Test Summary", ["$50M"], "https://extrovertnerd.com")
+                self.assertEqual(res_live["status"], "published")
+                m_post.assert_called_once()
+
+    def test_15_investor_alpha_tracker(self):
+        kw = f"wafer_scale_{int(time.time())}"
+        sig_id = record_pre_viral_signal(kw, velocity_ratio=4.5)
+        self.assertGreater(sig_id, 0)
+        self.assertTrue(confirm_mainstream_pickup(kw, lead_time_hours=36.0))
+        metrics = get_investor_metrics()
+        self.assertGreater(metrics["mrr_usd"], 0)
+        self.assertGreaterEqual(metrics["pre_viral_alpha"]["mainstream_confirmed"], 1)
 
 
 if __name__ == "__main__":
