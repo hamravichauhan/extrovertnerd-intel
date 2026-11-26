@@ -55,6 +55,12 @@ from agency_engine import (
     review_approval_item
 )
 from alpha_tracker import init_alpha_tables, get_investor_metrics
+from webhook_engine import (
+    init_webhooks_table,
+    register_webhook,
+    list_webhooks,
+    delete_webhook
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
@@ -100,6 +106,7 @@ async def lifespan(_app: FastAPI):
     init_pager_db()
     init_agency_tables()
     init_alpha_tables()
+    init_webhooks_table()
     yield
 
 
@@ -760,6 +767,44 @@ def mcp_jsonrpc_endpoint(
         }
 
     return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
+
+
+@app.get("/api/v1/webhooks", tags=["Developer Webhooks"])
+def get_developer_webhooks(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Lists outbound HMAC-signed webhooks registered by the caller."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    return {"webhooks": list_webhooks(str(auth.get("owner", "")))}
+
+
+@app.post("/api/v1/webhooks", tags=["Developer Webhooks"])
+def create_developer_webhook(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Registers a new outbound HMAC-SHA256 webhook for high-signal tech intelligence events."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    url = str(payload.get("url", "")).strip()
+    event_filter = str(payload.get("event_filter", "ALL"))
+    min_score = int(payload.get("min_score", 75))
+    try:
+        return register_webhook(
+            owner=str(auth.get("owner", "")),
+            url=url,
+            event_filter=event_filter,
+            min_score=min_score
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.delete("/api/v1/webhooks/{webhook_id}", tags=["Developer Webhooks"])
+def remove_developer_webhook(webhook_id: int, auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Deletes an outbound webhook owned by the caller."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    deleted = delete_webhook(str(auth.get("owner", "")), webhook_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Webhook not found.")
+    return {"status": "deleted", "id": webhook_id}
 
 
 # ============================================================

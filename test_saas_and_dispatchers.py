@@ -338,6 +338,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             "bot_service.py",
             "agency_engine.py",
             "alpha_tracker.py",
+            "webhook_engine.py",
         ]
         for rel_path in required_files:
             full_path = os.path.join(BASE_DIR, rel_path)
@@ -785,6 +786,62 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertTrue(any(b["id"] == self.test_story_id for b in bmk_list))
         self.assertEqual(self.client.delete(f"/api/v1/portal/bookmarks/{self.test_story_id}").status_code, 200)
         self.client.post("/api/v1/auth/logout")
+
+    def test_22_developer_webhooks_and_ssrf_guard(self):
+        from webhook_engine import dispatch_webhooks_for_stories, sign_webhook_payload
+
+        # 1. Free key blocked from registering webhooks
+        res_free = self.client.post(
+            "/api/v1/webhooks",
+            json={"url": "https://example.com/hook"},
+            headers={"X-API-Key": "agy_free_dev_001"}
+        )
+        self.assertEqual(res_free.status_code, 403)
+
+        # 2. SSRF metadata IP blocked
+        res_ssrf = self.client.post(
+            "/api/v1/webhooks",
+            json={"url": "http://169.254.169.254/latest/meta-data/"},
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
+        self.assertEqual(res_ssrf.status_code, 400)
+
+        # 3. Register valid webhook, dispatch signed event, list & delete
+        res_reg = self.client.post(
+            "/api/v1/webhooks",
+            json={"url": "https://webhook.site/extrovertnerd-test", "event_filter": "AI_RESEARCH", "min_score": 80},
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
+        self.assertEqual(res_reg.status_code, 200)
+        wh = res_reg.json()
+        self.assertTrue(wh["secret"].startswith("whsec_"))
+
+        mock_ok = MagicMock(status_code=200)
+        with patch("webhook_engine.requests.post", return_value=mock_ok) as m_post:
+            disp = dispatch_webhooks_for_stories([{
+                "id": self.test_story_id,
+                "title": "Cerebras Launches WSE-4",
+                "category": "AI_RESEARCH",
+                "virality_score": 97,
+                "metrics": ["$29M"]
+            }])
+            self.assertGreaterEqual(disp["delivered"], 1)
+            m_post.assert_called()
+            sent_headers = m_post.call_args.kwargs["headers"]
+            sent_body = m_post.call_args.kwargs["data"]
+            self.assertIn("X-ExtrovertNerd-Signature", sent_headers)
+            ts_part = int(sent_headers["X-ExtrovertNerd-Signature"].split(",")[0].split("=")[1])
+            self.assertEqual(
+                sent_headers["X-ExtrovertNerd-Signature"],
+                sign_webhook_payload(sent_body, wh["secret"], timestamp=ts_part)
+            )
+
+        res_list = self.client.get("/api/v1/webhooks", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_list.status_code, 200)
+        self.assertTrue(any(h["id"] == wh["id"] for h in res_list.json()["webhooks"]))
+
+        res_del = self.client.delete(f"/api/v1/webhooks/{wh['id']}", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_del.status_code, 200)
 
 
 if __name__ == "__main__":

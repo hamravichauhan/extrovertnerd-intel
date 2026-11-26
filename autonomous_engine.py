@@ -213,6 +213,14 @@ def run_autonomous_cycle(
         stats["alpha_flagged"] = alpha_res["flagged"]
         stats["alpha_confirmed"] = alpha_res["confirmed"]
 
+        if not dry_run:
+            try:
+                from webhook_engine import dispatch_webhooks_for_stories
+                wh_res = dispatch_webhooks_for_stories(processed_stories)
+                stats["webhooks_delivered"] = wh_res.get("delivered", 0)
+            except Exception as w_err:
+                print(f"    [Webhook Notice] {w_err}")
+
         stats["status"] = "SUCCESS"
         stats["duration_seconds"] = round(time.time() - start_time, 2)
         print(f"\n[OK] Autonomous cycle concluded in {stats['duration_seconds']}s.")
