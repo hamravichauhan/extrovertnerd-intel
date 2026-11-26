@@ -140,6 +140,15 @@ def run_autonomous_cycle(
             stats["by_channel"] = pro_stats.get("by_channel", {})
             print(f"    [Dispatch] {pro_stats.get('routed', 0)} stories routed, {pro_stats.get('skipped_duplicate', 0)} duplicates prevented, {pro_stats.get('paged_subscribers', 0)} subscribers paged.")
 
+        # Step 6: Multi-Platform Syndication (Twitter Threads, LinkedIn Carousel, Newsletter)
+        try:
+            from syndication_engine import run_multi_platform_syndication
+            print("\n[Phase 6/6] Executing multi-platform syndication (Twitter, LinkedIn, Newsletter)...")
+            synd_res = run_multi_platform_syndication(processed_stories[:10])
+            stats["syndication"] = synd_res.get("status", "SUCCESS")
+        except Exception as s_err:
+            print(f"    [Syndication Notice] {s_err}")
+
         # Run Churn & Subscription Lifecycle Check
         try:
             churn_res = run_churn_cycle()

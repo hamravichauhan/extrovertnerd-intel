@@ -188,3 +188,7 @@ def get_ascii_diagram_for_channel(channel_key: str, story: Dict[str, Any]) -> st
             return render_dev_infra_ascii(story)
         else:
             return render_venture_flow_ascii(story)
+
+
+# Alias
+get_diagram_for_category = get_ascii_diagram_for_channel

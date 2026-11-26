@@ -111,7 +111,7 @@ def render_cover_slide(date_str: str, top_stories: List[Dict[str, Any]], output_
     # Bottom Swipe Prompt
     bottom_y = 1200
     font_bottom = get_font(30, bold=True)
-    draw.text((70, bottom_y), "Swipe through for key takeaways & impact ➡️", font=font_bottom, fill=COLOR_ACCENT)
+    draw.text((70, bottom_y), "Swipe through for key takeaways & impact ->", font=font_bottom, fill=COLOR_ACCENT)
 
     img.save(output_path, "JPEG", quality=95)
 
@@ -153,7 +153,7 @@ def render_content_slide(story: Dict[str, Any], index: int, total: int, output_p
     draw.rounded_rectangle([(70, card_1_y), (1010, card_1_y + 260)], radius=12, fill=COLOR_CARD_BG, outline=COLOR_BORDER, width=2)
     
     font_section_label = get_font(22, bold=True)
-    draw.text((100, card_1_y + 25), "📌 THE DEVELOPMENT", font=font_section_label, fill=COLOR_ACCENT)
+    draw.text((100, card_1_y + 25), "[THE DEVELOPMENT]", font=font_section_label, fill=COLOR_ACCENT)
 
     font_body = get_font(30, bold=False)
     summary = story.get("summary", "") or "Critical technological milestone reported by global industry sources."
@@ -168,7 +168,7 @@ def render_content_slide(story: Dict[str, Any], index: int, total: int, output_p
     card_2_y = y
     draw.rounded_rectangle([(70, card_2_y), (1010, card_2_y + 320)], radius=12, fill=COLOR_ACCENT_BG, outline=COLOR_ACCENT, width=2)
 
-    draw.text((100, card_2_y + 25), "💡 STRATEGIC IMPACT (WHY IT MATTERS)", font=font_section_label, fill=COLOR_ACCENT)
+    draw.text((100, card_2_y + 25), "[STRATEGIC IMPACT]", font=font_section_label, fill=COLOR_ACCENT)
 
     why_text = story.get("why_it_matters", "") or "Directly impacts roadmap decisions, infrastructure cost models, and tech adoption."
     why_lines = wrap_text(why_text, font_body, 850, draw)
@@ -183,7 +183,7 @@ def render_content_slide(story: Dict[str, Any], index: int, total: int, output_p
         metric_y = card_2_y + 345
         draw.rounded_rectangle([(70, metric_y), (1010, min(1180, metric_y + 110))], radius=10, fill=COLOR_CARD_BG, outline=COLOR_BORDER, width=1)
         font_metric_label = get_font(20, bold=True)
-        draw.text((100, metric_y + 16), "📊 QUANTITATIVE METRICS & SPECS", font=font_metric_label, fill=COLOR_ACCENT)
+        draw.text((100, metric_y + 16), "[QUANTITATIVE METRICS & SPECS]", font=font_metric_label, fill=COLOR_ACCENT)
         font_metric_val = get_font(26, bold=True)
         metric_str = "   •   ".join(metrics[:4])
         draw.text((100, metric_y + 55), metric_str, font=font_metric_val, fill=COLOR_TEXT_PRIMARY)
@@ -234,13 +234,49 @@ def render_closing_slide(date_str: str, output_path: str):
         qy += 52
 
     font_cta = get_font(30, bold=True)
-    draw.text((105, y + 330), "💬 Drop your perspective in the comments below.", font=font_cta, fill=COLOR_ACCENT)
+    draw.text((105, y + 330), "Drop your perspective in the comments below.", font=font_cta, fill=COLOR_ACCENT)
 
     # Footer
     font_footer = get_font(26, bold=False)
     draw.text((70, 1220), f"Executive Tech Intelligence | Edition {date_str}", font=font_footer, fill=COLOR_TEXT_MUTED)
 
     img.save(output_path, "JPEG", quality=95)
+
+
+def build_linkedin_story_post(story: Dict[str, Any]) -> str:
+    """Formats an executive standalone post for a single breaking tech event."""
+    title = story.get("title", "")
+    summary = story.get("summary", "")
+    why = story.get("why_it_matters", "")
+    cat = (story.get("category") or "Tech Intelligence").upper()
+    source = story.get("source", "Verified Wire")
+    metrics = story.get("metrics") or []
+    if isinstance(metrics, str):
+        metrics = [metrics]
+    quotes = story.get("key_quotes") or []
+    if isinstance(quotes, str):
+        quotes = [quotes]
+
+    copy = (
+        f"[EXECUTIVE BRIEFING: {title.upper()}]\n\n"
+        f"Domain: {cat} | Verified Source: {source}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"THE DEVELOPMENT:\n{summary}\n\n"
+    )
+    if metrics:
+        copy += f"QUANTITATIVE METRICS:\n• {' • '.join(metrics[:4])}\n\n"
+    if quotes:
+        copy += f"EXECUTIVE VOICE:\n\"{quotes[0]}\"\n\n"
+    if why:
+        copy += f"STRATEGIC IMPLICATIONS:\n{why}\n\n"
+
+    copy += (
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"For real-time research dossiers and context interrogation:\n"
+        f"https://t.me/extrovertNerd_news_bot\n\n"
+        f"#TechLeadership #Engineering #EnterpriseTech #CTO #ExtrovertNerd"
+    )
+    return copy
 
 
 def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: str, output_folder: str) -> str:
@@ -287,19 +323,19 @@ def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: s
     # Generate isolated LinkedIn post copy
     copy_path = os.path.join(output_folder, "linkedin_post.txt")
     copy_text = (
-        f"⚡ EXECUTIVE TECH RADAR — {date_str}\n\n"
+        f"[EXECUTIVE TECH RADAR — {date_str.upper()}]\n\n"
         f"Technology cycles are accelerating. Staying ahead requires tracking structural shifts—not just surface noise.\n\n"
         f"Here are the 5 strategic developments reshaping the tech and AI landscape today:\n\n"
     )
     for idx, s in enumerate(selected_5, start=1):
-        arc_badge = f" [⏳ Story Arc: Chapter {s.get('arc_chapter', len(s.get('arc_timeline', [])))}]" if s.get("arc_timeline") else ""
+        arc_badge = f" [Story Arc: Chapter {s.get('arc_chapter', len(s.get('arc_timeline', [])))}]" if s.get("arc_timeline") else ""
         copy_text += f"{idx}. {s.get('title')}{arc_badge}\n"
         if s.get("metrics"):
-            copy_text += f"   📊 Key Metrics: {', '.join(s['metrics'])}\n"
+            copy_text += f"   Key Metrics: {', '.join(s['metrics'])}\n"
         if s.get("key_quotes"):
-            copy_text += f"   💬 Quote: \"{s['key_quotes'][0]}\"\n"
+            copy_text += f"   Executive Quote: \"{s['key_quotes'][0]}\"\n"
         if s.get("why_it_matters"):
-            copy_text += f"   Impact: {s.get('why_it_matters')}\n"
+            copy_text += f"   Strategic Impact: {s.get('why_it_matters')}\n"
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
             copy_text += f"   Chronological Arc:\n"
             for ch in s["arc_timeline"]:
@@ -307,7 +343,7 @@ def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: s
         copy_text += "\n"
 
     copy_text += (
-        f"\nSwipe through the 7-page visual executive deck attached below for full takeaways. ➡️\n\n"
+        f"\n[Swipe through the 7-page visual executive deck attached below for full takeaways]\n\n"
         f"Which of these moves will affect your roadmap the most? Let's discuss in the comments.\n\n"
         f"#TechLeadership #ArtificialIntelligence #Engineering #Innovation #CTO #SoftwareArchitecture"
     )
@@ -315,6 +351,6 @@ def build_linkedin_executive_deck(top_stories: List[Dict[str, Any]], date_str: s
     with open(copy_path, "w", encoding="utf-8") as f:
         f.write(copy_text)
 
-    print(f"📄 Isolated LinkedIn Executive Deck created: {pdf_path}")
-    print(f"📝 Isolated LinkedIn Post Copy created: {copy_path}")
+    print(f"[OK] Isolated LinkedIn Executive Deck created: {pdf_path}")
+    print(f"[OK] Isolated LinkedIn Post Copy created: {copy_path}")
     return pdf_path

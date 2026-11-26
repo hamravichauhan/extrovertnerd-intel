@@ -18,52 +18,52 @@ def build_daily_newsletter(
 
     # 1. Build Markdown (.md)
     md_lines = [
-        f"# ⚡ THE DAILY BYTE: Tech & AI Intelligence",
+        f"# [EXTROVERTNERD INTELLIGENCE BRIEFING]",
         f"**Date**: {date_str} | **Publisher**: {PAGE_HANDLE}",
         "",
         "---",
         "",
-        "### 📢 SPONSOR SPOTLIGHT",
+        "### [SPONSOR SPOTLIGHT]",
         "> *Reach 10,000+ software engineers, founders, and tech executives.*  ",
         "> [**Reserve Your Sponsorship Slot**](https://example.com/sponsor)",
         "",
         "---",
         "",
-        "## 🔥 TOP STRATEGIC DEVELOPMENTS",
+        "## [TOP STRATEGIC DEVELOPMENTS]",
         ""
     ]
 
     for idx, s in enumerate(top_stories[:3], start=1):
         md_lines.append(f"### {idx}. {s.get('title')}")
         if s.get("why_it_matters"):
-            md_lines.append(f"**💡 Why it matters:** {s.get('why_it_matters')}")
+            md_lines.append(f"**Strategic Impact:** {s.get('why_it_matters')}")
         
         if s.get("metrics"):
-            md_lines.append(f"**📊 Key Metrics:** {', '.join(s['metrics'])}")
+            md_lines.append(f"**Key Metrics:** {', '.join(s['metrics'])}")
 
         if s.get("key_quotes"):
-            md_lines.append(f"> 💬 *\"{s['key_quotes'][0]}\"*")
+            md_lines.append(f"> **Executive Quote:** *\"{s['key_quotes'][0]}\"*")
         
         # Chronological Story Arc Timeline in Markdown
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
-            md_lines.append(f"> ⏳ **Developing Narrative Arc ({len(s['arc_timeline'])} Chapters):**")
+            md_lines.append(f"> **Developing Story Arc ({len(s['arc_timeline'])} Chapters):**")
             for ch in s["arc_timeline"]:
                 md_lines.append(f"> - *{ch['date']}* [{ch['source']}]: {ch['title']}")
             md_lines.append("")
 
         md_lines.append(f"{s.get('summary', '')}")
         if s.get("link"):
-            md_lines.append(f"👉 [Read full article on {s.get('source')}]({s.get('link')})")
+            md_lines.append(f"[Read full article on {s.get('source')}]({s.get('link')})")
         md_lines.append("")
 
     md_lines.append("---")
-    md_lines.append("## 🌐 CATEGORY RADAR (QUICK BITES)")
+    md_lines.append("## [CATEGORY RADAR]")
     md_lines.append("")
 
     for cat, items in categorized_digest.items():
         if not items:
             continue
-        md_lines.append(f"### 📌 {cat}")
+        md_lines.append(f"### [{cat}]")
         for item in items[:4]:
             link_part = f" — [Source]({item.get('link')})" if item.get('link') else ""
             md_lines.append(f"- **{item.get('title')}**: {item.get('summary', '')}{link_part}")
@@ -72,7 +72,7 @@ def build_daily_newsletter(
     md_lines.extend([
         "---",
         "",
-        "### 💬 Feedback & Thoughts",
+        "### [Feedback & Inquiries]",
         "Hit reply to tell us which story surprised you today.",
         "",
         f"*Curated autonomously by ExtrovertNerd Intelligence Engine for {PAGE_HANDLE}.*"
@@ -96,24 +96,24 @@ def build_daily_newsletter(
         "a { color: #2563eb; text-decoration: none; font-weight: 500; }",
         ".footer { margin-top: 40px; font-size: 0.85em; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 20px; }",
         "</style></head><body>",
-        f"<h1>⚡ The Daily Byte</h1>",
+        f"<h1>ExtrovertNerd Intelligence Briefing</h1>",
         f"<p style='color: #64748b;'><strong>{date_str}</strong> | Executive Briefing by {PAGE_HANDLE}</p>",
         "<div class='sponsor-card'>",
-        "<strong>📢 Sponsor Spotlight:</strong> Reach 10,000+ tech leaders and developers. <a href='https://example.com/sponsor'>Book here →</a>",
+        "<strong>Sponsor Spotlight:</strong> Reach 10,000+ tech leaders and developers. <a href='https://example.com/sponsor'>Book here -></a>",
         "</div>",
-        "<h2>🔥 Top Strategic Developments</h2>"
+        "<h2>Top Strategic Developments</h2>"
     ]
 
     for idx, s in enumerate(top_stories[:3], start=1):
-        why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
-        metrics_html = f"<div style='background: #f1f5f9; color: #0f172a; padding: 6px 12px; border-radius: 6px; font-size: 0.88em; margin: 6px 0; font-weight: 600;'>📊 <strong>Key Metrics:</strong> {', '.join(s['metrics'])}</div>" if s.get('metrics') else ""
+        why_html = f"<div class='why-box'><strong>Strategic Impact:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
+        metrics_html = f"<div style='background: #f1f5f9; color: #0f172a; padding: 6px 12px; border-radius: 6px; font-size: 0.88em; margin: 6px 0; font-weight: 600;'><strong>Key Metrics:</strong> {', '.join(s['metrics'])}</div>" if s.get('metrics') else ""
         quote_html = f"<blockquote style='border-left: 3px solid #0284c7; margin: 8px 0; padding-left: 10px; color: #475569; font-style: italic;'>\"{s['key_quotes'][0]}\"</blockquote>" if s.get('key_quotes') else ""
-        link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} →</a>" if s.get('link') else ""
+        link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} -></a>" if s.get('link') else ""
         
         timeline_html = ""
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
             timeline_items = "".join([f"<li><strong>{ch['date']}</strong> <em>[{ch['source']}]</em>: {ch['title']}</li>" for ch in s["arc_timeline"]])
-            timeline_html = f"<div style='background: #f8fafc; border-left: 3px solid #6366f1; padding: 10px 14px; margin: 10px 0; font-size: 0.88em; border-radius: 4px;'><strong>⏳ Developing Story Arc ({len(s['arc_timeline'])} Chapters):</strong><ul style='margin: 6px 0 0 16px; padding: 0;'>{timeline_items}</ul></div>"
+            timeline_html = f"<div style='background: #f8fafc; border-left: 3px solid #6366f1; padding: 10px 14px; margin: 10px 0; font-size: 0.88em; border-radius: 4px;'><strong>Developing Story Arc ({len(s['arc_timeline'])} Chapters):</strong><ul style='margin: 6px 0 0 16px; padding: 0;'>{timeline_items}</ul></div>"
 
         html_lines.append(
             f"<div class='story-block'>"
@@ -126,11 +126,11 @@ def build_daily_newsletter(
             f"</div>"
         )
 
-    html_lines.append("<h2>🌐 Category Radar</h2>")
+    html_lines.append("<h2>Category Radar</h2>")
     for cat, items in categorized_digest.items():
         if not items:
             continue
-        html_lines.append(f"<h3>📌 {cat}</h3><ul>")
+        html_lines.append(f"<h3>{cat}</h3><ul>")
         for item in items[:4]:
             link_part = f" — <a href='{item.get('link')}'>Source</a>" if item.get('link') else ""
             html_lines.append(f"<li><strong>{item.get('title')}</strong>: {item.get('summary', '')}{link_part}</li>")
@@ -146,5 +146,6 @@ def build_daily_newsletter(
     with open(html_file, "w", encoding="utf-8") as f:
         f.write("\n".join(html_lines))
 
-    print(f"📧 Newsletter generated: {md_file} & {html_file}")
+    print(f"[OK] Newsletter generated: {md_file} & {html_file}")
+    return {"markdown": md_file, "html": html_file}
     return {"markdown": md_file, "html": html_file}
