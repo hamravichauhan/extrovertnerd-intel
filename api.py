@@ -1,15 +1,28 @@
 import os
+import re
 import json
 import sqlite3
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
+import stripe
 from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.templating import Jinja2Templates
 from config import DATA_DIR
 from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc, get_categorized_digest
 from velocity import compute_trend_velocity, get_pre_viral_alerts
 from auth_manager import authenticate_api_key, generate_new_api_key, get_key_quota_info
+from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier
+from platforms.telegram_pro.subscription_engine import (
+    activate_stripe_subscription,
+    deactivate_stripe_subscription,
+    get_user_subscription,
+    get_subscription_by_email_or_customer
+)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 app = FastAPI(
     title="ExtrovertNerd Enterprise Tech Intelligence API",
@@ -190,6 +203,26 @@ def get_domain_radar(
         "categories_count": len(cleaned_digest),
         "radar": cleaned_digest
     }
+
+
+@app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
+def download_story_pdf(story_id: str):
+    """Generates and returns the 2-page institutional PDF memorandum for a story."""
+    try:
+        pdf_path = generate_story_pdf_dossier(story_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to generate PDF dossier: {str(e)}")
+
+    if not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="PDF dossier file not found.")
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename=os.path.basename(pdf_path)
+    )
 
 
 @app.get("/api/v1/stories/{story_id}", tags=["Stories & Radar"])
@@ -455,13 +488,165 @@ def newsletter_subscribe(payload: Dict[str, str]):
 
 
 # ============================================================
+#  6.6 STRIPE SAAS BILLING & SUBSCRIPTION ACTIVATION ($29/MO)
+# ============================================================
+@app.post("/api/v1/billing/checkout", tags=["Billing & Subscriptions"])
+def create_stripe_checkout(payload: Dict[str, Any], request: Request):
+    """Creates a Stripe Checkout Session for ExtrovertNerd Pro ($29/mo)."""
+    email = str(payload.get("email", "")).strip()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid subscriber email is required.")
+
+    telegram_user_id = payload.get("telegram_user_id")
+    base_url = str(request.base_url).rstrip("/")
+    success_url = str(payload.get("success_url") or f"{base_url}/?checkout=success")
+    cancel_url = str(payload.get("cancel_url") or f"{base_url}/?checkout=cancelled")
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_key:
+        return {
+            "status": "sandbox_offline",
+            "has_credentials": False,
+            "checkout_url": None,
+            "message": "Stripe credentials not configured (STRIPE_SECRET_KEY). Sandbox mode active."
+        }
+
+    stripe.api_key = stripe_key
+    price_id = os.getenv("STRIPE_PRICE_ID", "").strip()
+    if price_id:
+        line_items = [{"price": price_id, "quantity": 1}]
+    else:
+        line_items = [{
+            "price_data": {
+                "currency": "usd",
+                "product_data": {
+                    "name": "ExtrovertNerd Tech Intelligence Pro",
+                    "description": "Unlimited interrogation, 1-tap PDF dossiers, bespoke signal pager, and VIP Master Wire."
+                },
+                "unit_amount": 2900,
+                "recurring": {"interval": "month"}
+            },
+            "quantity": 1
+        }]
+
+    metadata = {"email": email, "tier": "pro"}
+    if telegram_user_id is not None:
+        metadata["telegram_user_id"] = str(telegram_user_id)
+
+    try:
+        session = stripe.checkout.Session.create(
+            mode="subscription",
+            customer_email=email,
+            line_items=line_items,
+            success_url=success_url,
+            cancel_url=cancel_url,
+            client_reference_id=str(telegram_user_id) if telegram_user_id is not None else email,
+            metadata=metadata
+        )
+        return {
+            "status": "created",
+            "has_credentials": True,
+            "session_id": session.id,
+            "checkout_url": session.url
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe checkout error: {str(e)}")
+
+
+@app.post("/api/v1/billing/webhook", tags=["Billing & Subscriptions"])
+async def stripe_webhook(request: Request):
+    """Handles Stripe webhook events to activate or revoke Pro/VIP tier in user_subscriptions."""
+    raw_body = await request.body()
+    sig_header = request.headers.get("stripe-signature", "")
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+
+    if webhook_secret:
+        try:
+            event = stripe.Webhook.construct_event(raw_body, sig_header, webhook_secret)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Invalid Stripe webhook signature: {str(e)}")
+    else:
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
+
+    event_type = event.get("type", "")
+    obj = (event.get("data") or {}).get("object") or {}
+
+    if event_type in ("checkout.session.completed", "invoice.paid", "customer.subscription.updated"):
+        metadata = obj.get("metadata") or {}
+        tg_raw = metadata.get("telegram_user_id") or obj.get("client_reference_id")
+        tg_uid = None
+        if tg_raw and str(tg_raw).isdigit():
+            tg_uid = int(tg_raw)
+
+        customer_details = obj.get("customer_details") or {}
+        email = (
+            metadata.get("email")
+            or obj.get("customer_email")
+            or customer_details.get("email")
+            or ""
+        )
+        customer_id = str(obj.get("customer") or "")
+        subscription_id = str(obj.get("subscription") or obj.get("id") or "")
+
+        if email or tg_uid:
+            sub = activate_stripe_subscription(
+                user_id=tg_uid,
+                email=email,
+                stripe_customer_id=customer_id,
+                stripe_subscription_id=subscription_id,
+                duration_days=30
+            )
+            return {
+                "status": "processed",
+                "event_type": event_type,
+                "tier": sub.get("tier"),
+                "user_id": sub.get("user_id")
+            }
+
+    elif event_type == "customer.subscription.deleted":
+        customer_id = str(obj.get("customer") or "")
+        deactivated = deactivate_stripe_subscription(customer_id)
+        return {
+            "status": "processed",
+            "event_type": event_type,
+            "deactivated": deactivated
+        }
+
+    return {"status": "ignored", "event_type": event_type}
+
+
+@app.get("/api/v1/billing/status", tags=["Billing & Subscriptions"])
+def billing_status(
+    telegram_user_id: Optional[int] = Query(None),
+    email: Optional[str] = Query(None)
+):
+    """Returns active subscription tier for a Telegram user ID or subscriber email."""
+    if telegram_user_id is not None:
+        return get_user_subscription(telegram_user_id)
+    if email:
+        sub = get_subscription_by_email_or_customer(email=email)
+        if sub:
+            return sub
+    raise HTTPException(status_code=400, detail="Provide telegram_user_id or email.")
+
+
+# ============================================================
 #  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
 @app.get("/", response_class=HTMLResponse, tags=["Web Dashboard"])
-def web_dashboard():
-    """Renders the Live Searchable Tech Intelligence Terminal with Real-Time Metrics & Story Arcs."""
+def web_dashboard(request: Request):
+    """Renders the ExtrovertNerd Tech Intelligence Subscriber Portal."""
     stats = get_vault_stats()
-    trends = compute_trend_velocity()[:6]
+    raw_trends = compute_trend_velocity()[:6]
+    emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
+    trends = []
+    for t in raw_trends:
+        t_clean = dict(t)
+        t_clean["status"] = emoji_re.sub("", str(t_clean.get("status", ""))).strip() or "[SURGE]"
+        trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
 
     conn = get_db_connection()
@@ -474,385 +659,16 @@ def web_dashboard():
     top_stories = [serialize_story_row(r) for r in cursor.fetchall()]
     conn.close()
 
-    # Pre-Viral Trends Pills
-    trends_html = "".join([
-        f"<span class='trend-pill'>{t['status']} <strong>{t['keyword']}</strong> "
-        f"<span class='velocity-tag'>{t['velocity_ratio']}x</span></span>"
-        for t in trends
-    ])
-
-    # Developing Story Arcs Section HTML
-    arcs_html = ""
-    for arc in arcs:
-        timeline_items = "".join([
-            f"<div class='timeline-node'><span class='node-date'>{ch.get('date', 'Recent')}</span> "
-            f"<strong>{ch.get('source', 'Wire')}</strong>: {ch.get('title', '')[:70]}...</div>"
-            for ch in arc.get("timeline", [])[-3:]
-        ])
-        arcs_html += f"""
-        <div class="arc-card">
-            <div class="arc-header">
-                <span class="badge arc-pill">⏳ {arc.get('chapter_count', 1)} Chapters</span>
-                <h4>{arc.get('arc_title', '')}</h4>
-            </div>
-            <div class="timeline-tree">{timeline_items}</div>
-        </div>
-        """
-
-    # Story Cards HTML
-    cards_html = ""
-    for s in top_stories:
-        why_box = f"<div class='why-box'>💡 <strong>Strategic Impact:</strong> {s['why_it_matters']}</div>" if s.get('why_it_matters') else ""
-        img_tag = f"<img src='{s['image_url']}' class='story-img' loading='lazy' onerror=\"this.style.display='none'\">" if s.get('image_url') else ""
-
-        metric_pills = ""
-        if s.get("metrics"):
-            metric_pills = f"<div class='metrics-row'>📊 " + " • ".join([f"<span class='m-pill'>{m}</span>" for m in s["metrics"][:3]]) + "</div>"
-
-        quote_box = ""
-        if s.get("key_quotes"):
-            quote_box = f"<blockquote class='quote-box'>💬 \"{s['key_quotes'][0]}\"</blockquote>"
-
-        arc_badge = f"<span class='badge arc-badge'>⏳ Chapter {len(s['arc_timeline'])}</span>" if s.get("arc_timeline") and len(s["arc_timeline"]) > 1 else ""
-
-        cards_html += f"""
-        <div class="card" data-category="{s.get('category', '').lower()}">
-            {img_tag}
-            <div class="card-content">
-                <div class="badge-row">
-                    <span class="badge category-badge">{s.get('category', 'TECH')}</span>
-                    <span class="badge score-badge">Score: {s.get('virality_score', 0)}/100</span>
-                    <span class="badge source-badge">{s.get('source', 'Verified')}</span>
-                    {arc_badge}
-                </div>
-                <h3>{s.get('title', '')}</h3>
-                <p class="summary-text">{s.get('summary', '')}</p>
-                {metric_pills}
-                {quote_box}
-                {why_box}
-                <a href="{s.get('link', '#')}" target="_blank" class="read-btn">Read Original Source →</a>
-            </div>
-        </div>
-        """
-
-    html = f"""
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>ExtrovertNerd Tech Intelligence Terminal</title>
-        <style>
-            :root {{
-                --bg: #0b0f19;
-                --card-bg: #131b2e;
-                --accent: #38bdf8;
-                --accent-dim: #0284c7;
-                --text: #f8fafc;
-                --muted: #94a3b8;
-                --border: #1e293b;
-            }}
-            body {{
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                background-color: var(--bg);
-                color: var(--text);
-                margin: 0;
-                padding: 0;
-            }}
-            .container {{ max-width: 1240px; margin: 0 auto; padding: 24px; }}
-            header {{
-                border-bottom: 1px solid var(--border);
-                padding-bottom: 20px;
-                margin-bottom: 24px;
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                flex-wrap: wrap;
-                gap: 16px;
-            }}
-            h1 {{ margin: 0; font-size: 1.8rem; color: #fff; display: flex; align-items: center; gap: 10px; }}
-            .stats-badge {{ background: #1e293b; padding: 6px 14px; border-radius: 20px; font-size: 0.85rem; color: var(--accent); }}
-            .search-box {{
-                width: 100%;
-                box-sizing: border-box;
-                padding: 14px 20px;
-                background: #111827;
-                border: 1px solid #374151;
-                border-radius: 10px;
-                color: #fff;
-                font-size: 1rem;
-                margin-bottom: 20px;
-                outline: none;
-            }}
-            .search-box:focus {{ border-color: var(--accent); }}
-            
-            /* Filter Tabs */
-            .tabs-row {{
-                display: flex;
-                gap: 8px;
-                overflow-x: auto;
-                padding-bottom: 12px;
-                margin-bottom: 20px;
-            }}
-            .tab-btn {{
-                background: #111827;
-                border: 1px solid var(--border);
-                color: var(--muted);
-                padding: 8px 16px;
-                border-radius: 20px;
-                cursor: pointer;
-                font-size: 0.85rem;
-                font-weight: 600;
-                white-space: nowrap;
-                transition: all 0.15s ease;
-            }}
-            .tab-btn.active, .tab-btn:hover {{
-                background: var(--accent-dim);
-                color: #fff;
-                border-color: var(--accent);
-            }}
-
-            .trends-section {{
-                background: #111827;
-                border: 1px solid var(--border);
-                padding: 12px 18px;
-                border-radius: 10px;
-                margin-bottom: 28px;
-                display: flex;
-                align-items: center;
-                gap: 12px;
-                flex-wrap: wrap;
-            }}
-            .trend-pill {{
-                background: #1f2937;
-                padding: 6px 12px;
-                border-radius: 6px;
-                font-size: 0.85rem;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-            }}
-            .velocity-tag {{ background: #0284c7; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; }}
-
-            /* Story Arcs Section */
-            .arcs-section {{
-                margin-bottom: 36px;
-            }}
-            .section-title {{
-                font-size: 1.25rem;
-                color: var(--accent);
-                margin: 0 0 14px 0;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-            }}
-            .arcs-grid {{
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-                gap: 16px;
-            }}
-            .arc-card {{
-                background: #0f172a;
-                border: 1px solid #334155;
-                border-radius: 10px;
-                padding: 16px;
-            }}
-            .arc-header {{ display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }}
-            .arc-header h4 {{ margin: 0; font-size: 1rem; color: #fff; }}
-            .arc-pill {{ background: #312e81; color: #c7d2fe; }}
-            .timeline-tree {{ font-size: 0.85rem; color: #94a3b8; border-left: 2px solid #334155; padding-left: 12px; margin-left: 6px; }}
-            .timeline-node {{ margin-bottom: 8px; line-height: 1.4; }}
-            .node-date {{ color: var(--accent); font-weight: 600; font-size: 0.78rem; }}
-
-            /* Grid & Cards */
-            .grid {{
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-                gap: 20px;
-            }}
-            .card {{
-                background: var(--card-bg);
-                border: 1px solid var(--border);
-                border-radius: 12px;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                transition: transform 0.15s ease, border-color 0.15s ease;
-            }}
-            .card:hover {{ transform: translateY(-3px); border-color: var(--accent); }}
-            .story-img {{ width: 100%; height: 180px; object-fit: cover; background: #1e293b; }}
-            .card-content {{ padding: 18px; display: flex; flex-direction: column; flex-grow: 1; }}
-            .badge-row {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }}
-            .badge {{ font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; font-weight: 600; text-transform: uppercase; }}
-            .category-badge {{ background: #0c4a6e; color: #7dd3fc; }}
-            .score-badge {{ background: #14532d; color: #86efac; }}
-            .source-badge {{ background: #374151; color: #e5e7eb; }}
-            .arc-badge {{ background: #312e81; color: #c7d2fe; }}
-            h3 {{ margin: 0 0 10px 0; font-size: 1.15rem; line-height: 1.4; color: #fff; }}
-            .summary-text {{ font-size: 0.92rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px; }}
-            .metrics-row {{ font-size: 0.85rem; color: #38bdf8; margin-bottom: 10px; font-weight: 500; }}
-            .m-pill {{ background: #082f49; padding: 2px 6px; border-radius: 4px; }}
-            .quote-box {{ border-left: 2px solid var(--accent); margin: 6px 0 12px 0; padding-left: 8px; font-style: italic; color: #94a3b8; font-size: 0.85rem; }}
-            .why-box {{
-                background: #082f49;
-                border-left: 3px solid var(--accent);
-                padding: 8px 12px;
-                border-radius: 4px;
-                font-size: 0.85rem;
-                color: #e0f2fe;
-                margin-bottom: 16px;
-            }}
-            .read-btn {{
-                margin-top: auto;
-                color: var(--accent);
-                text-decoration: none;
-                font-size: 0.9rem;
-                font-weight: 600;
-            }}
-            .read-btn:hover {{ text-decoration: underline; }}
-
-            /* Newsletter Box */
-            .newsletter-card {{
-                background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
-                border: 1px solid var(--accent);
-                border-radius: 16px;
-                padding: 32px;
-                margin: 40px 0;
-                text-align: center;
-            }}
-            .newsletter-card h3 {{ font-size: 1.5rem; margin: 0 0 8px 0; color: #fff; }}
-            .newsletter-card p {{ color: #cbd5e1; margin-bottom: 20px; font-size: 0.95rem; }}
-            .nl-form {{ display: flex; max-width: 500px; margin: 0 auto; gap: 8px; }}
-            .nl-input {{
-                flex-grow: 1;
-                padding: 12px 18px;
-                border-radius: 8px;
-                border: 1px solid #38bdf8;
-                background: #0b0f19;
-                color: #fff;
-                font-size: 1rem;
-                outline: none;
-            }}
-            .nl-btn {{
-                background: var(--accent);
-                color: #0b0f19;
-                border: none;
-                padding: 12px 24px;
-                border-radius: 8px;
-                font-weight: bold;
-                cursor: pointer;
-            }}
-            .nl-btn:hover {{ background: #7dd3fc; }}
-
-            footer {{ margin-top: 50px; text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px; }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <header>
-                <h1>⚡ ExtrovertNerd Tech Intelligence</h1>
-                <div class="stats-badge">
-                    🗄️ Vault: {stats['total_stories']} Stories Indexed | 🌐 API Docs: <a href="/docs" style="color:var(--accent)">/docs</a>
-                </div>
-            </header>
-
-            <input type="text" id="searchInput" class="search-box" placeholder="🔍 Search across AI models, security exploits, quantum research, startups..." onkeyup="filterCards()">
-
-            <div class="tabs-row">
-                <button class="tab-btn active" onclick="setCategoryFilter('all', this)">All Feeds</button>
-                <button class="tab-btn" onclick="setCategoryFilter('ai', this)">🤖 AI & Models</button>
-                <button class="tab-btn" onclick="setCategoryFilter('security', this)">🛡️ Cybersecurity</button>
-                <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">⚡ Silicon & Hardware</button>
-                <button class="tab-btn" onclick="setCategoryFilter('space', this)">🚀 Space & DeepTech</button>
-                <button class="tab-btn" onclick="setCategoryFilter('business', this)">💰 Startups & Funding</button>
-                <button class="tab-btn" onclick="setCategoryFilter('clean', this)">🔋 CleanTech</button>
-            </div>
-
-            <div class="trends-section">
-                <span style="font-size: 0.9rem; font-weight: bold; color: var(--accent);">PRE-VIRAL RADAR:</span>
-                {trends_html}
-            </div>
-
-            <!-- Active Developing Story Arcs -->
-            <div class="arcs-section">
-                <h3 class="section-title">⏳ ACTIVE DEVELOPING STORY ARCS (CHRONOLOGICAL SAGAS)</h3>
-                <div class="arcs-grid">
-                    {arcs_html}
-                </div>
-            </div>
-
-            <!-- Story Cards Grid -->
-            <div class="grid" id="storiesGrid">
-                {cards_html}
-            </div>
-
-            <!-- Newsletter Subscription Capture Box -->
-            <div class="newsletter-card">
-                <h3>⚡ Get The Daily Byte in Your Inbox</h3>
-                <p>Join 10,000+ engineers, founders, and executives receiving our autonomous daily tech & AI radar.</p>
-                <form class="nl-form" onsubmit="handleSubscribe(event)">
-                    <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
-                    <button type="submit" class="nl-btn">Subscribe</button>
-                </form>
-                <div id="nlMsg" style="margin-top: 10px; font-weight: 500;"></div>
-            </div>
-
-            <footer>
-                Powered autonomously by ExtrovertNerd Intelligence Vault. Zero manual curation. Contact: @extrovernerd
-            </footer>
-        </div>
-
-        <script>
-            let currentFilter = 'all';
-
-            function filterCards() {{
-                const input = document.getElementById('searchInput').value.toLowerCase();
-                const cards = document.querySelectorAll('.card');
-                cards.forEach(card => {{
-                    const text = card.innerText.toLowerCase();
-                    const cat = card.getAttribute('data-category') || '';
-                    const matchesCategory = (currentFilter === 'all') || cat.includes(currentFilter);
-                    const matchesText = text.includes(input);
-                    card.style.display = (matchesCategory && matchesText) ? '' : 'none';
-                }});
-            }}
-
-            function setCategoryFilter(cat, btn) {{
-                currentFilter = cat;
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                filterCards();
-            }}
-
-            async function handleSubscribe(e) {{
-                e.preventDefault();
-                const emailInput = document.getElementById('nlEmail');
-                const msg = document.getElementById('nlMsg');
-                try {{
-                    const res = await fetch('/api/v1/newsletter/subscribe', {{
-                        method: 'POST',
-                        headers: {{ 'Content-Type': 'application/json' }},
-                        body: JSON.stringify({{ email: emailInput.value }})
-                    }});
-                    const data = await res.json();
-                    if (res.ok) {{
-                        msg.style.color = '#86efac';
-                        msg.innerText = '✅ Subscribed successfully! Check your inbox soon.';
-                        emailInput.value = '';
-                    }} else {{
-                        msg.style.color = '#f87171';
-                        msg.innerText = data.detail || 'Subscription failed. Please try again.';
-                    }}
-                }} catch (err) {{
-                    msg.style.color = '#f87171';
-                    msg.innerText = 'Connection error. Please try again.';
-                }}
-            }}
-        </script>
-    </body>
-    </html>
-    """
-    return html
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "trends": trends,
+            "arcs": arcs,
+            "stories": top_stories
+        }
+    )
 
 
 if __name__ == "__main__":

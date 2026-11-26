@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExtrovertNerd Tech Intelligence | Subscriber Portal</title>
+    <style>
+        :root {
+            --bg: #0b0f19;
+            --card-bg: #131b2e;
+            --panel-bg: #0f172a;
+            --accent: #38bdf8;
+            --accent-dim: #0284c7;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --border: #1e293b;
+            --success: #4ade80;
+            --danger: #f87171;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 0;
+            line-height: 1.5;
+        }
+        .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+        header {
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 18px;
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+        .brand-block h1 {
+            margin: 0;
+            font-size: 1.65rem;
+            letter-spacing: 0.02em;
+            color: #ffffff;
+        }
+        .brand-tag {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.78rem;
+            color: var(--accent);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-top: 4px;
+        }
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .stats-badge {
+            background: #1e293b;
+            border: 1px solid #334155;
+            padding: 7px 14px;
+            border-radius: 6px;
+            font-size: 0.84rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            color: var(--accent);
+        }
+        .stats-badge a { color: var(--accent); text-decoration: none; }
+        .stats-badge a:hover { text-decoration: underline; }
+        .pro-nav-btn {
+            background: var(--accent);
+            color: #0b0f19;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 0.84rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .pro-nav-btn:hover { background: #7dd3fc; }
+
+        .checkout-banner {
+            display: none;
+            padding: 12px 18px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.9rem;
+        }
+        .checkout-banner.success {
+            display: block;
+            background: #052e16;
+            border: 1px solid #166534;
+            color: var(--success);
+        }
+        .checkout-banner.cancelled {
+            display: block;
+            background: #2a1215;
+            border: 1px solid #7f1d1d;
+            color: var(--danger);
+        }
+
+        /* Search Bar */
+        .search-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+        .search-box {
+            flex-grow: 1;
+            padding: 13px 18px;
+            background: #111827;
+            border: 1px solid #374151;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.98rem;
+            outline: none;
+        }
+        .search-box:focus { border-color: var(--accent); }
+        .search-btn {
+            background: #1e293b;
+            border: 1px solid var(--accent-dim);
+            color: var(--accent);
+            padding: 0 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .search-btn:hover { background: var(--accent-dim); color: #fff; }
+
+        /* Filter Tabs */
+        .tabs-row {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 12px;
+            margin-bottom: 18px;
+        }
+        .tab-btn {
+            background: #111827;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.82rem;
+            font-weight: 600;
+            white-space: nowrap;
+            transition: all 0.15s ease;
+        }
+        .tab-btn.active, .tab-btn:hover {
+            background: var(--accent-dim);
+            color: #fff;
+            border-color: var(--accent);
+        }
+
+        /* Trends Bar */
+        .trends-section {
+            background: #111827;
+            border: 1px solid var(--border);
+            padding: 12px 18px;
+            border-radius: 8px;
+            margin-bottom: 28px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .trends-label {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+        .trend-pill {
+            background: #1f2937;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.82rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .velocity-tag {
+            background: #0284c7;
+            color: #fff;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 0.74rem;
+            font-weight: 700;
+        }
+
+        /* Section Titles */
+        .section-title {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 1.05rem;
+            color: var(--accent);
+            margin: 0 0 14px 0;
+            letter-spacing: 0.04em;
+        }
+
+        /* Story Arcs Explorer */
+        .arcs-section { margin-bottom: 36px; }
+        .arcs-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+            gap: 16px;
+        }
+        .arc-card {
+            background: var(--panel-bg);
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 16px;
+        }
+        .arc-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+        .arc-header h4 { margin: 0; font-size: 0.98rem; color: #fff; }
+        .arc-pill { background: #312e81; color: #c7d2fe; }
+        .timeline-tree {
+            font-size: 0.84rem;
+            color: #94a3b8;
+            border-left: 2px solid #334155;
+            padding-left: 12px;
+            margin-left: 4px;
+        }
+        .timeline-node { margin-bottom: 8px; }
+        .node-date { color: var(--accent); font-weight: 600; font-size: 0.78rem; }
+        .arc-inspect-btn {
+            margin-top: 8px;
+            background: transparent;
+            border: 1px solid #334155;
+            color: var(--accent);
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 0.78rem;
+            cursor: pointer;
+        }
+        .arc-inspect-btn:hover { border-color: var(--accent); }
+
+        /* Story Cards Grid */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .card:hover { transform: translateY(-2px); border-color: var(--accent); }
+        .story-img { width: 100%; height: 175px; object-fit: cover; background: #1e293b; }
+        .card-content { padding: 18px; display: flex; flex-direction: column; flex-grow: 1; }
+        .badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+        .badge {
+            font-size: 0.7rem;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+        .category-badge { background: #0c4a6e; color: #7dd3fc; }
+        .score-badge { background: #14532d; color: #86efac; }
+        .source-badge { background: #374151; color: #e5e7eb; }
+        .arc-badge { background: #312e81; color: #c7d2fe; }
+        .card h3 { margin: 0 0 10px 0; font-size: 1.08rem; line-height: 1.38; color: #fff; }
+        .summary-text { font-size: 0.9rem; color: #cbd5e1; margin: 0 0 12px 0; }
+        .metrics-row { font-size: 0.82rem; color: #38bdf8; margin-bottom: 10px; font-weight: 500; }
+        .m-pill { background: #082f49; padding: 2px 6px; border-radius: 4px; display: inline-block; margin: 2px 2px 2px 0; }
+        .quote-box {
+            border-left: 2px solid var(--accent);
+            margin: 6px 0 12px 0;
+            padding-left: 10px;
+            font-style: italic;
+            color: #94a3b8;
+            font-size: 0.84rem;
+        }
+        .why-box {
+            background: #082f49;
+            border-left: 3px solid var(--accent);
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 0.84rem;
+            color: #e0f2fe;
+            margin-bottom: 16px;
+        }
+        .card-footer {
+            margin-top: auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+        }
+        .read-btn {
+            color: var(--accent);
+            text-decoration: none;
+            font-size: 0.84rem;
+            font-weight: 600;
+        }
+        .read-btn:hover { text-decoration: underline; }
+        .pdf-btn {
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.76rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .pdf-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+        /* Pro / Stripe Subscription Portal */
+        .pro-section {
+            background: linear-gradient(135deg, #0f172a 0%, #131b2e 100%);
+            border: 1px solid var(--accent-dim);
+            border-radius: 12px;
+            padding: 28px;
+            margin: 40px 0 28px 0;
+        }
+        .pro-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 1fr;
+            gap: 24px;
+            align-items: center;
+        }
+        @media (max-width: 820px) {
+            .pro-grid { grid-template-columns: 1fr; }
+        }
+        .pro-section h3 { margin: 0 0 8px 0; font-size: 1.35rem; color: #fff; }
+        .pro-price {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 1.1rem;
+            color: var(--accent);
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+        .pro-list { margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 0.9rem; }
+        .pro-list li { margin-bottom: 6px; }
+        .pro-form {
+            background: #0b0f19;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .pro-input {
+            padding: 10px 14px;
+            border-radius: 6px;
+            border: 1px solid #334155;
+            background: #111827;
+            color: #fff;
+            font-size: 0.92rem;
+            outline: none;
+        }
+        .pro-input:focus { border-color: var(--accent); }
+        .pro-submit-btn {
+            background: var(--accent);
+            color: #0b0f19;
+            border: none;
+            padding: 12px 18px;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 0.92rem;
+            cursor: pointer;
+        }
+        .pro-submit-btn:hover { background: #7dd3fc; }
+
+        /* Newsletter Box */
+        .newsletter-card {
+            background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
+            border: 1px solid var(--accent);
+            border-radius: 12px;
+            padding: 28px;
+            margin: 28px 0;
+            text-align: center;
+        }
+        .newsletter-card h3 { font-size: 1.35rem; margin: 0 0 8px 0; color: #fff; }
+        .newsletter-card p { color: #cbd5e1; margin-bottom: 18px; font-size: 0.94rem; }
+        .nl-form { display: flex; max-width: 520px; margin: 0 auto; gap: 8px; flex-wrap: wrap; }
+        .nl-input {
+            flex-grow: 1;
+            min-width: 220px;
+            padding: 12px 16px;
+            border-radius: 6px;
+            border: 1px solid #38bdf8;
+            background: #0b0f19;
+            color: #fff;
+            font-size: 0.95rem;
+            outline: none;
+        }
+        .nl-btn {
+            background: var(--accent);
+            color: #0b0f19;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .nl-btn:hover { background: #7dd3fc; }
+
+        footer {
+            margin-top: 40px;
+            text-align: center;
+            color: var(--muted);
+            font-size: 0.84rem;
+            padding: 20px;
+            border-top: 1px solid var(--border);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="brand-block">
+                <h1>ExtrovertNerd Tech Intelligence</h1>
+                <div class="brand-tag">[INSTITUTIONAL TERMINAL // AUTONOMOUS BRIEFING WIRE]</div>
+            </div>
+            <div class="header-actions">
+                <div class="stats-badge">
+                    VAULT: {{ total_stories }} STORIES | <a href="/docs">API DOCS</a>
+                </div>
+                <a href="#pro-upgrade" class="pro-nav-btn">UPGRADE TO PRO ($29/MO)</a>
+            </div>
+        </header>
+
+        <div id="checkoutBanner" class="checkout-banner"></div>
+
+        <div class="search-row">
+            <input type="text" id="searchInput" class="search-box" placeholder="[SEARCH] Filter by AI models, CVEs, funding rounds, silicon, or entities..." onkeyup="filterCards()">
+            <button type="button" class="search-btn" onclick="searchVaultApi()">[SEARCH VAULT]</button>
+        </div>
+
+        <div class="tabs-row">
+            <button class="tab-btn active" onclick="setCategoryFilter('all', this)">ALL FEEDS</button>
+            <button class="tab-btn" onclick="setCategoryFilter('ai', this)">AI &amp; MODELS</button>
+            <button class="tab-btn" onclick="setCategoryFilter('security', this)">CYBERSECURITY</button>
+            <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">SILICON &amp; HARDWARE</button>
+            <button class="tab-btn" onclick="setCategoryFilter('space', this)">SPACE &amp; DEEPTECH</button>
+            <button class="tab-btn" onclick="setCategoryFilter('business', this)">STARTUPS &amp; VENTURE</button>
+            <button class="tab-btn" onclick="setCategoryFilter('clean', this)">CLEANTECH</button>
+        </div>
+
+        <div class="trends-section">
+            <span class="trends-label">[PRE-VIRAL RADAR]</span>
+            {% for t in trends %}
+            <span class="trend-pill">{{ t.status }} <strong>{{ t.keyword }}</strong> <span class="velocity-tag">{{ t.velocity_ratio }}x</span></span>
+            {% else %}
+            <span class="trend-pill">Monitoring live velocity streams...</span>
+            {% endfor %}
+        </div>
+
+        <!-- Active Developing Story Arcs -->
+        <div class="arcs-section">
+            <h3 class="section-title">[STORY ARC EXPLORER // CHRONOLOGICAL SAGAS]</h3>
+            <div class="arcs-grid">
+                {% for arc in arcs %}
+                <div class="arc-card" id="arc-{{ arc.arc_id }}">
+                    <div class="arc-header">
+                        <span class="badge arc-pill">{{ arc.chapter_count }} CHAPTERS</span>
+                        <h4>{{ arc.arc_title }}</h4>
+                    </div>
+                    <div class="timeline-tree">
+                        {% for ch in arc.timeline[-3:] %}
+                        <div class="timeline-node">
+                            <span class="node-date">{{ ch.date or 'Recent' }}</span>
+                            <strong>{{ ch.source or 'Wire' }}</strong>: {{ (ch.title or '')[:80] }}...
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <button type="button" class="arc-inspect-btn" onclick="inspectArc('{{ arc.arc_id }}')">[VIEW FULL TIMELINE]</button>
+                </div>
+                {% else %}
+                <div class="arc-card">
+                    <div class="arc-header"><h4>No active multi-chapter story arcs indexed yet.</h4></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Story Cards Grid -->
+        <h3 class="section-title">[INTELLIGENCE FEED // VERIFIED SIGNALS]</h3>
+        <div class="grid" id="storiesGrid">
+            {% for s in stories %}
+            <div class="card" data-category="{{ (s.category or '')|lower }}">
+                {% if s.image_url %}
+                <img src="{{ s.image_url }}" class="story-img" loading="lazy" onerror="this.style.display='none'">
+                {% endif %}
+                <div class="card-content">
+                    <div class="badge-row">
+                        <span class="badge category-badge">{{ s.category or 'TECH' }}</span>
+                        <span class="badge score-badge">SCORE: {{ s.virality_score or 0 }}/100</span>
+                        <span class="badge source-badge">{{ s.source or 'Verified' }}</span>
+                        {% if s.arc_timeline and s.arc_timeline|length > 1 %}
+                        <span class="badge arc-badge">CHAPTER {{ s.arc_timeline|length }}</span>
+                        {% endif %}
+                    </div>
+                    <h3>{{ s.title }}</h3>
+                    <p class="summary-text">{{ s.summary }}</p>
+                    {% if s.metrics %}
+                    <div class="metrics-row">
+                        [METRICS]
+                        {% for m in s.metrics[:3] %}
+                        <span class="m-pill">{{ m }}</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    {% if s.key_quotes %}
+                    <blockquote class="quote-box">"{{ s.key_quotes[0] }}"</blockquote>
+                    {% endif %}
+                    {% if s.why_it_matters %}
+                    <div class="why-box"><strong>STRATEGIC IMPACT:</strong> {{ s.why_it_matters }}</div>
+                    {% endif %}
+                    <div class="card-footer">
+                        <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
+                        <a href="/api/v1/stories/{{ s.id }}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Pro / VIP Stripe Checkout Section -->
+        <div class="pro-section" id="pro-upgrade">
+            <div class="pro-grid">
+                <div>
+                    <h3>ExtrovertNerd Pro &amp; VIP Intelligence Wire</h3>
+                    <div class="pro-price">$29.00 USD / MONTH (OR 500 TELEGRAM STARS)</div>
+                    <ul class="pro-list">
+                        <li><strong>Unlimited Context Interrogation:</strong> Unrestricted /ask Q&amp;A across the entire tech vault.</li>
+                        <li><strong>1-Tap Executive PDF Dossiers:</strong> Board-ready 2-page memorandums with audit hashes.</li>
+                        <li><strong>Bespoke Signal Threshold Pager:</strong> Real-time alerts for $50M+ deals and CVSS 9.0+ CVEs.</li>
+                        <li><strong>30-Day Macro Trajectories:</strong> Sector capital flows and entity leaderboards.</li>
+                        <li><strong>Private VIP Master Channel:</strong> Single-use invite link to the ALL_ACCESS wire.</li>
+                    </ul>
+                </div>
+                <form class="pro-form" onsubmit="handleStripeCheckout(event)">
+                    <input type="email" id="proEmail" class="pro-input" placeholder="Subscriber email (required)..." required>
+                    <input type="number" id="proTelegramId" class="pro-input" placeholder="Telegram User ID (optional, for bot sync)">
+                    <button type="submit" class="pro-submit-btn">[ACTIVATE PRO VIA STRIPE - $29/MO]</button>
+                    <div id="proMsg" style="font-size: 0.84rem; font-family: ui-monospace, monospace;"></div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Newsletter Subscription Capture Box -->
+        <div class="newsletter-card">
+            <h3>Get The Daily Byte in Your Inbox</h3>
+            <p>Join engineers, founders, and executives receiving the autonomous ExtrovertNerd daily tech &amp; AI radar.</p>
+            <form class="nl-form" onsubmit="handleSubscribe(event)">
+                <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
+                <button type="submit" class="nl-btn">[SUBSCRIBE]</button>
+            </form>
+            <div id="nlMsg" style="margin-top: 10px; font-weight: 600; font-family: ui-monospace, monospace;"></div>
+        </div>
+
+        <footer>
+            ExtrovertNerd Tech Intelligence Platform | Autonomous Vault &amp; Syndication Engine | @extrovernerd
+        </footer>
+    </div>
+
+    <script>
+        let currentFilter = 'all';
+
+        (function initBanner() {
+            const params = new URLSearchParams(window.location.search);
+            const banner = document.getElementById('checkoutBanner');
+            if (params.get('checkout') === 'success') {
+                banner.className = 'checkout-banner success';
+                banner.innerText = '[OK] Stripe checkout completed. Your ExtrovertNerd Pro tier is now active.';
+            } else if (params.get('checkout') === 'cancelled') {
+                banner.className = 'checkout-banner cancelled';
+                banner.innerText = '[NOTICE] Stripe checkout was cancelled. No charges were made.';
+            }
+        })();
+
+        function filterCards() {
+            const input = document.getElementById('searchInput').value.toLowerCase();
+            const cards = document.querySelectorAll('#storiesGrid .card');
+            cards.forEach(card => {
+                const text = card.innerText.toLowerCase();
+                const cat = card.getAttribute('data-category') || '';
+                const matchesCategory = (currentFilter === 'all') || cat.includes(currentFilter);
+                const matchesText = text.includes(input);
+                card.style.display = (matchesCategory && matchesText) ? '' : 'none';
+            });
+        }
+
+        function setCategoryFilter(cat, btn) {
+            currentFilter = cat;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            filterCards();
+        }
+
+        async function searchVaultApi() {
+            const q = document.getElementById('searchInput').value.trim();
+            if (q.length < 2) {
+                filterCards();
+                return;
+            }
+            try {
+                const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=24`);
+                if (!res.ok) return;
+                const data = await res.json();
+                const grid = document.getElementById('storiesGrid');
+                if (!data.results || data.results.length === 0) {
+                    grid.innerHTML = '<div class="card"><div class="card-content"><h3>No matching intelligence records found.</h3></div></div>';
+                    return;
+                }
+                grid.innerHTML = data.results.map(s => {
+                    const metricsHtml = (s.metrics && s.metrics.length)
+                        ? `<div class="metrics-row">[METRICS] ${s.metrics.slice(0, 3).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ')}</div>`
+                        : '';
+                    const quoteHtml = (s.key_quotes && s.key_quotes.length)
+                        ? `<blockquote class="quote-box">"${escapeHtml(s.key_quotes[0])}"</blockquote>`
+                        : '';
+                    const whyHtml = s.why_it_matters
+                        ? `<div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters)}</div>`
+                        : '';
+                    return `
+                    <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
+                        <div class="card-content">
+                            <div class="badge-row">
+                                <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
+                                <span class="badge score-badge">SCORE: ${s.virality_score || 0}/100</span>
+                                <span class="badge source-badge">${escapeHtml(s.source || 'Verified')}</span>
+                            </div>
+                            <h3>${escapeHtml(s.title || '')}</h3>
+                            <p class="summary-text">${escapeHtml(s.summary || '')}</p>
+                            ${metricsHtml}
+                            ${quoteHtml}
+                            ${whyHtml}
+                            <div class="card-footer">
+                                <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
+                                <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function inspectArc(arcId) {
+            try {
+                const res = await fetch(`/api/v1/arcs/${encodeURIComponent(arcId)}`);
+                if (!res.ok) return;
+                const arc = await res.json();
+                const card = document.getElementById(`arc-${arcId}`);
+                if (!card) return;
+                const tree = card.querySelector('.timeline-tree');
+                const timeline = arc.timeline || [];
+                tree.innerHTML = timeline.map(ch =>
+                    `<div class="timeline-node"><span class="node-date">${escapeHtml(ch.date || 'Recent')}</span> <strong>${escapeHtml(ch.source || 'Wire')}</strong>: ${escapeHtml(ch.title || '')}</div>`
+                ).join('');
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function handleStripeCheckout(e) {
+            e.preventDefault();
+            const email = document.getElementById('proEmail').value.trim();
+            const tgIdRaw = document.getElementById('proTelegramId').value.trim();
+            const msg = document.getElementById('proMsg');
+            msg.style.color = '#38bdf8';
+            msg.innerText = '[PROCESSING] Initializing Stripe checkout session...';
+
+            const payload = { email };
+            if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
+
+            try {
+                const res = await fetch('/api/v1/billing/checkout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (res.ok && data.checkout_url) {
+                    window.location.href = data.checkout_url;
+                } else if (res.ok && data.status === 'sandbox_offline') {
+                    msg.style.color = '#fbbf24';
+                    msg.innerText = '[SANDBOX] ' + (data.message || 'Stripe keys not configured.');
+                } else {
+                    msg.style.color = '#f87171';
+                    msg.innerText = '[ERROR] ' + (data.detail || 'Checkout initialization failed.');
+                }
+            } catch (err) {
+                msg.style.color = '#f87171';
+                msg.innerText = '[ERROR] Connection error during checkout.';
+            }
+        }
+
+        async function handleSubscribe(e) {
+            e.preventDefault();
+            const emailInput = document.getElementById('nlEmail');
+            const msg = document.getElementById('nlMsg');
+            try {
+                const res = await fetch('/api/v1/newsletter/subscribe', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: emailInput.value })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    msg.style.color = '#4ade80';
+                    msg.innerText = '[OK] Subscribed successfully. Check your inbox soon.';
+                    emailInput.value = '';
+                } else {
+                    msg.style.color = '#f87171';
+                    msg.innerText = '[ERROR] ' + (data.detail || 'Subscription failed.');
+                }
+            } catch (err) {
+                msg.style.color = '#f87171';
+                msg.innerText = '[ERROR] Connection error. Please try again.';
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+    </script>
+</body>
+</html>

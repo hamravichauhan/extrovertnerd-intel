@@ -38,6 +38,7 @@ from platforms.linkedin.deck_generator import (
 )
 from platforms.linkedin.dispatcher import dispatch_linkedin_deck_and_post
 from platforms.newsletter.generator import build_daily_newsletter
+from platforms.newsletter.dispatcher import dispatch_newsletter_edition
 
 EXPORTS_DIR = os.path.join(DATA_DIR, "exports")
 DIR_TWITTER = os.path.join(EXPORTS_DIR, "twitter")
@@ -139,18 +140,38 @@ def run_multi_platform_syndication(
         manifest["platforms"]["linkedin"] = {"status": "FAILED", "error": str(li_err)}
         print(f"    [ERROR] LinkedIn syndication notice: {li_err}")
 
-    # 3. EXECUTIVE EMAIL NEWSLETTER (BEEHIIV / SUBSTACK / MAILGUN)
-    print("\n[Platform 3/3] Compiling Responsive Email Newsletter (Markdown + HTML)...")
+    # 3. EXECUTIVE EMAIL NEWSLETTER (RESEND / MAILGUN / BEEHIIV / WEBHOOK)
+    print("\n[Platform 3/3] Compiling & Dispatching Responsive Email Newsletter (Markdown + HTML)...")
     try:
         digest_by_category = get_categorized_digest(hours=24, per_category_limit=4)
         newsletter_files = build_daily_newsletter(stories, digest_by_category, date_str, DIR_NEWSLETTER)
 
+        html_path = newsletter_files.get("html", "")
+        md_path = newsletter_files.get("markdown", "")
+        html_content = ""
+        md_content = ""
+        if html_path and os.path.exists(html_path):
+            with open(html_path, "r", encoding="utf-8") as f:
+                html_content = f.read()
+        if md_path and os.path.exists(md_path):
+            with open(md_path, "r", encoding="utf-8") as f:
+                md_content = f.read()
+
+        nl_res = dispatch_newsletter_edition(
+            subject=f"ExtrovertNerd Daily Tech Intelligence - {date_str}",
+            html_content=html_content,
+            output_dir=DIR_NEWSLETTER,
+            markdown_content=md_content
+        )
+
         manifest["platforms"]["newsletter"] = {
-            "status": "ready_offline",
-            "markdown_path": newsletter_files.get("markdown", ""),
-            "html_path": newsletter_files.get("html", "")
+            "status": nl_res.get("status", "ready_offline"),
+            "provider": nl_res.get("provider", "none"),
+            "has_credentials": nl_res.get("has_credentials", False),
+            "markdown_path": md_path,
+            "html_path": html_path
         }
-        print(f"    [OK] Newsletter: Compiled responsive HTML and Markdown editions.")
+        print(f"    [OK] Newsletter: Compiled responsive HTML/MD ({nl_res.get('status', 'ready_offline')}).")
     except Exception as nl_err:
         manifest["platforms"]["newsletter"] = {"status": "FAILED", "error": str(nl_err)}
         print(f"    [ERROR] Newsletter syndication notice: {nl_err}")

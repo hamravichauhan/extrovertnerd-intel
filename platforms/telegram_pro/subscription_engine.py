@@ -8,6 +8,7 @@ STRICT DESIGN: Zero emojis, institutional typography, 100% ExtrovertNerd branded
 """
 
 import time
+import hashlib
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
@@ -131,6 +132,93 @@ def set_user_subscription(
     conn.close()
 
     return get_user_subscription(user_id)
+
+
+def derive_web_user_id(email: str) -> int:
+    """Derives a deterministic non-Telegram user_id for web-only Stripe subscribers."""
+    digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+    return 9000000000000 + (int(digest[:12], 16) % 1000000000000)
+
+
+def activate_stripe_subscription(
+    user_id: Optional[int],
+    email: str,
+    stripe_customer_id: str,
+    stripe_subscription_id: str = "",
+    duration_days: int = 30
+) -> Dict[str, Any]:
+    """Elevates a user to Pro/VIP tier in user_subscriptions upon Stripe checkout completion."""
+    init_subscription_db()
+    target_uid = int(user_id) if user_id else derive_web_user_id(email)
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    now = datetime.now(timezone.utc)
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    exp_str = (now + timedelta(days=duration_days)).strftime("%Y-%m-%d %H:%M:%S")
+    today_str = now.strftime("%Y-%m-%d")
+    label = email.strip().lower() if email else f"stripe_{stripe_customer_id}"
+
+    cur.execute("""
+        INSERT INTO user_subscriptions (
+            user_id, username, tier, status, stars_invoice_id, stripe_customer_id,
+            queries_used_today, last_query_date, expires_at, created_at
+        )
+        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            tier = 'pro',
+            status = 'active',
+            stripe_customer_id = excluded.stripe_customer_id,
+            stars_invoice_id = COALESCE(NULLIF(excluded.stars_invoice_id, ''), user_subscriptions.stars_invoice_id),
+            expires_at = excluded.expires_at,
+            username = COALESCE(NULLIF(excluded.username, ''), user_subscriptions.username)
+    """, (target_uid, label, stripe_subscription_id, stripe_customer_id, today_str, exp_str, now_str))
+
+    conn.commit()
+    conn.close()
+    return get_user_subscription(target_uid)
+
+
+def deactivate_stripe_subscription(stripe_customer_id: str) -> bool:
+    """Downgrades a Stripe subscriber back to free tier when subscription is cancelled."""
+    if not stripe_customer_id:
+        return False
+    init_subscription_db()
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE user_subscriptions
+        SET tier = 'free', status = 'cancelled'
+        WHERE stripe_customer_id = ?
+    """, (stripe_customer_id,))
+    changed = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def get_subscription_by_email_or_customer(
+    email: str = "",
+    stripe_customer_id: str = ""
+) -> Optional[Dict[str, Any]]:
+    """Looks up a subscriber record by Stripe customer ID or email/username."""
+    init_subscription_db()
+    conn = get_db_connection()
+    cur = conn.cursor()
+    row = None
+    if stripe_customer_id:
+        cur.execute("SELECT user_id FROM user_subscriptions WHERE stripe_customer_id = ? LIMIT 1", (stripe_customer_id,))
+        row = cur.fetchone()
+    if not row and email:
+        clean_email = email.strip().lower()
+        cur.execute("SELECT user_id FROM user_subscriptions WHERE LOWER(username) = ? LIMIT 1", (clean_email,))
+        row = cur.fetchone()
+    conn.close()
+    if row:
+        return get_user_subscription(int(row[0]))
+    if email:
+        return get_user_subscription(derive_web_user_id(email))
+    return None
 
 
 def increment_user_query_count(user_id: int) -> int:

@@ -13,3 +13,5 @@ fastapi
 uvicorn
 cryptography
 reportlab
+jinja2
+stripe
