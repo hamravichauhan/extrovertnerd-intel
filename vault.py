@@ -131,9 +131,16 @@ def init_vault():
         email TEXT PRIMARY KEY,
         subscribed_at TEXT NOT NULL,
         status TEXT DEFAULT 'ACTIVE',
-        tier TEXT DEFAULT 'FREE'
+        tier TEXT DEFAULT 'FREE',
+        cadence TEXT DEFAULT 'daily',
+        topics_json TEXT DEFAULT '["ALL"]'
     );
     """)
+    for col, col_def in [("cadence", "TEXT DEFAULT 'daily'"), ("topics_json", "TEXT DEFAULT '[\"ALL\"]'")]:
+        try:
+            cursor.execute(f"ALTER TABLE subscribers ADD COLUMN {col} {col_def};")
+        except sqlite3.OperationalError:
+            pass
 
     # FTS5 Full-Text Search index for sub-millisecond search
     try:
@@ -499,20 +506,30 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
     return rows
 
 
-def save_subscriber(email: str, tier: str = "FREE") -> bool:
-    """Saves a new newsletter subscriber to the database."""
+def save_subscriber(
+    email: str,
+    tier: str = "FREE",
+    cadence: str = "daily",
+    topics: Optional[List[str]] = None
+) -> bool:
+    """Saves a new newsletter subscriber with cadence and vertical preferences."""
     if not email or "@" not in email:
         return False
     init_vault()
     conn = get_db_connection()
     cursor = conn.cursor()
     now_iso = datetime.now().isoformat()
+    clean_cadence = cadence.strip().lower() if cadence in ("daily", "weekly") else "daily"
+    topics_json = json.dumps(topics or ["ALL"])
     try:
         cursor.execute("""
-            INSERT INTO subscribers (email, subscribed_at, status, tier)
-            VALUES (?, ?, 'ACTIVE', ?)
-            ON CONFLICT(email) DO UPDATE SET status = 'ACTIVE'
-        """, (email.strip().lower(), now_iso, tier))
+            INSERT INTO subscribers (email, subscribed_at, status, tier, cadence, topics_json)
+            VALUES (?, ?, 'ACTIVE', ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                status = 'ACTIVE',
+                cadence = excluded.cadence,
+                topics_json = excluded.topics_json
+        """, (email.strip().lower(), now_iso, tier, clean_cadence, topics_json))
         conn.commit()
         return True
     except Exception:

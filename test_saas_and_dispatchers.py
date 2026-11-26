@@ -711,6 +711,39 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 notify_admin_failure("Simulated test failure")
                 m_post.assert_called_once()
 
+    def test_20_free_user_perspective_upgrades(self):
+        # 1. Public Contrarian Radar endpoint
+        res_c = self.client.get("/api/v1/stories/contrarian?limit=5")
+        self.assertEqual(res_c.status_code, 200)
+        self.assertIn("stories", res_c.json())
+        if res_c.json()["stories"]:
+            self.assertIn("conviction", res_c.json()["stories"][0])
+
+        # 2. Newsletter subscription with cadence & vertical preferences
+        sub_email = f"free_pref_{int(time.time())}@extrovertnerd.com"
+        res_nl = self.client.post(
+            "/api/v1/newsletter/subscribe",
+            json={"email": sub_email, "cadence": "weekly", "topics": ["AI_RESEARCH", "CYBER_SECURITY"]}
+        )
+        self.assertEqual(res_nl.status_code, 200)
+        self.assertEqual(res_nl.json()["cadence"], "weekly")
+        self.assertEqual(res_nl.json()["topics"], ["AI_RESEARCH", "CYBER_SECURITY"])
+
+        conn = get_db_connection()
+        row = conn.execute("SELECT cadence, topics_json FROM subscribers WHERE email = ?", (sub_email,)).fetchone()
+        conn.close()
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], "weekly")
+        self.assertIn("AI_RESEARCH", row[1])
+
+        # 3. Web portal contains Role Lens, Contrarian Radar, and Cadence/Topic selectors with zero emojis
+        html = self.client.get("/").text
+        self.assertIn("[ROLE LENS]", html)
+        self.assertIn("[CONTRARIAN RADAR]", html)
+        self.assertIn("nlCadence", html)
+        self.assertIn("nlTopic", html)
+        self.assertEqual(EMOJI_PATTERN.findall(html), [])
+
 
 if __name__ == "__main__":
     unittest.main()

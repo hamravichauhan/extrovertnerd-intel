@@ -318,6 +318,32 @@ def get_domain_radar(
     }
 
 
+@app.get("/api/v1/stories/contrarian", tags=["Stories & Radar"])
+def get_contrarian_feed(limit: int = Query(10, ge=1, le=25)):
+    """Public Contrarian Radar: surfaces high-virality stories sorted by community Overhype %."""
+    from platforms.telegram_pro.conviction_engine import get_conviction_stats
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT * FROM stories WHERE virality_score >= 70 ORDER BY virality_score DESC, harvested_at DESC LIMIT 30"
+    ).fetchall()
+    conn.close()
+
+    items = []
+    for r in rows:
+        d = serialize_story_row(r)
+        stats = get_conviction_stats(str(d.get("id", "")))
+        overhype_pct = 100 - int(stats.get("signal_pct", 50)) if stats.get("total", 0) > 0 else 0
+        d["conviction"] = {
+            "signal_pct": stats.get("signal_pct", 0),
+            "overhype_pct": overhype_pct,
+            "votes": stats.get("total", 0)
+        }
+        items.append(d)
+
+    items.sort(key=lambda x: (x["conviction"]["overhype_pct"], x.get("virality_score", 0)), reverse=True)
+    return {"count": len(items[:limit]), "stories": items[:limit]}
+
+
 @app.get("/api/v1/stories/sample/pdf", tags=["Stories & Radar"])
 def download_sample_pdf():
     """Publicly serves a 2-page sample institutional PDF dossier for the top-ranked story."""
@@ -703,15 +729,29 @@ def trigger_pipeline_run(
 #  6.5 NEWSLETTER SUBSCRIBERS
 # ============================================================
 @app.post("/api/v1/newsletter/subscribe", tags=["Newsletter & Subscribers"])
-def newsletter_subscribe(payload: Dict[str, str]):
-    """Collects reader email subscriptions for The Daily Byte newsletter."""
-    email = payload.get("email", "").strip()
+def newsletter_subscribe(payload: Dict[str, Any], request: Request):
+    """Collects reader email subscriptions with cadence (daily/weekly) and vertical preferences."""
+    email = str(payload.get("email", "")).strip()
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Invalid email address.")
+    client_ip = request.client.host if request.client else "unknown"
+    _check_endpoint_rate_limit(f"nl_sub:{client_ip}", max_calls=15, window_seconds=60)
+    cadence = str(payload.get("cadence", "daily")).strip().lower()
+    if cadence not in ("daily", "weekly"):
+        cadence = "daily"
+    topics = payload.get("topics") or ["ALL"]
+    if isinstance(topics, str):
+        topics = [topics]
     from vault import save_subscriber
-    success = save_subscriber(email)
+    success = save_subscriber(email, cadence=cadence, topics=topics)
     if success:
-        return {"status": "subscribed", "email": email, "message": "Successfully subscribed to The Daily Byte."}
+        return {
+            "status": "subscribed",
+            "email": email,
+            "cadence": cadence,
+            "topics": topics,
+            "message": "Successfully subscribed to The Daily Byte."
+        }
     else:
         raise HTTPException(status_code=500, detail="Subscription failed.")
 

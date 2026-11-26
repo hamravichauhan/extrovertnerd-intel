@@ -533,6 +533,15 @@
             <button class="tab-btn" onclick="setCategoryFilter('space', this)">SPACE &amp; DEEPTECH</button>
             <button class="tab-btn" onclick="setCategoryFilter('business', this)">STARTUPS &amp; VENTURE</button>
             <button class="tab-btn" onclick="setCategoryFilter('clean', this)">CLEANTECH</button>
+            <button class="tab-btn" onclick="loadContrarianFeed(this)">[CONTRARIAN RADAR]</button>
+        </div>
+
+        <div class="tabs-row" style="margin-top:-10px;">
+            <span style="font-family:ui-monospace,monospace; font-size:0.8rem; color:var(--accent); align-self:center; margin-right:4px;">[ROLE LENS]</span>
+            <button class="tab-btn active" onclick="setRoleLens('general', this)">GENERAL</button>
+            <button class="tab-btn" onclick="setRoleLens('engineer', this)">ENGINEER</button>
+            <button class="tab-btn" onclick="setRoleLens('founder', this)">FOUNDER</button>
+            <button class="tab-btn" onclick="setRoleLens('investor', this)">INVESTOR</button>
         </div>
 
         <div class="trends-section">
@@ -602,8 +611,13 @@
                     {% if s.key_quotes %}
                     <blockquote class="quote-box">"{{ s.key_quotes[0] }}"</blockquote>
                     {% endif %}
-                    {% if s.why_it_matters %}
-                    <div class="why-box"><strong>STRATEGIC IMPACT:</strong> {{ s.why_it_matters }}</div>
+                    {% if s.why_it_matters or s.executive_impact %}
+                    <div class="why-box"
+                         data-why="{{ s.why_it_matters or s.summary or '' }}"
+                         data-eng="{{ (s.executive_impact or {}).get('developer_engineer', '') }}"
+                         data-inv="{{ (s.executive_impact or {}).get('business_investor', '') }}">
+                        <strong>STRATEGIC IMPACT:</strong> {{ s.why_it_matters or s.summary }}
+                    </div>
                     {% endif %}
                     <div class="card-footer">
                         <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
@@ -662,6 +676,18 @@
             <p>Join engineers, founders, and executives receiving the autonomous ExtrovertNerd daily tech &amp; AI radar.</p>
             <form class="nl-form" onsubmit="handleSubscribe(event)">
                 <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
+                <select id="nlCadence" class="portal-mini-input">
+                    <option value="daily">Daily Brief</option>
+                    <option value="weekly">Weekly Recap</option>
+                </select>
+                <select id="nlTopic" class="portal-mini-input">
+                    <option value="ALL">All Verticals</option>
+                    <option value="AI_RESEARCH">AI &amp; Models</option>
+                    <option value="CYBER_SECURITY">Cybersecurity</option>
+                    <option value="STARTUPS_VENTURE">Startups &amp; VC</option>
+                    <option value="DEV_INFRA">Dev &amp; Infra</option>
+                    <option value="DEEPTECH_SPACE">Space &amp; DeepTech</option>
+                </select>
                 <button type="submit" class="nl-btn">[SUBSCRIBE]</button>
             </form>
             <div id="nlMsg" style="margin-top: 10px; font-weight: 600; font-family: ui-monospace, monospace;"></div>
@@ -819,20 +845,71 @@
             }
         }
 
+        function setRoleLens(role, btn) {
+            btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.querySelectorAll('.why-box').forEach(box => {
+                const base = box.getAttribute('data-why') || '';
+                const eng = box.getAttribute('data-eng') || '';
+                const inv = box.getAttribute('data-inv') || '';
+                if (role === 'engineer' && eng) {
+                    box.innerHTML = `<strong>[ENGINEER LENS]</strong> ${escapeHtml(eng)}`;
+                } else if ((role === 'investor' || role === 'founder') && inv) {
+                    const label = role === 'investor' ? '[INVESTOR LENS]' : '[FOUNDER LENS]';
+                    box.innerHTML = `<strong>${label}</strong> ${escapeHtml(inv)}`;
+                } else {
+                    box.innerHTML = `<strong>STRATEGIC IMPACT:</strong> ${escapeHtml(base)}`;
+                }
+            });
+        }
+
+        async function loadContrarianFeed(btn) {
+            document.querySelectorAll('.tabs-row:first-of-type .tab-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            try {
+                const res = await fetch('/api/v1/stories/contrarian?limit=12');
+                if (!res.ok) return;
+                const data = await res.json();
+                const grid = document.getElementById('storiesGrid');
+                grid.innerHTML = (data.stories || []).map(s => {
+                    const conv = s.conviction || {};
+                    return `
+                    <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
+                        <div class="card-content">
+                            <div class="badge-row">
+                                <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
+                                <span class="badge score-badge">VIRALITY: ${s.virality_score || 0}/100</span>
+                                <span class="badge arc-badge">OVERHYPE: ${conv.overhype_pct || 0}%</span>
+                            </div>
+                            <h3>${escapeHtml(s.title || '')}</h3>
+                            <p class="summary-text">${escapeHtml(s.summary || '')}</p>
+                            <div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters || '')}</div>
+                            <div class="card-footer">
+                                <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
+                                <a href="/story/${encodeURIComponent(s.id)}" class="pdf-btn">[SHARE]</a>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+            } catch (e) {}
+        }
+
         async function handleSubscribe(e) {
             e.preventDefault();
             const emailInput = document.getElementById('nlEmail');
+            const cadence = document.getElementById('nlCadence').value;
+            const topic = document.getElementById('nlTopic').value;
             const msg = document.getElementById('nlMsg');
             try {
                 const res = await fetch('/api/v1/newsletter/subscribe', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: emailInput.value })
+                    body: JSON.stringify({ email: emailInput.value, cadence: cadence, topics: [topic] })
                 });
                 const data = await res.json();
                 if (res.ok) {
                     msg.style.color = '#4ade80';
-                    msg.innerText = '[OK] Subscribed successfully. Check your inbox soon.';
+                    msg.innerText = `[OK] Subscribed (${cadence.toUpperCase()} / ${topic}). Check your inbox soon.`;
                     emailInput.value = '';
                 } else {
                     msg.style.color = '#f87171';
