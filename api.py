@@ -1,5 +1,7 @@
 import os
 import re
+import io
+import csv
 import html as html_lib
 import hmac
 import time
@@ -431,15 +433,62 @@ def get_single_story(
     return serialize_story_row(row)
 
 
+def _stories_to_csv(rows: List[Dict[str, Any]]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "title", "category", "virality_score", "source", "metrics", "why_it_matters", "link"])
+    for r in rows:
+        writer.writerow([
+            r.get("id", ""),
+            r.get("title", ""),
+            r.get("category", ""),
+            r.get("virality_score", 0),
+            r.get("source", ""),
+            " | ".join(str(m) for m in (r.get("metrics") or [])),
+            r.get("why_it_matters", ""),
+            r.get("link", "")
+        ])
+    return buf.getvalue()
+
+
+def _stories_to_markdown(title: str, rows: List[Dict[str, Any]]) -> str:
+    lines = [f"# {title}", ""]
+    for i, r in enumerate(rows, 1):
+        lines.append(f"## {i}. {r.get('title', '')}")
+        lines.append(f"- **Category:** {r.get('category', 'TECH')} | **Score:** {r.get('virality_score', 0)}/100 | **Source:** {r.get('source', '')}")
+        if r.get("metrics"):
+            lines.append(f"- **Metrics:** {', '.join(str(m) for m in r['metrics'])}")
+        if r.get("why_it_matters"):
+            lines.append(f"- **Strategic Impact:** {r['why_it_matters']}")
+        if r.get("link"):
+            lines.append(f"- **Source:** {r['link']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 @app.get("/api/v1/search", tags=["Stories & Radar"])
 def search_stories(
     q: str = Query(..., min_length=2, description="Search keyword or phrase"),
     limit: int = Query(25, ge=1, le=100),
+    format: str = Query("json", pattern="^(json|csv|markdown)$"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """BM25-ranked FTS5 full-text search across titles, summaries, entities, and strategic impact."""
     raw_rows = search_stories_fts(q, limit=limit)
     rows = [serialize_story_row(r) for r in raw_rows]
+
+    if format == "csv":
+        return Response(
+            content=_stories_to_csv(rows),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=extrovertnerd_search.csv"}
+        )
+    if format == "markdown":
+        return Response(
+            content=_stories_to_markdown(f"ExtrovertNerd Search: {q}", rows),
+            media_type="text/markdown",
+            headers={"Content-Disposition": "attachment; filename=extrovertnerd_search.md"}
+        )
 
     return {
         "query": q,
@@ -452,13 +501,41 @@ def search_stories(
 def get_entity_battlecard_api(
     entity: str,
     limit: int = Query(8, ge=1, le=25),
+    format: str = Query("json", pattern="^(json|csv|markdown)$"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """(Pro/Enterprise) Returns a live competitor/company battlecard synthesized from tech_vault.db."""
     if auth.get("tier") not in ("pro", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Battlecards.")
     from platforms.telegram_pro.terminal_features import generate_entity_battlecard
-    return generate_entity_battlecard(entity, limit=limit)
+    bc = generate_entity_battlecard(entity, limit=limit)
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["entity", "date", "score", "title", "link"])
+        for mv in bc.get("recent_moves", []):
+            writer.writerow([bc["entity"], mv.get("date", ""), mv.get("score", 0), mv.get("title", ""), mv.get("link", "")])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.csv"}
+        )
+    if format == "markdown":
+        lines = [
+            f"# ExtrovertNerd Battlecard: {bc['entity']}",
+            f"- **Signals Indexed:** {bc['signal_count']} | **Avg Score:** {bc['avg_virality_score']}/100",
+            f"- **Key Metrics:** {', '.join(bc.get('key_metrics', []))}",
+            "",
+            "## Recent Moves",
+        ]
+        for mv in bc.get("recent_moves", []):
+            lines.append(f"- [{mv.get('date', '')}] ({mv.get('score', 0)}/100) [{mv.get('title', '')}]({mv.get('link', '')})")
+        return Response(
+            content="\n".join(lines),
+            media_type="text/markdown",
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.md"}
+        )
+    return bc
 
 
 @app.get("/api/v1/brief", tags=["Institutional Intelligence"])
@@ -1132,6 +1209,70 @@ def create_portal_telegram_link_code(request: Request):
         "expires_in_seconds": 900,
         "instruction": f"/link_email {sess['email']} {code}"
     }
+
+
+def _ensure_bookmarks_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS user_bookmarks (
+            user_id INTEGER,
+            story_id TEXT,
+            saved_at TEXT,
+            PRIMARY KEY (user_id, story_id)
+        );
+    """)
+
+
+@app.get("/api/v1/portal/bookmarks", tags=["Portal Auth & Self-Service"])
+def get_portal_bookmarks(request: Request):
+    """Returns synced bookmarks for the signed-in subscriber (shared with Telegram)."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    rows = conn.execute("""
+        SELECT s.* FROM user_bookmarks b
+        JOIN stories s ON s.id LIKE (b.story_id || '%')
+        WHERE b.user_id = ?
+        ORDER BY b.saved_at DESC LIMIT 30
+    """, (uid,)).fetchall()
+    conn.close()
+    return {"count": len(rows), "bookmarks": [serialize_story_row(r) for r in rows]}
+
+
+@app.post("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
+def add_portal_bookmark(story_id: str, request: Request):
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    conn.execute(
+        "INSERT OR REPLACE INTO user_bookmarks (user_id, story_id, saved_at) VALUES (?, ?, ?)",
+        (uid, story_id[:12], datetime.now(timezone.utc).isoformat())
+    )
+    conn.commit()
+    conn.close()
+    return {"status": "saved", "story_id": story_id}
+
+
+@app.delete("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
+def remove_portal_bookmark(story_id: str, request: Request):
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    conn.execute("DELETE FROM user_bookmarks WHERE user_id = ? AND story_id = ?", (uid, story_id[:12]))
+    conn.commit()
+    conn.close()
+    return {"status": "removed", "story_id": story_id}
 
 
 # ============================================================

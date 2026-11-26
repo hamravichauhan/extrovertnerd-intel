@@ -622,6 +622,7 @@
                     <div class="card-footer">
                         <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
                         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="saveBookmark('{{ s.id }}')">[BOOKMARK]</button>
                             <a href="/story/{{ s.id }}" class="pdf-btn">[SHARE]</a>
                             <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('{{ s.id }}')">[INSPECT BRIEF]</button>
                             <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="pdf-btn">[PDF DOSSIER]</a>
@@ -943,6 +944,7 @@
                     const ctrlEl = document.getElementById('portalAuthControls');
                     statusEl.innerHTML = `[SIGNED IN] <strong>${escapeHtml(data.email)}</strong> | TIER: <span style="color:#38bdf8;">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
                     ctrlEl.innerHTML = `
+                        <button type="button" class="portal-mini-btn" onclick="openBookmarksModal()">[SAVED]</button>
                         <button type="button" class="portal-mini-btn" onclick="openPagerConfigModal()">[PAGER CONFIG]</button>
                         <button type="button" class="portal-mini-btn" onclick="openBillingPortal()">[MANAGE BILLING]</button>
                         <button type="button" class="portal-mini-btn" onclick="fetchPersonalApiKey()">[MY API KEY]</button>
@@ -978,6 +980,29 @@
             } else {
                 alert(data.detail || 'Pro subscription required to link Telegram.');
             }
+        }
+
+        async function saveBookmark(storyId) {
+            const res = await fetch(`/api/v1/portal/bookmarks/${encodeURIComponent(storyId)}`, { method: 'POST' });
+            if (res.status === 401) {
+                alert('Sign in via Magic Link to save cross-platform bookmarks.');
+                return;
+            }
+            if (res.ok) {
+                document.getElementById('portalAuthStatus').innerText = '[OK] Story saved to your synced bookmarks.';
+            }
+        }
+
+        async function openBookmarksModal() {
+            const res = await fetch('/api/v1/portal/bookmarks');
+            if (!res.ok) return;
+            const data = await res.json();
+            document.getElementById('modalTitle').innerText = '[SAVED BOOKMARKS // SYNCED WITH TELEGRAM]';
+            const items = data.bookmarks || [];
+            document.getElementById('modalBody').innerHTML = items.length
+                ? items.map(b => `<div style="padding:8px 0; border-bottom:1px solid #1e293b;"><strong>${escapeHtml(b.title)}</strong> <a href="/story/${encodeURIComponent(b.id)}" style="color:#38bdf8;">[OPEN]</a></div>`).join('')
+                : '<p>No saved bookmarks yet.</p>';
+            document.getElementById('storyModal').classList.add('open');
         }
 
         async function openPagerConfigModal() {

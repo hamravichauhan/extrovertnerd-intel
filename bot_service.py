@@ -107,7 +107,9 @@ from platforms.telegram_pro.terminal_features import (
     format_weekly_recap,
     format_cross_story_brief_tg,
     format_entity_battlecard_tg,
-    format_team_brief
+    format_team_brief,
+    build_personalized_briefing_stories,
+    format_personalized_briefing_text
 )
 
 
@@ -1281,6 +1283,7 @@ def register_bot_commands():
         {"command": "ask", "description": "Context-anchored Q&A on a story"},
         {"command": "pager", "description": "Configure bespoke Signal Pager"},
         {"command": "watch", "description": "Add entity alert keyword (Pro)"},
+        {"command": "my_briefing", "description": "Personalized Pro audio briefing"},
         {"command": "brief_me", "description": "Cross-story research brief (Pro)"},
         {"command": "battlecard", "description": "Competitor dossier (Pro)"},
         {"command": "team_brief", "description": "Forwardable team summary (Pro)"},
@@ -1947,6 +1950,20 @@ def run_bot_service():
                         send_tg_message(chat_id, format_contrarian_radar(limit=5), reply_markup=get_back_button())
                     elif text.startswith("/recap"):
                         send_tg_message(chat_id, format_weekly_recap(limit=3), reply_markup=get_back_button())
+                    elif text.startswith("/my_briefing"):
+                        access = check_feature_access(chat_id, "brief_me")
+                        if not access["granted"]:
+                            send_tg_message(chat_id, format_paywall_card("Personalized Pro Audio Briefing", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                        else:
+                            p_stories = build_personalized_briefing_stories(chat_id, limit=5)
+                            summary_msg = format_personalized_briefing_text(chat_id, p_stories)
+                            send_tg_message(chat_id, summary_msg, reply_markup=get_back_button())
+                            try:
+                                audio_path = synthesize_daily_briefing_audio(p_stories)
+                                if audio_path and os.path.exists(audio_path):
+                                    send_telegram_audio(chat_id, audio_path, title="ExtrovertNerd Personalized Pro Briefing")
+                            except Exception:
+                                pass
                     elif text.startswith("/brief_me"):
                         access = check_feature_access(chat_id, "brief_me")
                         if not access["granted"]:

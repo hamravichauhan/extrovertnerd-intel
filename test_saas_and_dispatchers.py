@@ -744,6 +744,48 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertIn("nlTopic", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])
 
+    def test_21_premium_user_perspective_upgrades(self):
+        from platforms.telegram_pro.terminal_features import (
+            build_personalized_briefing_stories,
+            format_personalized_briefing_text,
+        )
+
+        # 1. Personalized Pro briefing (/my_briefing)
+        uid = (int(time.time() * 1000) % 1000000000) + 500
+        add_watch_keyword(uid, "Cerebras")
+        p_stories = build_personalized_briefing_stories(uid, limit=3)
+        self.assertGreaterEqual(len(p_stories), 1)
+        p_text = format_personalized_briefing_text(uid, p_stories)
+        self.assertIn("PERSONALIZED PRO BRIEFING", p_text)
+        self.assertEqual(EMOJI_PATTERN.findall(p_text), [])
+
+        # 2. CSV & Markdown exports on Search and Battlecards
+        res_csv = self.client.get("/api/v1/search?q=Cerebras&format=csv", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn("text/csv", res_csv.headers.get("content-type", ""))
+        self.assertIn("Cerebras", res_csv.text)
+
+        res_md = self.client.get("/api/v1/battlecard/Cerebras?format=markdown", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_md.status_code, 200)
+        self.assertIn("text/markdown", res_md.headers.get("content-type", ""))
+        self.assertIn("# ExtrovertNerd Battlecard: Cerebras", res_md.text)
+
+        # 3. Cross-platform synced bookmarks
+        pro_email = f"bmk_{int(time.time())}@extrovertnerd.com"
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": "", "ALLOW_DEV_MAGIC_LINK": "true", "ENV": "dev"}, clear=False):
+            self.client.post("/api/v1/billing/webhook", json={
+                "type": "checkout.session.completed",
+                "data": {"object": {"customer": "cus_bmk", "customer_email": pro_email, "subscription": "sub_bmk", "metadata": {"email": pro_email}}}
+            })
+            ml = self.client.post("/api/v1/auth/magic-link", json={"email": pro_email}).json()["magic_link"]
+            self.client.get(f"/api/v1/auth/verify?token={ml.split('token=')[1]}", headers={"Accept": "application/json"})
+
+        self.assertEqual(self.client.post(f"/api/v1/portal/bookmarks/{self.test_story_id}").status_code, 200)
+        bmk_list = self.client.get("/api/v1/portal/bookmarks").json()["bookmarks"]
+        self.assertTrue(any(b["id"] == self.test_story_id for b in bmk_list))
+        self.assertEqual(self.client.delete(f"/api/v1/portal/bookmarks/{self.test_story_id}").status_code, 200)
+        self.client.post("/api/v1/auth/logout")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -359,3 +359,48 @@ def format_team_brief(story_id_prefix: str) -> Optional[str]:
         f"Impact: {why}\n"
         f"Source: {s.get('link', '')}"
     )
+
+
+def build_personalized_briefing_stories(user_id: int, limit: int = 5) -> List[Dict[str, Any]]:
+    """Selects top stories matching the Pro user's /watch keywords and /pager thresholds."""
+    from platforms.telegram_pro.threshold_pager import (
+        story_matches_watchlist,
+        story_matches_pager_filters
+    )
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT * FROM stories ORDER BY virality_score DESC, harvested_at DESC LIMIT 40"
+    ).fetchall()
+    conn.close()
+
+    matched: List[Dict[str, Any]] = []
+    fallback: List[Dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        if story_matches_watchlist(d, user_id) or story_matches_pager_filters(d, user_id):
+            matched.append(d)
+        else:
+            fallback.append(d)
+
+    selected = matched[:limit]
+    if len(selected) < limit:
+        selected.extend(fallback[: limit - len(selected)])
+    return selected
+
+
+def format_personalized_briefing_text(user_id: int, stories: List[Dict[str, Any]]) -> str:
+    """Formats a zero-emoji personalized Pro briefing script/summary."""
+    role = get_user_role(user_id)
+    lines = [
+        f"<b>[EXTROVERTNERD PERSONALIZED PRO BRIEFING]</b>",
+        f"Role Lens: <code>{role.upper()}</code> | Signals: {len(stories)}",
+        "━━━━━━━━━━━━━━━━━━━━━━",
+        ""
+    ]
+    for i, s in enumerate(stories, 1):
+        lines.append(f"<b>{i}. {html.escape(str(s.get('title', '')))}</b>")
+        lines.append(f"   <i>{html.escape(str(s.get('category', 'TECH')))} | Score: {s.get('virality_score', 0)}/100</i>")
+        if s.get("why_it_matters"):
+            lines.append(f"   {html.escape(format_role_takeaway(s, role))}")
+        lines.append("")
+    return "\n".join(lines)
