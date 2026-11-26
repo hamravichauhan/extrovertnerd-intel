@@ -32,7 +32,7 @@ from auth_manager import (
     get_key_quota_info,
     get_or_create_user_api_key
 )
-from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier
+from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier, DOSSIER_DIR
 from platforms.telegram_pro.subscription_engine import (
     init_subscription_db,
     activate_stripe_subscription,
@@ -40,7 +40,8 @@ from platforms.telegram_pro.subscription_engine import (
     get_user_subscription,
     get_subscription_by_email_or_customer,
     provision_vip_telegram_access,
-    derive_web_user_id
+    derive_web_user_id,
+    generate_telegram_link_code
 )
 from platforms.telegram_pro.threshold_pager import get_user_pager_filters, init_pager_db
 from agency_engine import (
@@ -155,9 +156,37 @@ def safe_json_loads(val: Any, default: Any = None) -> Any:
         return default if default is not None else []
 
 
+_ENDPOINT_RATE_CACHE: Dict[str, List[float]] = {}
+
+
+def _check_endpoint_rate_limit(bucket: str, max_calls: int = 10, window_seconds: int = 60) -> None:
+    """In-process sliding-window rate limiter for sensitive auth/billing endpoints."""
+    now = time.time()
+    hits = [t for t in _ENDPOINT_RATE_CACHE.get(bucket, []) if now - t < window_seconds]
+    if len(hits) >= max_calls:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests. Please wait before trying again."
+        )
+    hits.append(now)
+    _ENDPOINT_RATE_CACHE[bucket] = hits
+
+
+def _sanitize_http_url(url: Any, fallback: str = "") -> str:
+    """Allows only http:// and https:// URLs to prevent javascript:/data: XSS."""
+    if not url:
+        return fallback
+    s = str(url).strip()
+    if s.lower().startswith(("http://", "https://")):
+        return s
+    return fallback
+
+
 def serialize_story_row(r: Any) -> Dict[str, Any]:
     """Transforms a raw SQLite story row or dictionary into an enterprise-ready JSON document."""
     d = dict(r) if not isinstance(r, dict) else dict(r)
+    d["link"] = _sanitize_http_url(d.get("link"), "#")
+    d["image_url"] = _sanitize_http_url(d.get("image_url"), "")
     d["metrics"] = safe_json_loads(d.get("metrics"), [])
     d["key_quotes"] = safe_json_loads(d.get("key_quotes"), [])
     d["key_people"] = safe_json_loads(d.get("key_people"), [])
@@ -310,12 +339,19 @@ def download_story_pdf(story_id: str, request: Request):
             detail="Active ExtrovertNerd Pro subscription or Pro API key required to download PDF dossiers."
         )
 
-    try:
-        pdf_path = generate_story_pdf_dossier(story_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate PDF dossier: {str(e)}")
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
+        raise HTTPException(status_code=400, detail="Invalid story ID format.")
+
+    cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{story_id[:14]}.pdf")
+    if os.path.exists(cached_pdf):
+        pdf_path = cached_pdf
+    else:
+        try:
+            pdf_path = generate_story_pdf_dossier(story_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to generate PDF dossier: {str(e)}")
 
     if not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="PDF dossier file not found.")
@@ -684,6 +720,13 @@ async def stripe_webhook(request: Request):
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Invalid Stripe webhook signature: {str(e)}")
     else:
+        is_prod = os.getenv("ENV", "dev").lower() == "production"
+        has_stripe_key = bool(os.getenv("STRIPE_SECRET_KEY", "").strip())
+        if is_prod or has_stripe_key:
+            raise HTTPException(
+                status_code=500,
+                detail="STRIPE_WEBHOOK_SECRET must be configured when Stripe is active or in production."
+            )
         try:
             event = json.loads(raw_body.decode("utf-8"))
         except Exception:
@@ -742,27 +785,40 @@ async def stripe_webhook(request: Request):
 
 @app.get("/api/v1/billing/status", tags=["Billing & Subscriptions"])
 def billing_status(
+    request: Request,
     telegram_user_id: Optional[int] = Query(None),
     email: Optional[str] = Query(None)
 ):
-    """Returns active subscription tier for a Telegram user ID or subscriber email."""
-    if telegram_user_id is not None:
-        return get_user_subscription(telegram_user_id)
-    if email:
-        sub = get_subscription_by_email_or_customer(email=email)
-        if sub:
-            return sub
-    raise HTTPException(status_code=400, detail="Provide telegram_user_id or email.")
+    """Returns active subscription tier for the authenticated subscriber or Admin caller."""
+    sess = _get_portal_session(request)
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    quota = get_key_quota_info(api_key) if api_key else None
+    is_admin = bool(quota and quota.get("tier") == "admin")
+
+    if not sess and not is_admin:
+        raise HTTPException(status_code=401, detail="Authenticated portal session or Admin API key required.")
+
+    if is_admin:
+        if telegram_user_id is not None:
+            return get_user_subscription(telegram_user_id)
+        if email:
+            sub = get_subscription_by_email_or_customer(email=email)
+            if sub:
+                return sub
+        raise HTTPException(status_code=400, detail="Provide telegram_user_id or email.")
+
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    return sub or {"tier": "free", "is_pro": False}
 
 
 @app.post("/api/v1/billing/portal", tags=["Billing & Subscriptions"])
 def create_billing_portal(request: Request, payload: Optional[Dict[str, Any]] = None):
-    """Creates a Stripe Customer Billing Portal session for self-serve subscription management."""
+    """Creates a Stripe Customer Billing Portal session for the authenticated subscriber."""
     body = payload or {}
     sess = _get_portal_session(request)
-    email = str(body.get("email") or (sess.get("email") if sess else "") or "").strip().lower()
-    if not email:
-        raise HTTPException(status_code=401, detail="Subscriber email or active session required.")
+    if not sess:
+        raise HTTPException(status_code=401, detail="Authenticated portal session required.")
+    email = str(sess.get("email", "")).strip().lower()
 
     stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
     if not stripe_key:
@@ -805,6 +861,10 @@ def request_magic_link(payload: Dict[str, str], request: Request):
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Valid email address is required.")
 
+    client_ip = request.client.host if request.client else "unknown"
+    _check_endpoint_rate_limit(f"magic:{client_ip}", max_calls=10, window_seconds=60)
+    _check_endpoint_rate_limit(f"magic_email:{email}", max_calls=5, window_seconds=300)
+
     token = _sign_token({"type": "magic", "email": email, "exp": int(time.time()) + 900})
     base_url = str(request.base_url).rstrip("/")
     magic_url = f"{base_url}/api/v1/auth/verify?token={token}"
@@ -827,7 +887,8 @@ def request_magic_link(payload: Dict[str, str], request: Request):
         "email": email,
         "dispatched_email": dispatched
     }
-    if not dispatched or os.getenv("ENV", "dev").lower() != "production":
+    allow_dev_link = os.getenv("ALLOW_DEV_MAGIC_LINK", "false").lower() == "true"
+    if allow_dev_link and os.getenv("ENV", "dev").lower() != "production":
         resp["magic_link"] = magic_url
     return resp
 
@@ -849,6 +910,7 @@ def verify_magic_link(token: str, request: Request):
         key="en_session",
         value=session_token,
         httponly=True,
+        secure=(request.url.scheme == "https" or os.getenv("ENV", "dev").lower() == "production"),
         samesite="lax",
         max_age=86400 * 7
     )
@@ -937,6 +999,24 @@ def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]]
         raise HTTPException(status_code=403, detail="Active Pro subscription required.")
     rotate = bool((payload or {}).get("rotate", False))
     return get_or_create_user_api_key(owner=sess["email"], tier="pro", rotate=rotate)
+
+
+@app.post("/api/v1/portal/telegram-link-code", tags=["Portal Auth & Self-Service"])
+def create_portal_telegram_link_code(request: Request):
+    """Generates a single-use 6-character code to securely link a Telegram account to this Pro email."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    code = generate_telegram_link_code(sess["email"])
+    return {
+        "email": sess["email"],
+        "code": code,
+        "expires_in_seconds": 900,
+        "instruction": f"/link_email {sess['email']} {code}"
+    }
 
 
 # ============================================================

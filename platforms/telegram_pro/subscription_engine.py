@@ -9,6 +9,7 @@ STRICT DESIGN: Zero emojis, institutional typography, 100% ExtrovertNerd branded
 
 import os
 import time
+import secrets
 import hashlib
 import sqlite3
 import requests
@@ -80,16 +81,22 @@ def get_user_subscription(user_id: int) -> Dict[str, Any]:
     if last_date != today_str:
         queries = 0
 
-    # Check expiration for paid tiers
-    is_pro = tier in ["pro", "vip", "enterprise"]
+    # Check expiration for paid tiers (fail-closed if status != active or date invalid)
+    is_pro = tier in ["pro", "vip", "enterprise"] and status == "active"
     if is_pro and expires_at:
         try:
-            exp_dt = datetime.strptime(expires_at, "%Y-%m-%d %H:%M:%S")
-            if datetime.now(timezone.utc) > exp_dt.replace(tzinfo=timezone.utc):
+            try:
+                exp_dt = datetime.strptime(expires_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            except ValueError:
+                exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
                 tier = "free"
                 is_pro = False
         except Exception:
-            pass
+            tier = "free"
+            is_pro = False
 
     return {
         "user_id": user_id,
@@ -277,24 +284,82 @@ def provision_vip_telegram_access(telegram_user_id: int) -> Dict[str, Any]:
     return {"provisioned": bool(invite_link), "invite_link": invite_link}
 
 
-def link_telegram_to_email(telegram_user_id: int, email: str) -> Dict[str, Any]:
-    """
-    Links a Telegram user_id to an existing web/Stripe Pro subscription by email.
-    If the email has an active Pro/VIP subscription, elevates the Telegram user immediately.
-    """
+def generate_telegram_link_code(email: str) -> str:
+    """Generates a 15-minute single-use verification code for linking Telegram to a web Pro account."""
     clean_email = email.strip().lower()
     if not clean_email or "@" not in clean_email:
+        raise ValueError("Valid email address required.")
+    init_subscription_db()
+    code = secrets.token_hex(3).upper()
+    exp_ts = int(time.time()) + 900
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_link_codes (
+            code TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER DEFAULT 0
+        );
+    """)
+    conn.execute(
+        "INSERT OR REPLACE INTO telegram_link_codes (code, email, expires_at, used) VALUES (?, ?, ?, 0)",
+        (code, clean_email, exp_ts)
+    )
+    conn.commit()
+    conn.close()
+    return code
+
+
+def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "") -> Dict[str, Any]:
+    """
+    Links a Telegram user_id to an existing web/Stripe Pro subscription by email.
+    Requires a valid single-use link_code to prevent account takeover & enforces 1-to-1 binding.
+    """
+    clean_email = email.strip().lower()
+    clean_code = link_code.strip().upper()
+    if not clean_email or "@" not in clean_email:
         return {"linked": False, "is_pro": False, "reason": "Invalid email address."}
+    if not clean_code:
+        return {
+            "linked": False,
+            "is_pro": False,
+            "reason": "Verification code required. Generate one from the Web Portal (/api/v1/portal/telegram-link-code) and run /link_email <email> <code>."
+        }
+
+    init_subscription_db()
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_link_codes (
+            code TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER DEFAULT 0
+        );
+    """)
+    code_row = conn.execute(
+        "SELECT email, expires_at, used FROM telegram_link_codes WHERE code = ?",
+        (clean_code,)
+    ).fetchone()
+    if not code_row or code_row[0] != clean_email or int(code_row[2]) != 0 or int(code_row[1]) < int(time.time()):
+        conn.close()
+        return {"linked": False, "is_pro": False, "reason": "Invalid, expired, or already-used verification code."}
 
     web_sub = get_subscription_by_email_or_customer(email=clean_email)
     if not web_sub or not web_sub.get("is_pro"):
+        conn.close()
         return {
             "linked": False,
             "is_pro": False,
             "reason": f"No active Pro subscription found for {clean_email}."
         }
 
-    conn = get_db_connection()
+    # Mark code as used & enforce 1-to-1 Telegram binding (revoke any prior Telegram ID linked to this email)
+    conn.execute("UPDATE telegram_link_codes SET used = 1 WHERE code = ?", (clean_code,))
+    conn.execute(
+        "UPDATE user_subscriptions SET tier = 'free', status = 'unlinked' WHERE LOWER(username) = ? AND user_id != ? AND user_id < 9000000000000",
+        (clean_email, telegram_user_id)
+    )
+
     row = conn.execute(
         "SELECT stripe_customer_id, stars_invoice_id, expires_at FROM user_subscriptions WHERE user_id = ?",
         (web_sub["user_id"],)

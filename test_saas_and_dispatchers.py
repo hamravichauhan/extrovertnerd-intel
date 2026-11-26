@@ -26,6 +26,7 @@ from platforms.telegram_pro.subscription_engine import (
     get_user_subscription,
     get_subscription_by_email_or_customer,
     link_telegram_to_email,
+    generate_telegram_link_code,
     build_paywall_keyboard,
 )
 from platforms.telegram_pro.threshold_pager import (
@@ -368,8 +369,9 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 "data": {"object": {"customer": cust_id, "customer_email": pro_email, "subscription": "sub_p1", "metadata": {"email": pro_email}}}
             })
 
-        # Request magic link
-        res_ml = self.client.post("/api/v1/auth/magic-link", json={"email": pro_email})
+        # Request magic link (only returned in response when ALLOW_DEV_MAGIC_LINK=true & ENV!=production)
+        with patch.dict(os.environ, {"ALLOW_DEV_MAGIC_LINK": "true", "ENV": "dev"}, clear=False):
+            res_ml = self.client.post("/api/v1/auth/magic-link", json={"email": pro_email})
         self.assertEqual(res_ml.status_code, 200)
         magic_url = res_ml.json().get("magic_link", "")
         self.assertIn("/api/v1/auth/verify?token=", magic_url)
@@ -462,17 +464,29 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertIn("pending_approvals", data)
 
     def test_12_telegram_end_user_upgrades(self):
-        # 1. Email-to-Telegram sync
+        # 1. Email-to-Telegram sync (requires 1-time verification code + 1-to-1 binding)
         web_email = f"sync_{int(time.time())}@extrovertnerd.com"
         tg_uid = 445566778
+        tg_uid_2 = 445566779
         with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
             self.client.post("/api/v1/billing/webhook", json={
                 "type": "checkout.session.completed",
                 "data": {"object": {"customer": "cus_sync_1", "customer_email": web_email, "subscription": "sub_s1", "metadata": {"email": web_email}}}
             })
-        sync_res = link_telegram_to_email(tg_uid, web_email)
+        # Without code -> rejected
+        self.assertFalse(link_telegram_to_email(tg_uid, web_email)["linked"])
+        # With valid code -> linked
+        code1 = generate_telegram_link_code(web_email)
+        sync_res = link_telegram_to_email(tg_uid, web_email, link_code=code1)
         self.assertTrue(sync_res["linked"])
         self.assertTrue(get_user_subscription(tg_uid)["is_pro"])
+        # Reusing same code -> rejected
+        self.assertFalse(link_telegram_to_email(tg_uid_2, web_email, link_code=code1)["linked"])
+        # New code -> links tg_uid_2 and revokes tg_uid (1-to-1 binding)
+        code2 = generate_telegram_link_code(web_email)
+        self.assertTrue(link_telegram_to_email(tg_uid_2, web_email, link_code=code2)["linked"])
+        self.assertTrue(get_user_subscription(tg_uid_2)["is_pro"])
+        self.assertFalse(get_user_subscription(tg_uid)["is_pro"])
 
         # 2. Personal Entity Watchlist
         self.assertTrue(add_watch_keyword(tg_uid, "Cerebras"))
@@ -564,7 +578,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         )
         from platforms.telegram_pro.subscription_engine import check_feature_access, set_user_subscription
 
-        uid = 991122334
+        uid = (int(time.time() * 1000) % 1000000000) + 100
         # Free role lens
         self.assertEqual(set_user_role(uid, "engineer"), "engineer")
         self.assertEqual(get_user_role(uid), "engineer")
@@ -611,6 +625,40 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_br = self.client.get("/api/v1/brief?topic=Cerebras", headers={"X-API-Key": "agy_pro_live_778"})
         self.assertEqual(res_br.status_code, 200)
         self.assertGreaterEqual(res_br.json()["story_count"], 1)
+
+    def test_17_adversarial_security_loopholes(self):
+        from api import serialize_story_row
+        from bot_service import is_telegram_admin
+
+        # 1. Unauthenticated billing portal & status enumeration blocked
+        self.client.post("/api/v1/auth/logout")
+        self.assertEqual(self.client.post("/api/v1/billing/portal", json={"email": "victim@extrovertnerd.com"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/billing/status?email=victim@extrovertnerd.com").status_code, 401)
+
+        # 2. Magic link not leaked in JSON by default
+        with patch.dict(os.environ, {"ALLOW_DEV_MAGIC_LINK": "false"}, clear=False):
+            res_ml = self.client.post("/api/v1/auth/magic-link", json={"email": "victim@extrovertnerd.com"})
+            self.assertEqual(res_ml.status_code, 200)
+            self.assertNotIn("magic_link", res_ml.json())
+
+        # 3. Unsigned Stripe webhook rejected when STRIPE_SECRET_KEY is set or ENV=production
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": "", "STRIPE_SECRET_KEY": "sk_live_mock"}, clear=False):
+            res_wh = self.client.post("/api/v1/billing/webhook", json={"type": "checkout.session.completed"})
+            self.assertEqual(res_wh.status_code, 500)
+
+        # 4. SQL wildcard / path traversal rejected on PDF endpoint
+        res_bad_id = self.client.get("/api/v1/stories/%25/pdf", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_bad_id.status_code, 400)
+
+        # 5. javascript: XSS URLs stripped
+        sanitized = serialize_story_row({"link": "javascript:alert(1)", "image_url": "data:text/html,<script>"})
+        self.assertEqual(sanitized["link"], "#")
+        self.assertEqual(sanitized["image_url"], "")
+
+        # 6. Telegram admin gate rejects non-admin
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_IDS": "111222333"}, clear=False):
+            self.assertFalse(is_telegram_admin(999888777))
+            self.assertTrue(is_telegram_admin(111222333))
 
 
 if __name__ == "__main__":

@@ -1201,9 +1201,18 @@ def handle_account_status(chat_id: Any):
     send_tg_message(chat_id, msg, reply_markup=kb)
 
 
-def handle_link_email(chat_id: Any, email: str):
-    """Links a Telegram account to an active Stripe web subscription by email."""
-    res = link_telegram_to_email(chat_id, email)
+def is_telegram_admin(user_id: int) -> bool:
+    """Strictly verifies if a Telegram user_id is in TELEGRAM_ADMIN_IDS or matches TELEGRAM_ADMIN_CHAT_ID."""
+    raw_ids = os.getenv("TELEGRAM_ADMIN_IDS", "").strip()
+    allowed = {x.strip() for x in raw_ids.split(",") if x.strip()}
+    if TELEGRAM_ADMIN_CHAT_ID:
+        allowed.add(str(TELEGRAM_ADMIN_CHAT_ID).strip())
+    return bool(allowed and str(user_id) in allowed)
+
+
+def handle_link_email(chat_id: Any, email: str, link_code: str = ""):
+    """Links a Telegram account to an active Stripe web subscription using a 1-time verification code."""
+    res = link_telegram_to_email(chat_id, email, link_code=link_code)
     if res.get("linked"):
         msg = (
             f"<b>[ACCOUNT SYNCED]</b>\n"
@@ -1864,6 +1873,9 @@ def run_bot_service():
                         else:
                             handle_arcs(chat_id)
                     elif text.startswith("/grant"):
+                        if not is_telegram_admin(user.get("id", chat_id)):
+                            send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
+                            continue
                         parts = text.split()
                         if len(parts) > 1 and parts[1].isdigit():
                             target_u = int(parts[1])
@@ -1880,11 +1892,11 @@ def run_bot_service():
                     elif text.startswith("/account") or text.startswith("/status"):
                         handle_account_status(chat_id)
                     elif text.startswith("/link_email"):
-                        email_arg = text[11:].strip()
-                        if not email_arg:
-                            send_tg_message(chat_id, "Usage: <code>/link_email your@email.com</code>")
+                        parts = text.split(maxsplit=2)
+                        if len(parts) < 3:
+                            send_tg_message(chat_id, "Usage: <code>/link_email your@email.com CODE</code>\nGenerate your 6-char code from the Web Portal.")
                         else:
-                            handle_link_email(chat_id, email_arg)
+                            handle_link_email(chat_id, parts[1], parts[2])
                     elif text.startswith("/watchlist"):
                         kws = list_watch_keywords(chat_id)
                         send_tg_message(chat_id, f"<b>[ACTIVE WATCHLIST]</b>\n{', '.join(kws) if kws else 'No keywords configured. Use /watch &lt;keyword&gt;.'}", reply_markup=get_back_button())
@@ -1968,8 +1980,14 @@ def run_bot_service():
                     elif text.startswith("/vip"):
                         send_stars_invoice(chat_id, user.get("id", chat_id), "ALL_ACCESS")
                     elif text.startswith("/stats"):
-                        handle_admin_stats(chat_id)
+                        if not is_telegram_admin(user.get("id", chat_id)):
+                            send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
+                        else:
+                            handle_admin_stats(chat_id)
                     elif text.startswith("/broadcast"):
+                        if not is_telegram_admin(user.get("id", chat_id)):
+                            send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
+                            continue
                         parts = text.split(maxsplit=2)
                         if len(parts) < 3:
                             send_tg_message(chat_id, "Usage: <code>/broadcast &lt;all|AI_RESEARCH|...&gt; &lt;message&gt;</code>")

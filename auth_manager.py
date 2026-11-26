@@ -77,7 +77,20 @@ def _load_keys() -> Dict[str, Dict[str, Any]]:
         except Exception:
             pass
 
-    # Default starter keys for testing & out-of-the-box operation
+    if os.getenv("ENV", "dev").lower() == "production" and os.getenv("SEED_DEV_KEYS", "false").lower() != "true":
+        admin_key = os.getenv("ADMIN_API_KEY", "").strip() or ("agy_admin_" + secrets.token_hex(24))
+        prod_keys = {
+            admin_key: {
+                "tier": "admin",
+                "owner": "system_admin@extrovertnerd.io",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "daily_limit": TIER_LIMITS["admin"]
+            }
+        }
+        _save_keys(prod_keys)
+        return prod_keys
+
+    # Default starter keys for dev/test operation only
     default_keys = {
         "agy_free_dev_001": {
             "tier": "free",
