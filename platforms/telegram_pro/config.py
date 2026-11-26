@@ -13,7 +13,7 @@ TELEGRAM_PRO_BOT_TOKEN = os.getenv("TELEGRAM_PRO_BOT_TOKEN", "").strip()
 # 1 Telegram Star = $0.02, so 500 Stars = $10, 750 Stars = $15
 NICHE_CATALOG = {
     "AI_RESEARCH": {
-        "title": "🤖 AI & Foundation Models",
+        "title": "AI & Foundation Models",
         "description": "Daily early-access arXiv papers, Hugging Face models, and AI infra alerts.",
         "price_usd": 15,
         "stars": 750,
@@ -21,7 +21,7 @@ NICHE_CATALOG = {
         "invite_link": "https://t.me/+xJPIZqVvZhc1YzI1"
     },
     "CYBER_SECURITY": {
-        "title": "🛡️ Cybersecurity & Zero-Days",
+        "title": "Cybersecurity & Zero-Days",
         "description": "Real-time CVE advisories, zero-day exploits, and security architecture updates.",
         "price_usd": 15,
         "stars": 750,
@@ -29,7 +29,7 @@ NICHE_CATALOG = {
         "invite_link": "https://t.me/+vi3ixjQ1jcAzYzg1"
     },
     "DEEPTECH_SPACE": {
-        "title": "🚀 SpaceTech & DeepTech",
+        "title": "SpaceTech & DeepTech",
         "description": "Commercial space missions, quantum compute breakthroughs, and robotics milestones.",
         "price_usd": 12,
         "stars": 600,
@@ -37,7 +37,7 @@ NICHE_CATALOG = {
         "invite_link": "https://t.me/+KEjSWoyjxpE0ZDk1"
     },
     "DEV_INFRA": {
-        "title": "💻 Dev & Cloud Infrastructure",
+        "title": "Dev & Cloud Infrastructure",
         "description": "Surging open-source GitHub repos, Hacker News discussions, and cloud architecture.",
         "price_usd": 12,
         "stars": 600,
@@ -45,7 +45,7 @@ NICHE_CATALOG = {
         "invite_link": "https://t.me/+JShnrn2k7P9kMWVl"
     },
     "STARTUPS_VENTURE": {
-        "title": "💰 Startups & Venture Capital",
+        "title": "Startups & Venture Capital",
         "description": "Seed/Series A-C funding rounds, tech M&A, and market valuation reports.",
         "price_usd": 15,
         "stars": 750,
@@ -53,10 +53,10 @@ NICHE_CATALOG = {
         "invite_link": "https://t.me/+MLL7nZjSSRQ0MjZl"
     },
     "ALL_ACCESS": {
-        "title": "👑 All-Access VIP Pass",
+        "title": "All-Access VIP Master Pass",
         "description": "Unrestricted access to all 5 intelligence feeds + weekly B2B dossier.",
         "price_usd": 29,
-        "stars": 1450,
+        "stars": 500,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_VIP", ""),
         "invite_link": "https://t.me/+iVNY5Qu7BDpjNmQ9"
     }

@@ -241,31 +241,31 @@ def get_main_menu_keyboard() -> Dict[str, Any]:
     return {
         "inline_keyboard": [
             [
-                {"text": "🌅 Morning Pulse", "callback_data": "menu_briefing"},
-                {"text": "🔥 Top Stories Deck", "callback_data": "page_top_0_scan"}
+                {"text": "[Morning Pulse]", "callback_data": "menu_briefing"},
+                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}
             ],
             [
-                {"text": "🎙️ Audio Podcast", "callback_data": "menu_podcast"},
-                {"text": "📄 Download PDF", "callback_data": "download_pdf"}
+                {"text": "[Audio Podcast]", "callback_data": "menu_podcast"},
+                {"text": "[Download PDF]", "callback_data": "download_pdf"}
             ],
             [
-                {"text": "⏳ Story Arcs (Sagas)", "callback_data": "menu_arcs"},
-                {"text": "💰 Venture Funding Deals", "callback_data": "menu_funding"}
+                {"text": "[Story Arcs (Sagas)]", "callback_data": "menu_arcs"},
+                {"text": "[Venture Funding Deals]", "callback_data": "menu_funding"}
             ],
             [
-                {"text": "🛡️ Critical CVE Zero-Days", "callback_data": "menu_cve"},
-                {"text": "📈 Pre-Viral Radar", "callback_data": "menu_velocity"}
+                {"text": "[Critical CVE Zero-Days]", "callback_data": "menu_cve"},
+                {"text": "[Pre-Viral Radar]", "callback_data": "menu_velocity"}
             ],
             [
-                {"text": "🔖 Saved Bookmarks", "callback_data": "menu_saved"},
-                {"text": "🔔 Alert Preferences", "callback_data": "menu_alerts"}
+                {"text": "[Saved Bookmarks]", "callback_data": "menu_saved"},
+                {"text": "[Alert Preferences]", "callback_data": "menu_alerts"}
             ],
             [
-                {"text": "📢 All 6 Niche Channels", "callback_data": "menu_channels"},
-                {"text": "👑 Join VIP Radar (Stars)", "callback_data": "buy_vip"}
+                {"text": "[All 6 Niche Channels]", "callback_data": "menu_channels"},
+                {"text": "[Join VIP Radar (Stars)]", "callback_data": "buy_vip"}
             ],
             [
-                {"text": "💬 Support & Inquiries", "callback_data": "menu_support"}
+                {"text": "[Support & Inquiries]", "callback_data": "menu_support"}
             ]
         ]
     }
@@ -275,25 +275,25 @@ def get_channels_menu_keyboard() -> Dict[str, Any]:
     """Generates keyboard buttons representing each specialized channel with join links & on-demand analysis."""
     buttons = [
         [
-            {"text": "💰 VC Deal Digest", "callback_data": "anl_startups_venture_day"},
-            {"text": "🤖 AI Model Report", "callback_data": "anl_ai_research_day"}
+            {"text": "[VC Deal Digest]", "callback_data": "anl_startups_venture_day"},
+            {"text": "[AI Model Report]", "callback_data": "anl_ai_research_day"}
         ],
         [
-            {"text": "🛡️ Zero-Day Threat Matrix", "callback_data": "anl_cyber_security_day"},
-            {"text": "💻 Dev & Cloud Radar", "callback_data": "anl_dev_infra_day"}
+            {"text": "[Zero-Day Threat Matrix]", "callback_data": "anl_cyber_security_day"},
+            {"text": "[Dev & Cloud Radar]", "callback_data": "anl_dev_infra_day"}
         ],
         [
-            {"text": "🚀 Space & Quantum Log", "callback_data": "anl_deeptech_space_day"},
-            {"text": "👑 VIP Master Digest", "callback_data": "anl_all_access_day"}
+            {"text": "[Space & Quantum Log]", "callback_data": "anl_deeptech_space_day"},
+            {"text": "[VIP Master Digest]", "callback_data": "anl_all_access_day"}
         ]
     ]
     for key, spec in NICHE_CATALOG.items():
         link = spec.get("invite_link")
         if link:
-            buttons.append([{"text": f"👉 Join {spec.get('title', key)}", "url": link}])
+            buttons.append([{"text": f"[Join {spec.get('title', key)}]", "url": link}])
         else:
-            buttons.append([{"text": spec.get("title", key), "callback_data": f"chan_{key}"}])
-    buttons.append([{"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}])
+            buttons.append([{"text": f"[{spec.get('title', key)}]", "callback_data": f"chan_{key}"}])
+    buttons.append([{"text": "[Back to Main Menu]", "callback_data": "menu_main"}])
     return {"inline_keyboard": buttons}
 
 

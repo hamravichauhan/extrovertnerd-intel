@@ -92,7 +92,7 @@ class AutonomousScheduler:
         """Launches the complete pipeline in an isolated sub-process."""
         now_str = self.get_current_time().strftime("%Y-%m-%d %H:%M:%S %Z")
         print(f"\n{'='*65}")
-        print(f" 🚀 [DAEMON CYCLE #{self.stats['total_cycles'] + 1}] Launching Pipeline: {now_str}")
+        print(f" [DAEMON CYCLE #{self.stats['total_cycles'] + 1}] Launching Pipeline: {now_str}")
         print(f" Target Genre: [{self.target_genre}] | Engine: Subprocess Isolated")
         print(f"{'='*65}")
 
@@ -116,16 +116,16 @@ class AutonomousScheduler:
             elapsed_sec = round(time.time() - t0, 1)
 
             if ret_code == 0:
-                print(f"\n✅ [Scheduler] Cycle #{self.stats['total_cycles']} Completed Successfully ({elapsed_sec}s)")
+                print(f"\n[OK] [Scheduler] Cycle #{self.stats['total_cycles']} Completed Successfully ({elapsed_sec}s)")
                 self.stats["success_cycles"] += 1
                 return True
             else:
-                print(f"\n❌ [Scheduler] Cycle #{self.stats['total_cycles']} Exited with Error Code: {ret_code} ({elapsed_sec}s)")
+                print(f"\n[ERROR] [Scheduler] Cycle #{self.stats['total_cycles']} Exited with Error Code: {ret_code} ({elapsed_sec}s)")
                 self.stats["failed_cycles"] += 1
                 return False
 
         except Exception as e:
-            print(f"\n❌ [Scheduler] Pipeline Execution Exception: {e}")
+            print(f"\n[ERROR] [Scheduler] Pipeline Execution Exception: {e}")
             self.stats["failed_cycles"] += 1
             return False
 
@@ -133,7 +133,7 @@ class AutonomousScheduler:
         self.running = True
         tz_label = "UTC" if self.use_utc else "LOCAL"
         print(f"\n{'='*65}")
-        print(f" 🛰️  AUTONOMOUS NEWS & INTELLIGENCE SCHEDULER INITIALIZED")
+        print(f" AUTONOMOUS NEWS & INTELLIGENCE SCHEDULER INITIALIZED")
         print(f"{'='*65}")
         print(f" Mode:           24/7 Persistent Daemon")
         print(f" Timezone:       {tz_label}")
@@ -159,7 +159,7 @@ class AutonomousScheduler:
             secs_left = int(sleep_seconds % 60)
 
             print(
-                f"⏳ [Scheduler Standby] Next cycle at {next_run.strftime('%Y-%m-%d %H:%M:%S')} {tz_label} "
+                f"[Scheduler Standby] Next cycle at {next_run.strftime('%Y-%m-%d %H:%M:%S')} {tz_label} "
                 f"(in {hours_left}h {mins_left}m {secs_left}s) | "
                 f"Stats: {self.stats['success_cycles']} Passed, {self.stats['failed_cycles']} Failed"
             )

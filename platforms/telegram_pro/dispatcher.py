@@ -1,9 +1,11 @@
 import os
+import time
 import html
 import json
 import urllib.parse
 import requests
 from typing import List, Dict, Any, Optional
+from vault import get_db_connection
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN, get_channel_for_category, NICHE_CATALOG
 from platforms.telegram_pro.visual_card import generate_briefing_card
 from platforms.telegram_pro.share_sheet import build_share_payloads
@@ -15,6 +17,49 @@ from platforms.telegram_pro.tailored_formatters import (
 from security import mask_secret
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
+
+
+def init_dispatch_db():
+    """Initializes channel dispatches ledger to prevent duplicate posts across cycles."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS channel_dispatches (
+        story_id TEXT,
+        channel_id TEXT,
+        dispatched_at TEXT,
+        virality_score INTEGER,
+        PRIMARY KEY (story_id, channel_id)
+    );
+    """)
+    conn.commit()
+    conn.close()
+
+
+init_dispatch_db()
+
+
+def is_story_dispatched(story_id: str, channel_id: str) -> bool:
+    """Verifies whether a story was already routed to a specific channel."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM channel_dispatches WHERE story_id = ? AND channel_id = ?", (story_id, channel_id))
+    row = cur.fetchone()
+    conn.close()
+    return bool(row)
+
+
+def record_story_dispatch(story_id: str, channel_id: str, score: int = 0):
+    """Logs successful dispatch into persistent tech vault ledger."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    cur.execute("""
+        INSERT OR REPLACE INTO channel_dispatches (story_id, channel_id, dispatched_at, virality_score)
+        VALUES (?, ?, ?, ?)
+    """, (story_id, channel_id, now_str, score))
+    conn.commit()
+    conn.close()
 
 
 def get_niche_key_for_channel_id(ch_id: str) -> str:
@@ -226,9 +271,19 @@ def dispatch_high_signal_stories(
 ) -> Dict[str, Any]:
     """
     Scans analyzed stories and routes high-signal stories to their designated niche channel.
+    Guarantees deduplication across 24/7 autonomous cycles and triggers instant Pro pagers.
     Operates in isolated sandbox: errors on one channel never affect other channels or the main pipeline.
     """
-    stats = {"routed": 0, "skipped_no_channel": 0, "failed": 0, "by_channel": {}}
+    from platforms.telegram_pro.threshold_pager import notify_pager_subscribers
+
+    stats = {
+        "routed": 0,
+        "skipped_duplicate": 0,
+        "skipped_no_channel": 0,
+        "paged_subscribers": 0,
+        "failed": 0,
+        "by_channel": {}
+    }
 
     # Group qualified stories by channel
     channel_buckets: Dict[str, List[Dict[str, Any]]] = {}
@@ -251,9 +306,19 @@ def dispatch_high_signal_stories(
     for ch_id, ch_stories in channel_buckets.items():
         ch_key = get_niche_key_for_channel_id(ch_id)
         sorted_stories = sorted(ch_stories, key=lambda s: s.get("virality_score", 0), reverse=True)
-        top_slice = sorted_stories[:max_per_channel]
 
-        for s in top_slice:
+        dispatched_in_channel = 0
+        for s in sorted_stories:
+            if dispatched_in_channel >= max_per_channel:
+                break
+
+            sid = str(s.get("id")) if s.get("id") else str(abs(hash(s.get("title", ""))))[:12]
+
+            # 24/7 Autonomous Deduplication Guard
+            if is_story_dispatched(sid, ch_id):
+                stats["skipped_duplicate"] += 1
+                continue
+
             alert_text = format_tailored_alert(s, channel_key=ch_key)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
@@ -269,14 +334,25 @@ def dispatch_high_signal_stories(
 
             success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if success:
+                record_story_dispatch(sid, ch_id, s.get("virality_score", 0))
                 stats["routed"] += 1
+                dispatched_in_channel += 1
                 stats["by_channel"][ch_id] = stats["by_channel"].get(ch_id, 0) + 1
 
-                # Also mirror top 1 per channel to ALL_ACCESS VIP channel
-                if vip_channel and vip_channel != ch_id and s == top_slice[0]:
+                # Trigger Bespoke Signal Pager for matching Pro subscribers
+                try:
+                    paged = notify_pager_subscribers(s)
+                    stats["paged_subscribers"] += paged
+                except Exception as p_err:
+                    print(f"[-] Pager notification notice: {p_err}")
+
+                # Also mirror top breaking story to ALL_ACCESS VIP channel
+                if vip_channel and vip_channel != ch_id and not is_story_dispatched(sid, vip_channel):
                     vip_text = format_tailored_alert(s, channel_key="ALL_ACCESS")
                     vip_kb = build_tailored_keyboard(s, channel_key="ALL_ACCESS")
-                    send_telegram_alert(vip_channel, vip_text, image_path=img_path, image_url=img_url, reply_markup=vip_kb)
+                    vip_sent = send_telegram_alert(vip_channel, vip_text, image_path=img_path, image_url=img_url, reply_markup=vip_kb)
+                    if vip_sent:
+                        record_story_dispatch(sid, vip_channel, s.get("virality_score", 0))
             else:
                 stats["failed"] += 1
 

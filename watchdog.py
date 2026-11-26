@@ -47,17 +47,9 @@ def send_alert(message: str, severity: str = "WARNING") -> bool:
         print(f"[Watchdog Alert | {severity}] (No Telegram token/chat configured): {message}")
         return False
 
-    severity_emojis = {
-        "INFO": "ℹ️",
-        "WARNING": "⚠️",
-        "ERROR": "🚨",
-        "CRITICAL": "🔥"
-    }
-    emoji = severity_emojis.get(severity.upper(), "⚠️")
-
     payload_text = (
-        f"{emoji} *SYSTEM ALERT [{severity.upper()}]*\n"
-        f"📅 `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}`\n\n"
+        f"*[SYSTEM ALERT: {severity.upper()}]*\n"
+        f"Timestamp: `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}`\n\n"
         f"{message}"
     )
 
@@ -245,7 +237,7 @@ def run_full_diagnostics(silent: bool = False) -> Dict[str, Any]:
 
     if not silent:
         print("\n" + "="*60)
-        print(f" 🛰️  SYSTEM WATCHDOG DIAGNOSTIC REPORT [{overall}]")
+        print(f" [WATCHDOG] SYSTEM DIAGNOSTIC REPORT [{overall}]")
         print("="*60)
         print(f" Timestamp:      {report['timestamp']}")
         print(f" Vault Status:   {vault_status.get('status')} | Stories: {vault_status.get('counts', {}).get('stories', 0)}")
@@ -254,7 +246,7 @@ def run_full_diagnostics(silent: bool = False) -> Dict[str, Any]:
         print(f" Visual Engine:  {visual_status.get('status')}")
         print(f" Storage:        {disk_status.get('free_gb', 'N/A')} GB Free ({disk_status.get('free_pct', 'N/A')}%)")
         if issues:
-            print("\n ⚠️  ISSUES DETECTED:")
+            print("\n [ISSUES DETECTED]:")
             for iss in issues:
                 print(f"   - {iss}")
         print("="*60 + "\n")

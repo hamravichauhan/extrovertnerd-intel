@@ -10,13 +10,15 @@ STRICT DESIGN: Zero emojis, institutional typography.
 
 import re
 import time
+import html
+import json
 import sqlite3
 from typing import Dict, Any, Optional
 from vault import get_db_connection
 
 
 def init_pager_db():
-    """Initializes user signal pager threshold preferences in tech vault."""
+    """Initializes user signal pager threshold preferences and dispatch log in tech vault."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -28,6 +30,14 @@ def init_pager_db():
         space_trials_only INTEGER DEFAULT 1,
         pager_active INTEGER DEFAULT 1,
         updated_at TEXT
+    );
+    """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS pager_dispatches (
+        user_id INTEGER,
+        story_id TEXT,
+        paged_at TEXT,
+        PRIMARY KEY (user_id, story_id)
     );
     """)
     conn.commit()
@@ -194,3 +204,109 @@ def story_matches_pager_filters(story: Dict[str, Any], user_id: int) -> bool:
 
     # High signal generic fallback
     return story.get("virality_score", 0) >= 90
+
+
+def format_pager_alert_message(story: Dict[str, Any], user_id: int) -> str:
+    """Formats an institutional private DM pager alert when thresholds are breached."""
+    title = story.get("title", "High-Signal Event")
+    summary = story.get("summary", "")
+    score = story.get("virality_score", 0)
+    cat = (story.get("category") or "TECH INTELLIGENCE").upper()
+    link = story.get("link") or story.get("primary_url") or ""
+    metrics = story.get("metrics", [])
+    if isinstance(metrics, str):
+        try:
+            metrics = json.loads(metrics)
+        except Exception:
+            metrics = [metrics]
+
+    clean_m = " • ".join([str(m) for m in metrics[:3]]) if metrics else ""
+
+    msg = (
+        f"<b>[EXTROVERTNERD BESPOKE SIGNAL PAGER ALERT]</b>\n"
+        f"Channel: <code>{html.escape(cat)}</code> | Signal: <code>{score}/100</code>\n"
+        f"Subscriber: <code>{user_id}</code> | Urgency: <b>THRESHOLD BREACHED</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"<b>{html.escape(title)}</b>\n\n"
+        f"<b>30-SEC BRIEFING:</b>\n{html.escape(summary)}\n\n"
+    )
+    if clean_m:
+        msg += f"<b>KEY METRICS:</b> <code>{html.escape(clean_m)}</code>\n\n"
+
+    msg += (
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Private Institutional Pager Delivery</i>"
+    )
+    return msg
+
+
+def build_pager_alert_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
+    """Generates 1-tap deep interrogation and dossier action buttons for pager alerts."""
+    sid = str(story.get("id")) if story.get("id") else str(abs(hash(story.get("title", ""))))[:12]
+    buttons = [
+        [
+            {"text": "[Interrogate Q&A (/ask)]", "url": f"https://t.me/extrovertNerd_news_bot?start=ask_{sid}"},
+            {"text": "[Executive PDF Dossier]", "url": f"https://t.me/extrovertNerd_news_bot?start=pdf_{sid}"}
+        ],
+        [
+            {"text": "[Configure Pager Filters]", "url": "https://t.me/extrovertNerd_news_bot?start=pager"}
+        ]
+    ]
+    return {"inline_keyboard": buttons}
+
+
+def notify_pager_subscribers(story: Dict[str, Any]) -> int:
+    """
+    Evaluates breached thresholds against all active Pro/VIP subscribers.
+    Dispatches instant private DM alerts and records deduplication.
+    Returns count of subscribers paged.
+    """
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT f.user_id 
+        FROM user_pager_filters f
+        JOIN user_subscriptions s ON f.user_id = s.user_id
+        WHERE f.pager_active = 1 
+          AND s.tier IN ('pro', 'vip', 'enterprise')
+          AND s.status = 'active'
+    """)
+    active_users = [row[0] for row in cur.fetchall()]
+    conn.close()
+
+    if not active_users:
+        return 0
+
+    sid = str(story.get("id")) if story.get("id") else str(abs(hash(story.get("title", ""))))[:12]
+    notified_count = 0
+
+    # Lazy import to avoid circular dependency
+    from platforms.telegram_pro.dispatcher import send_telegram_alert
+
+    for uid in active_users:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM pager_dispatches WHERE user_id = ? AND story_id = ?", (uid, sid))
+        already_paged = cur.fetchone()
+        conn.close()
+
+        if already_paged:
+            continue
+
+        if story_matches_pager_filters(story, uid):
+            alert_text = format_pager_alert_message(story, uid)
+            kb = build_pager_alert_keyboard(story)
+            img_path = story.get("image_path")
+            success = send_telegram_alert(str(uid), alert_text, image_path=img_path, reply_markup=kb)
+            if success:
+                conn = get_db_connection()
+                cur = conn.cursor()
+                now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+                cur.execute("INSERT OR REPLACE INTO pager_dispatches (user_id, story_id, paged_at) VALUES (?, ?, ?)",
+                            (uid, sid, now_str))
+                conn.commit()
+                conn.close()
+                notified_count += 1
+
+    return notified_count
+
