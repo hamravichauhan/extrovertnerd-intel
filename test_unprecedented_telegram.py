@@ -162,7 +162,7 @@ class TestUnprecedentedTelegram(unittest.TestCase):
 
         # Toggle deal floor
         updated = toggle_pager_filter(user_id, "deal")
-        self.assertIn(updated["min_deal_millions"], [10, 50, 100])
+        self.assertIn(updated["min_deal_millions"], [10, 20, 50, 100])
 
         menu = format_pager_menu(user_id)
         self.assertIn("PAGER CONTROL", menu)

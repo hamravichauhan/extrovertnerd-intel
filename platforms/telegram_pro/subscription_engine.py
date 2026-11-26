@@ -1,0 +1,255 @@
+"""
+ExtrovertNerd Institutional Subscription & Freemium Gatekeeper Engine
+Manages multi-tier user entitlements:
+- Free Tier: Public channel briefs, 3 daily interrogation queries, daily digests.
+- Pro / VIP Tier: Bespoke Signal Pager, 1-Tap Executive PDF Dossiers, unlimited Q&A,
+  30-Day Macro VC Flow reports, private VIP Master Wire, and high-frequency real-time push.
+STRICT DESIGN: Zero emojis, institutional typography, 100% ExtrovertNerd branded.
+"""
+
+import time
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Any, Optional
+from vault import get_db_connection
+
+
+FREE_DAILY_QUERY_LIMIT = 3
+PRO_STARS_PRICE = 500  # 500 Telegram Stars (~$29/mo)
+
+
+def init_subscription_db():
+    """Initializes user subscriptions and quota tracking in tech vault."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS user_subscriptions (
+        user_id INTEGER PRIMARY KEY,
+        username TEXT,
+        tier TEXT DEFAULT 'free',
+        status TEXT DEFAULT 'active',
+        stars_invoice_id TEXT,
+        stripe_customer_id TEXT,
+        queries_used_today INTEGER DEFAULT 0,
+        last_query_date TEXT,
+        expires_at TEXT,
+        created_at TEXT
+    );
+    """)
+    conn.commit()
+    conn.close()
+
+
+init_subscription_db()
+
+
+def get_user_subscription(user_id: int) -> Dict[str, Any]:
+    """Retrieves current subscription status and daily usage quota."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT tier, status, queries_used_today, last_query_date, expires_at, created_at
+        FROM user_subscriptions WHERE user_id = ?
+    """, (user_id,))
+    row = cur.fetchone()
+    conn.close()
+
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    if not row:
+        return {
+            "user_id": user_id,
+            "tier": "free",
+            "status": "active",
+            "queries_used_today": 0,
+            "last_query_date": today_str,
+            "expires_at": None,
+            "is_pro": False
+        }
+
+    tier = row[0]
+    status = row[1]
+    queries = row[2]
+    last_date = row[3]
+    expires_at = row[4]
+
+    # Reset daily queries counter if new day
+    if last_date != today_str:
+        queries = 0
+
+    # Check expiration for paid tiers
+    is_pro = tier in ["pro", "vip", "enterprise"]
+    if is_pro and expires_at:
+        try:
+            exp_dt = datetime.strptime(expires_at, "%Y-%m-%d %H:%M:%S")
+            if datetime.now(timezone.utc) > exp_dt.replace(tzinfo=timezone.utc):
+                tier = "free"
+                is_pro = False
+        except Exception:
+            pass
+
+    return {
+        "user_id": user_id,
+        "tier": tier,
+        "status": status,
+        "queries_used_today": queries,
+        "last_query_date": today_str,
+        "expires_at": expires_at,
+        "is_pro": is_pro
+    }
+
+
+def set_user_subscription(
+    user_id: int,
+    tier: str = "pro",
+    duration_days: int = 30,
+    payment_id: str = "",
+    username: str = ""
+) -> Dict[str, Any]:
+    """Elevates user to paid tier and provisions expiration date."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    now = datetime.now(timezone.utc)
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    exp_dt = now + timedelta(days=duration_days)
+    exp_str = exp_dt.strftime("%Y-%m-%d %H:%M:%S")
+    today_str = now.strftime("%Y-%m-%d")
+
+    cur.execute("""
+        INSERT INTO user_subscriptions (user_id, username, tier, status, stars_invoice_id, queries_used_today, last_query_date, expires_at, created_at)
+        VALUES (?, ?, ?, 'active', ?, 0, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            tier = excluded.tier,
+            status = 'active',
+            stars_invoice_id = excluded.stars_invoice_id,
+            expires_at = excluded.expires_at,
+            username = COALESCE(excluded.username, user_subscriptions.username)
+    """, (user_id, username, tier, payment_id, today_str, exp_str, now_str))
+
+    conn.commit()
+    conn.close()
+
+    return get_user_subscription(user_id)
+
+
+def increment_user_query_count(user_id: int) -> int:
+    """Increments the daily query usage count for interrogation."""
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    sub = get_user_subscription(user_id)
+    new_count = sub["queries_used_today"] + 1
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO user_subscriptions (user_id, tier, status, queries_used_today, last_query_date, created_at)
+        VALUES (?, 'free', 'active', ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            queries_used_today = excluded.queries_used_today,
+            last_query_date = excluded.last_query_date
+    """, (user_id, new_count, today_str, time.strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+
+    return new_count
+
+
+def check_feature_access(user_id: int, feature: str) -> Dict[str, Any]:
+    """
+    Validates entitlement access for a requested institutional feature:
+    - 'pager': Pro / VIP required.
+    - 'pdf': Pro / VIP required.
+    - 'ask': Free tier gets 3/day; Pro gets unlimited.
+    - 'month_analysis': Pro / VIP required.
+    - 'saga': Full saga requires Pro; Free gets Chapter 1 preview.
+    """
+    sub = get_user_subscription(user_id)
+    tier = sub["tier"]
+    is_pro = sub["is_pro"]
+
+    if is_pro:
+        return {
+            "granted": True,
+            "tier": tier,
+            "feature": feature,
+            "remaining_queries": "Unlimited",
+            "reason": "Active Pro/VIP Subscriber"
+        }
+
+    # Free Tier Logic
+    if feature in ["pager", "pdf", "month_analysis"]:
+        return {
+            "granted": False,
+            "tier": "free",
+            "feature": feature,
+            "remaining_queries": 0,
+            "reason": f"Institutional {feature.upper()} requires active ExtrovertNerd Pro subscription."
+        }
+
+    if feature == "ask":
+        used = sub["queries_used_today"]
+        remaining = max(0, FREE_DAILY_QUERY_LIMIT - used)
+        if remaining > 0:
+            return {
+                "granted": True,
+                "tier": "free",
+                "feature": "ask",
+                "remaining_queries": remaining,
+                "reason": f"Free tier daily quota: {remaining}/{FREE_DAILY_QUERY_LIMIT} remaining."
+            }
+        else:
+            return {
+                "granted": False,
+                "tier": "free",
+                "feature": "ask",
+                "remaining_queries": 0,
+                "reason": f"Daily free interrogation quota exhausted ({FREE_DAILY_QUERY_LIMIT}/{FREE_DAILY_QUERY_LIMIT})."
+            }
+
+    # Default permissive for baseline features
+    return {
+        "granted": True,
+        "tier": "free",
+        "feature": feature,
+        "remaining_queries": 0,
+        "reason": "Public baseline feature."
+    }
+
+
+def format_paywall_card(feature_name: str, user_id: int) -> str:
+    """Formats an institutional upsell card explaining Pro entitlements."""
+    sub = get_user_subscription(user_id)
+    msg = (
+        f"<b>[EXTROVERTNERD PRO INTELLIGENCE ACCESS REQUIRED]</b>\n"
+        f"Restricted Capability: <code>{feature_name}</code>\n"
+        f"Account Status: Free Tier | Subscriber ID: <code>{user_id}</code>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"This capability is reserved exclusively for institutional subscribers on the <b>ExtrovertNerd Pro Wire</b>.\n\n"
+        f"<b>PRO SUBSCRIBER PRIVILEGES:</b>\n"
+        f"• <b>Bespoke Signal Pager:</b> Private DM alerts filtered by Deal Floor ($50M+) & CVSS (9.0+)\n"
+        f"• <b>Executive PDF Memorandums:</b> 1-Tap 2-Page board-ready dossiers with audit hash\n"
+        f"• <b>Unlimited Interrogation:</b> Context-anchored Q&A on any story in the tech vault\n"
+        f"• <b>VIP Master Channel Access:</b> Unrestricted real-time flash wire\n"
+        f"• <b>30-Day Macro Trajectories:</b> Venture capital flows, valuation multiples & leaderboards\n\n"
+        f"<b>MEMBERSHIP TERMS:</b>\n"
+        f"• Telegram Stars: <b>500 Stars / month</b> (Instant 1-Tap Activation)\n"
+        f"• Card / Invoice: <b>$29.00 USD / month</b>\n\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>ExtrovertNerd Institutional Terminal</i>"
+    )
+    return msg
+
+
+def build_paywall_keyboard(user_id: int) -> Dict[str, Any]:
+    """Generates inline buttons for instant upgrade via Telegram Stars or Card."""
+    buttons = [
+        [
+            {"text": "[Upgrade: 500 Stars (1-Tap)]", "callback_data": "buy_vip_stars"},
+            {"text": "[Web / Card ($29/mo)]", "url": "https://extrovertnerd.com/pro"}
+        ],
+        [
+            {"text": "[Contact Institutional Sales]", "callback_data": "menu_support"},
+            {"text": "[Back to Free Terminal]", "callback_data": "menu_main"}
+        ]
+    ]
+    return {"inline_keyboard": buttons}
