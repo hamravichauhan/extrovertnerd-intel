@@ -62,46 +62,35 @@ def send_telegram_alert(
     if not TELEGRAM_PRO_BOT_TOKEN or not channel_id:
         return False
 
-    # Try photo dispatch if image is available
-    if image_path and os.path.exists(image_path):
+    # If photo exists and text fits cleanly within 1000 chars, send as photo caption
+    if image_path and os.path.exists(image_path) and len(text) <= 1000:
         try:
             url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
-            caption = text[:1020]
-            data_payload = {"chat_id": channel_id, "caption": caption, "parse_mode": "HTML"}
+            data_payload = {"chat_id": channel_id, "caption": text, "parse_mode": "HTML"}
             if reply_markup:
                 data_payload["reply_markup"] = json.dumps(reply_markup)
 
             with open(image_path, "rb") as f:
-                res = requests.post(
-                    url,
-                    data=data_payload,
-                    files={"photo": f},
-                    timeout=12
-                )
+                res = requests.post(url, data=data_payload, files={"photo": f}, timeout=12)
             if res.status_code == 200:
                 return True
         except Exception as e:
-            print(f"[-] Photo dispatch error ({channel_id}): {e}")
+            print(f"[-] Photo caption dispatch error ({channel_id}): {e}")
 
-    elif image_url and (image_url.startswith("http://") or image_url.startswith("https://")):
+    # If text is rich (>1000 chars with ASCII blueprint), send visual card first
+    if image_path and os.path.exists(image_path) and len(text) > 1000:
         try:
             url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
-            caption = text[:1020]
-            payload = {"chat_id": channel_id, "photo": image_url, "caption": caption, "parse_mode": "HTML"}
-            if reply_markup:
-                payload["reply_markup"] = reply_markup
-
-            res = requests.post(url, json=payload, timeout=10)
-            if res.status_code == 200:
-                return True
+            with open(image_path, "rb") as f:
+                requests.post(url, data={"chat_id": channel_id}, files={"photo": f}, timeout=10)
         except Exception:
             pass
 
-    # Fallback to standard formatted text message
+    # Send full rich message via sendMessage (supports up to 4096 chars)
     url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": channel_id,
-        "text": text,
+        "text": text[:4000],
         "parse_mode": "HTML",
         "disable_web_page_preview": False
     }
@@ -109,11 +98,11 @@ def send_telegram_alert(
         payload["reply_markup"] = reply_markup
 
     try:
-        res = requests.post(url, json=payload, timeout=8)
+        res = requests.post(url, json=payload, timeout=10)
         if res.status_code == 200:
             return True
         else:
-            print(f"[-] Telegram dispatch notice ({channel_id}): status {res.status_code}")
+            print(f"[-] Telegram dispatch notice ({channel_id}): status {res.status_code} ({res.text})")
             return False
     except Exception as e:
         print(f"[-] Telegram dispatch error for channel {channel_id}: {e}")

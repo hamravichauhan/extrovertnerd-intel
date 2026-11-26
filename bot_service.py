@@ -58,6 +58,34 @@ from analysis_engine import (
     build_analysis_response_keyboard,
     normalize_genre
 )
+from platforms.telegram_pro.ascii_diagrams import get_ascii_diagram_for_channel
+from platforms.telegram_pro.perspective_engine import (
+    format_perspective_post,
+    build_perspective_keyboard,
+    PERSPECTIVE_LABELS
+)
+from platforms.telegram_pro.saga_stepper import (
+    format_saga_chapter_post,
+    build_saga_keyboard
+)
+from platforms.telegram_pro.conviction_engine import (
+    cast_conviction_vote,
+    get_conviction_stats
+)
+from platforms.telegram_pro.interrogate_engine import (
+    format_interrogation_menu,
+    answer_interrogation_vector,
+    build_interrogation_keyboard,
+    get_story_by_id
+)
+from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier
+from platforms.telegram_pro.threshold_pager import (
+    format_pager_menu,
+    build_pager_keyboard,
+    toggle_pager_filter,
+    get_user_pager_filters,
+    story_matches_pager_filters
+)
 
 
 def init_bot_db():
@@ -139,6 +167,25 @@ def send_tg_photo(chat_id: Any, photo_path: str, caption: str = "", reply_markup
         return r.status_code == 200
     except Exception as e:
         print(f"[-] Send photo error ({chat_id}): {e}")
+        return False
+
+
+def send_tg_document(chat_id: Any, doc_path: str, caption: str = "") -> bool:
+    """Sends a PDF or file document with HTML caption to Telegram."""
+    if not TELEGRAM_BOT_TOKEN or not os.path.exists(doc_path):
+        return False
+    url = f"{API_BASE}/sendDocument"
+    try:
+        with open(doc_path, "rb") as f:
+            r = requests.post(
+                url,
+                data={"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"},
+                files={"document": f},
+                timeout=25
+            )
+        return r.status_code == 200
+    except Exception as e:
+        print(f"[-] Send doc error ({chat_id}): {e}")
         return False
 
 
@@ -330,6 +377,51 @@ def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
             date_code = parts[1] if len(parts) > 1 else ""
             handle_on_demand_analysis(chat_id, genre, timeframe="month", date_target=date_code)
             return
+        elif payload_arg.startswith("ask_"):
+            story_token = payload_arg[4:].strip()
+            story_obj = get_story_by_id(story_token)
+            if story_obj:
+                menu_text = format_interrogation_menu(story_obj)
+                send_tg_message(chat_id, menu_text, reply_markup=build_interrogation_keyboard(story_token))
+            return
+        elif payload_arg.startswith("pdf_"):
+            story_token = payload_arg[4:].strip()
+            handle_story_pdf_delivery(chat_id, story_token)
+            return
+        elif payload_arg.startswith("saga_"):
+            story_token = payload_arg[5:].strip()
+            saga_text = format_saga_chapter_post(story_token, chapter_idx=0)
+            send_tg_message(chat_id, saga_text, reply_markup=build_saga_keyboard(story_token, chapter_idx=0))
+            return
+        elif payload_arg.startswith("persp_"):
+            story_token = payload_arg[6:].strip()
+            story_obj = get_story_by_id(story_token)
+            if story_obj:
+                p_text = format_perspective_post(story_obj, perspective="executive_30s")
+                send_tg_message(chat_id, p_text, reply_markup=build_perspective_keyboard(story_obj, current_perspective="executive_30s"))
+            return
+        elif payload_arg == "pager" or payload_arg.startswith("pgr"):
+            p_menu = format_pager_menu(chat_id)
+            send_tg_message(chat_id, p_menu, reply_markup=build_pager_keyboard(chat_id))
+            return
+
+
+def handle_story_pdf_delivery(chat_id: Any, story_token: str):
+    """Compiles and delivers a 2-page dark/light executive memorandum for a story."""
+    send_tg_message(chat_id, "<b>[COMPILING EXECUTIVE PDF MEMORANDUM]</b>\n<i>Synthesizing verified telemetry, benchmarks, and audit signature...</i>")
+    try:
+        pdf_path = generate_story_pdf_dossier(story_token)
+        if pdf_path and os.path.exists(pdf_path):
+            caption = (
+                "<b>[EXTROVERTNERD EXECUTIVE INTELLIGENCE MEMORANDUM]</b>\n"
+                f"Reference ID: EN-{story_token[:12].upper()}\n"
+                "Proprietary B2B Dossier compiled autonomously by ExtrovertNerd Research Engine."
+            )
+            send_tg_document(chat_id, pdf_path, caption=caption)
+        else:
+            send_tg_message(chat_id, "[-] Error: Failed to compile story PDF memorandum.")
+    except Exception as e:
+        send_tg_message(chat_id, f"[-] Error generating PDF dossier: {e}")
 
     stats = get_vault_stats()
     welcome_text = (
@@ -1444,6 +1536,63 @@ def run_bot_service():
                         send_stars_invoice(sender_id, sender_id, "ALL_ACCESS")
                     elif cb_data == "menu_support":
                         handle_support_info(sender_id)
+                    elif cb_data.startswith("persp_"):
+                        parts = cb_data.split("_")
+                        persp_mode = parts[1]
+                        if len(parts) > 2 and parts[2] in ["30s", "specs", "market", "threat"]:
+                            persp_mode = f"{parts[1]}_{parts[2]}"
+                            sid_token = parts[3] if len(parts) > 3 else ""
+                            ch_key = parts[4] if len(parts) > 4 else "ALL_ACCESS"
+                        else:
+                            sid_token = parts[2] if len(parts) > 2 else ""
+                            ch_key = parts[3] if len(parts) > 3 else "ALL_ACCESS"
+
+                        story_obj = get_story_by_id(sid_token)
+                        if story_obj:
+                            p_text = format_perspective_post(story_obj, perspective=persp_mode, channel_key=ch_key)
+                            p_kb = build_perspective_keyboard(story_obj, current_perspective=persp_mode, channel_key=ch_key)
+                            if msg_id:
+                                edit_tg_message(sender_id, msg_id, p_text, reply_markup=p_kb)
+                            else:
+                                send_tg_message(sender_id, p_text, reply_markup=p_kb)
+
+                    elif cb_data.startswith("conv_"):
+                        parts = cb_data.split("_")
+                        vote_t = "signal" if len(parts) > 1 and parts[1] == "sig" else "overhype"
+                        sid_token = parts[2] if len(parts) > 2 else ""
+                        c_stats = cast_conviction_vote(sid_token, sender_id, vote_t)
+                        answer_callback_query(cb_id, text=f"[Vote Recorded] {c_stats['signal_pct']}% Signal!", show_alert=False)
+
+                    elif cb_data.startswith("saga_"):
+                        parts = cb_data.split("_")
+                        sid_token = parts[1] if len(parts) > 1 else ""
+                        c_idx = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+                        saga_text = format_saga_chapter_post(sid_token, chapter_idx=c_idx)
+                        saga_kb = build_saga_keyboard(sid_token, chapter_idx=c_idx)
+                        if msg_id:
+                            edit_tg_message(sender_id, msg_id, saga_text, reply_markup=saga_kb)
+                        else:
+                            send_tg_message(sender_id, saga_text, reply_markup=saga_kb)
+
+                    elif cb_data.startswith("askvec_"):
+                        parts = cb_data.split("_")
+                        vec_k = parts[1] if len(parts) > 1 else "stack"
+                        sid_token = parts[2] if len(parts) > 2 else ""
+                        story_obj = get_story_by_id(sid_token)
+                        if story_obj:
+                            ans_text = answer_interrogation_vector(story_obj, vec_k)
+                            send_tg_message(sender_id, ans_text, reply_markup=build_interrogation_keyboard(sid_token))
+
+                    elif cb_data.startswith("pgr_"):
+                        setting_k = cb_data[4:]
+                        toggle_pager_filter(sender_id, setting_k)
+                        p_menu = format_pager_menu(sender_id)
+                        p_kb = build_pager_keyboard(sender_id)
+                        if msg_id:
+                            edit_tg_message(sender_id, msg_id, p_menu, reply_markup=p_kb)
+                        else:
+                            send_tg_message(sender_id, p_menu, reply_markup=p_kb)
+
                     elif cb_data == "menu_main":
                         handle_start(sender_id, cb["from"].get("first_name", "Nerd"))
                     continue
@@ -1501,7 +1650,36 @@ def run_bot_service():
                         timeframe = parts[2] if len(parts) > 2 else "day"
                         handle_on_demand_analysis(chat_id, topic, timeframe=timeframe)
                     elif text.startswith("/pdf"):
-                        handle_download_pdf(chat_id)
+                        parts = text.split(maxsplit=1)
+                        if len(parts) > 1 and parts[1].strip():
+                            handle_story_pdf_delivery(chat_id, parts[1].strip())
+                        else:
+                            handle_download_pdf(chat_id)
+                    elif text.startswith("/dossier"):
+                        parts = text.split(maxsplit=1)
+                        sid_token = parts[1].strip() if len(parts) > 1 else ""
+                        handle_story_pdf_delivery(chat_id, sid_token)
+                    elif text.startswith("/pager") or text.startswith("/filters"):
+                        p_menu = format_pager_menu(chat_id)
+                        send_tg_message(chat_id, p_menu, reply_markup=build_pager_keyboard(chat_id))
+                    elif text.startswith("/ask"):
+                        q = text[4:].strip()
+                        if q:
+                            story_obj = get_story_by_id(q)
+                            if story_obj:
+                                menu_text = format_interrogation_menu(story_obj)
+                                send_tg_message(chat_id, menu_text, reply_markup=build_interrogation_keyboard(str(story_obj.get('id', q))))
+                            else:
+                                handle_search(chat_id, q)
+                        else:
+                            send_tg_message(chat_id, "<b>[INTERROGATION PROMPT]</b>\nUsage: <code>/ask &lt;story_id or query&gt;</code>")
+                    elif text.startswith("/saga"):
+                        q = text[5:].strip()
+                        if q:
+                            saga_text = format_saga_chapter_post(q, chapter_idx=0)
+                            send_tg_message(chat_id, saga_text, reply_markup=build_saga_keyboard(q, chapter_idx=0))
+                        else:
+                            handle_arcs(chat_id)
                     elif text.startswith("/help"):
                         handle_start(chat_id, user_first)
                     elif text.startswith("/search"):

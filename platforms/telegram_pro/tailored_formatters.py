@@ -1,7 +1,7 @@
 """
 ExtrovertNerd Tailored Channel Formatting & Interactive Action Engine
-Specializes visual layout, extracted metrics, and on-demand analysis triggers
-for each of the 6 specialized Telegram intelligence channels.
+Specializes visual layout, extracted metrics, ASCII technical blueprints,
+and on-demand analysis triggers for each of the 6 specialized Telegram intelligence channels.
 STRICT INSTITUTIONAL DESIGN: Zero emojis, executive typography, Bloomberg/Axios-style brackets.
 """
 
@@ -13,6 +13,8 @@ import time
 import urllib.parse
 from typing import Dict, Any, List, Optional
 from platforms.telegram_pro.share_sheet import build_share_payloads
+from platforms.telegram_pro.ascii_diagrams import get_ascii_diagram_for_channel
+from platforms.telegram_pro.conviction_engine import get_conviction_stats
 
 CHANNEL_PROFILES: Dict[str, Dict[str, Any]] = {
     "STARTUPS_VENTURE": {
@@ -194,7 +196,8 @@ def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]
 def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS") -> str:
     """
     Renders an audience-tailored executive alert optimized for the specific channel.
-    Clean typography, zero emojis, Bloomberg/Axios institutional formatting.
+    Clean typography, zero emojis, Bloomberg/Axios institutional formatting,
+    with embedded monospace ASCII architecture blueprint.
     """
     profile = get_profile(channel_key)
     title = story.get("title", "")
@@ -237,6 +240,10 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     if section_2_body:
         msg += f"<b>{profile['section_2_title']}:</b>\n{section_2_body}\n\n"
 
+    # Embedded Monospace ASCII Blueprint
+    ascii_diagram = get_ascii_diagram_for_channel(channel_key, story)
+    msg += f"<b>SYSTEM BLUEPRINT:</b>\n{ascii_diagram}\n\n"
+
     # Section 3: Strategic Impact / Disrupted Incumbents / Mitigation
     section_3_body = ""
     if isinstance(exec_impact, dict) and exec_impact.get("business_investor"):
@@ -270,22 +277,26 @@ def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCES
     Builds customized inline keyboard for the channel (Zero emojis, clean brackets):
     - 1-Tap button to request entire Day Deal / Threat / Benchmark digest
     - 1-Tap button to request 30-Day Historical Sector Analysis
-    - Live community reactions
-    - Audio narration & share sheet
+    - Live institutional consensus conviction polling
+    - Interrogate intelligence & Executive PDF Dossier triggers
+    - Chronological saga stepper & perspective switcher
     """
     profile = get_profile(channel_key)
     sid = str(story.get("id") or str(abs(hash(story.get("title", "")))))[:12]
     link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
     date_code = time.strftime("%Y%m%d")
 
-    # Deep links into the bot to trigger instant on-demand analysis
+    # Deep links into the bot
     bot_base = "https://t.me/extrovertNerd_news_bot"
     day_deep_link = f"{bot_base}?start=req_day_{channel_key.lower()}_{date_code}"
     month_deep_link = f"{bot_base}?start=req_month_{channel_key.lower()}_{date_code}"
-    audio_deep_link = f"{bot_base}?start=audio_{sid}"
-    story_deep_link = f"{bot_base}?start=story_{sid}"
+    ask_deep_link = f"{bot_base}?start=ask_{sid}"
+    pdf_deep_link = f"{bot_base}?start=pdf_{sid}"
+    saga_deep_link = f"{bot_base}?start=saga_{sid}"
+    persp_deep_link = f"{bot_base}?start=persp_{sid}"
 
     share_payloads = build_share_payloads(story)
+    conv_stats = get_conviction_stats(sid)
 
     buttons = [
         # Row 1: Tailored On-Demand Analysis Triggers
@@ -293,19 +304,22 @@ def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCES
             {"text": profile["day_button"], "url": day_deep_link},
             {"text": profile["month_button"], "url": month_deep_link}
         ],
-        # Row 2: Live Community Consensus Reactions (Clean brackets)
+        # Row 2: Live Institutional Conviction (Clean percentages)
         [
-            {"text": "[High Signal]", "callback_data": f"rx_fire_{sid}"},
-            {"text": "[Breakthrough]", "callback_data": f"rx_bulb_{sid}"},
-            {"text": "[Overhyped]", "callback_data": f"rx_hype_{sid}"}
+            {"text": conv_stats["signal_label"], "callback_data": f"conv_sig_{sid}"},
+            {"text": conv_stats["overhype_label"], "callback_data": f"conv_hyp_{sid}"}
         ],
-        # Row 3: Audio & Instant Multimedia Access
+        # Row 3: Context Interrogation & Executive PDF Dossier
         [
-            {"text": "[Audio Briefing]", "url": audio_deep_link},
-            {"text": "[Deep Dive Dossier]", "url": story_deep_link},
-            {"text": "[Bookmark]", "callback_data": f"bmk_{sid}"}
+            {"text": "[Interrogate Intelligence]", "url": ask_deep_link},
+            {"text": "[Download PDF Dossier]", "url": pdf_deep_link}
         ],
-        # Row 4: Omni-Platform Sharing & Direct Source
+        # Row 4: Chronological Saga Stepper & Multi-Perspective Switcher
+        [
+            {"text": "[Story Saga Timeline]", "url": saga_deep_link},
+            {"text": "[Perspective Switcher]", "url": persp_deep_link}
+        ],
+        # Row 5: Omni-Platform Sharing & Direct Source
         [
             {"text": "[1-Tap Share]", "url": share_payloads["telegram_url"]},
             {"text": "[Source Wire]", "url": link}
