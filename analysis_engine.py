@@ -2,6 +2,7 @@
 ExtrovertNerd On-Demand Sector Analysis Engine
 Generates comprehensive Daily Memorandums and 30-Day Historical Sector Reports
 tailored for Startups & VC, Frontier AI, Cybersecurity CVEs, Dev Infra, and SpaceTech.
+STRICT INSTITUTIONAL DESIGN: Zero emojis, executive typography, Bloomberg/Axios-style brackets.
 """
 
 import os
@@ -187,6 +188,7 @@ def extract_capital_totals(stories: List[Dict[str, Any]]) -> Dict[str, Any]:
 def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = None) -> str:
     """
     Generates a specialized single-day analysis memorandum tailored to the target channel.
+    Clean typography, zero emojis.
     """
     key = normalize_genre(channel_key_raw)
     stories = fetch_sector_stories(key, timeframe="day", date_target=target_date, limit=12)
@@ -202,16 +204,16 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
     if key == "STARTUPS_VENTURE":
         metrics_info = extract_capital_totals(stories)
         msg = (
-            f"💰 <b>EXTROVERTNERD VENTURE CAPITAL DAILY MEMORANDUM</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD VENTURE CAPITAL DAILY MEMORANDUM]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"📊 <b>DAILY CAPITAL FLOW SNAPSHOT:</b>\n"
+            f"<b>DAILY CAPITAL FLOW SNAPSHOT:</b>\n"
             f"• <b>Total Capital Tracked:</b> <code>{metrics_info['total_capital']}</code>\n"
             f"• <b>Deals Indexed:</b> <code>{metrics_info['deals_recorded']} Rounds</code>\n"
             f"• <b>Mega-Rounds (>$100M):</b> <code>{metrics_info['stages']['Mega-Round (>$100M)']}</code>\n"
             f"• <b>Early / Growth Split:</b> <code>{metrics_info['stages']['Seed/Early']} Early / {metrics_info['stages']['Growth/Series B+']} Growth</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🏆 <b>STANDOUT DEALS OF THE DAY:</b>\n\n"
+            f"<b>STANDOUT DEALS OF THE DAY:</b>\n\n"
         )
         for idx, s in enumerate(stories[:4]):
             title = html.escape(s.get("title", ""))
@@ -223,31 +225,31 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   📊 <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += f"   <i>Signal: {score}/100 | {s.get('source')}</i>\n\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "💡 <b>INVESTOR TAKEAWAYS:</b>\n"
+            "<b>INVESTOR TAKEAWAYS:</b>\n"
             "• Premium valuations concentrated in full-stack AI orchestration and defense tech.\n"
             "• Seed rounds pricing at healthy multiples with aggressive multi-bid term sheets.\n\n"
-            "🔒 <i>ExtrovertNerd Venture Intelligence</i>"
+            "<i>ExtrovertNerd Venture Intelligence</i>"
         )
         return msg
 
     elif key == "AI_RESEARCH":
         msg = (
-            f"🤖 <b>EXTROVERTNERD FRONTIER AI DAILY BENCHMARK REPORT</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD FRONTIER AI DAILY BENCHMARK REPORT]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🧠 <b>FRONTIER MODEL TELEMETRY:</b>\n"
+            f"<b>FRONTIER MODEL TELEMETRY:</b>\n"
             f"• <b>Preprints & Weights Indexed:</b> <code>{len(stories)} Breakbreaks</code>\n"
             f"• <b>Dominant Architecture:</b> <code>Multi-Head Latent Attention / MoE</code>\n"
             f"• <b>Inference Efficiency Shift:</b> <code>FP8 / FP4 Quantization Active</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔬 <b>TOP ARCHITECTURAL DISCLOSURES:</b>\n\n"
+            f"<b>TOP ARCHITECTURAL DISCLOSURES:</b>\n\n"
         )
         for idx, s in enumerate(stories[:4]):
             title = html.escape(s.get("title", ""))
@@ -258,65 +260,65 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   ⚡ <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "💡 <b>ENGINEERING IMPERATIVES:</b>\n"
+            "<b>ENGINEERING IMPERATIVES:</b>\n"
             "• Open-weights models closing reasoning delta against proprietary endpoints.\n"
             "• KV-cache optimization cutting serving infrastructure costs by up to 70%.\n\n"
-            "🔒 <i>ExtrovertNerd AI Research Wire</i>"
+            "<i>ExtrovertNerd AI Research Wire</i>"
         )
         return msg
 
     elif key == "CYBER_SECURITY":
         msg = (
-            f"🛡️ <b>EXTROVERTNERD DAILY ZERO-DAY & CVE MATRIX</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD DAILY ZERO-DAY & CVE MATRIX]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🚨 <b>THREAT SEVERITY INDEX:</b>\n"
+            f"<b>THREAT SEVERITY INDEX:</b>\n"
             f"• <b>Vulnerabilities Audited:</b> <code>{len(stories)} Advisories</code>\n"
             f"• <b>Severity Status:</b> <code>CVSS 9.0+ Critical Active</code>\n"
             f"• <b>Exploitation State:</b> <code>Active In-the-Wild Scanning</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚠️ <b>CRITICAL CVE HIGHLIGHTS:</b>\n\n"
+            f"<b>CRITICAL CVE HIGHLIGHTS:</b>\n\n"
         )
         for idx, s in enumerate(stories[:4]):
             title = html.escape(s.get("title", ""))
             summary = html.escape(s.get("summary", "")[:120])
-            msg += f"🚨 <b>{title}</b>\n"
+            msg += f"<b>{title}</b>\n"
             msg += f"   └ <i>{summary}...</i>\n"
             if s.get("metrics"):
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   ⚠️ <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🛠️ <b>ACTION REQUIRED:</b>\n"
+            "<b>ACTION REQUIRED:</b>\n"
             "• Verify ingress firewalls and audit perimeter identity tokens immediately.\n"
             "• Deploy vendor patch advisories across production clusters.\n\n"
-            "🔒 <i>ExtrovertNerd Threat Intelligence</i>"
+            "<i>ExtrovertNerd Threat Intelligence</i>"
         )
         return msg
 
     elif key == "DEV_INFRA":
         msg = (
-            f"💻 <b>EXTROVERTNERD DEV & CLOUD INFRASTRUCTURE DAILY</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD DEV & CLOUD INFRASTRUCTURE DAILY]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"⚡ <b>STACK & REPO ACCELERATION:</b>\n"
+            f"<b>STACK & REPO ACCELERATION:</b>\n"
             f"• <b>Surging Repos Indexed:</b> <code>{len(stories)} Repos</code>\n"
             f"• <b>Leading Runtimes:</b> <code>Rust • Go • TypeScript • WASM</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🛠️ <b>KEY INFRASTRUCTURE DEVELOPMENTS:</b>\n\n"
+            f"<b>KEY INFRASTRUCTURE DEVELOPMENTS:</b>\n\n"
         )
         for idx, s in enumerate(stories[:4]):
             title = html.escape(s.get("title", ""))
@@ -326,21 +328,21 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "💡 <b>ARCHITECTURE TAKEAWAY:</b>\n"
+            "<b>ARCHITECTURE TAKEAWAY:</b>\n"
             "• Cloud-native primitives shifting toward unified edge-first deployments.\n\n"
-            "🔒 <i>ExtrovertNerd Cloud Wire</i>"
+            "<i>ExtrovertNerd Cloud Wire</i>"
         )
         return msg
 
     elif key == "DEEPTECH_SPACE":
         msg = (
-            f"🚀 <b>EXTROVERTNERD SPACETECH & DEEPTECH DAILY LOG</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD SPACETECH & DEEPTECH DAILY LOG]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🌌 <b>ORBITAL & PHYSICS FRONTIER:</b>\n"
+            f"<b>ORBITAL & PHYSICS FRONTIER:</b>\n"
             f"• <b>Milestones Tracked:</b> <code>{len(stories)} Mission Events</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔭 <b>STANDOUT MISSIONS & DISCOVERIES:</b>\n\n"
+            f"<b>STANDOUT MISSIONS & DISCOVERIES:</b>\n\n"
         )
         for idx, s in enumerate(stories[:4]):
             title = html.escape(s.get("title", ""))
@@ -349,26 +351,26 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   🚀 <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🔒 <i>ExtrovertNerd DeepTech Intelligence</i>"
+            "<i>ExtrovertNerd DeepTech Intelligence</i>"
         )
         return msg
 
     else:  # ALL_ACCESS (VIP Master)
         msg = (
-            f"👑 <b>EXTROVERTNERD VIP CROSS-DOMAIN MASTER DIGEST</b>\n"
-            f"📅 <i>Edition: {date_display}</i>\n"
+            f"<b>[EXTROVERTNERD VIP CROSS-DOMAIN MASTER DIGEST]</b>\n"
+            f"<i>Edition: {date_display}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🌐 <b>CROSS-DOMAIN RADAR:</b>\n"
+            f"<b>CROSS-DOMAIN RADAR:</b>\n"
             f"• <b>Indexed Stories Today:</b> <code>{len(stories)} Verified</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔝 <b>TOP 5 BREAKTHROUGHS TODAY:</b>\n\n"
+            f"<b>TOP 5 BREAKTHROUGHS TODAY:</b>\n\n"
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
@@ -379,7 +381,7 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🔒 <i>ExtrovertNerd VIP Master Intelligence</i>"
+            "<i>ExtrovertNerd VIP Master Intelligence</i>"
         )
         return msg
 
@@ -387,6 +389,7 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
 def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = None) -> str:
     """
     Generates a 30-day macro sector trend analysis and valuation report.
+    Clean typography, zero emojis.
     """
     key = normalize_genre(channel_key_raw)
     stories = fetch_sector_stories(key, timeframe="month", limit=30)
@@ -395,17 +398,17 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
     if key == "STARTUPS_VENTURE":
         metrics_info = extract_capital_totals(stories)
         msg = (
-            f"📈 <b>EXTROVERTNERD 30-DAY VC FLOW & MULTIPLES DOSSIER</b>\n"
-            f"📅 <i>30-Day Trajectory: {month_name}</i>\n"
+            f"<b>[EXTROVERTNERD 30-DAY VC FLOW & MULTIPLES DOSSIER]</b>\n"
+            f"<i>30-Day Trajectory: {month_name}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🏛️ <b>30-DAY VENTURE TELEMETRY:</b>\n"
+            f"<b>30-DAY VENTURE TELEMETRY:</b>\n"
             f"• <b>Total Sector Capital Tracked:</b> <code>{metrics_info['total_capital']}</code>\n"
             f"• <b>Rounds Recorded:</b> <code>{metrics_info['deals_recorded']} Active Deals</code>\n"
             f"• <b>Mega-Rounds (>$100M):</b> <code>{metrics_info['stages']['Mega-Round (>$100M)']} Deals</code>\n"
             f"• <b>Median Seed Valuation:</b> <code>$18M - $25M Post-Money</code>\n"
             f"• <b>Median Series A Valuation:</b> <code>$60M - $95M Post-Money</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🚀 <b>DEFINING DEALS OF THE PAST 30 DAYS:</b>\n\n"
+            f"<b>DEFINING DEALS OF THE PAST 30 DAYS:</b>\n\n"
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
@@ -415,32 +418,32 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   💰 <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += f"   <i>Signal: {score}/100 | {s.get('source')}</i>\n\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "📊 <b>MACRO SECTOR TRENDS:</b>\n"
+            "<b>MACRO SECTOR TRENDS:</b>\n"
             "• Enterprise buyers actively consolidating point AI tools into integrated platforms.\n"
             "• Hardware compute constraints continue dictating infrastructure valuations.\n"
             "• Secondary market liquidity returning for top quartile ARR growth leaders.\n\n"
-            "🔒 <i>ExtrovertNerd Venture Intelligence</i>"
+            "<i>ExtrovertNerd Venture Intelligence</i>"
         )
         return msg
 
     elif key == "AI_RESEARCH":
         msg = (
-            f"📊 <b>EXTROVERTNERD 30-DAY FRONTIER AI LEADERBOARD</b>\n"
-            f"📅 <i>Trajectory Report: {month_name}</i>\n"
+            f"<b>[EXTROVERTNERD 30-DAY FRONTIER AI LEADERBOARD]</b>\n"
+            f"<i>Trajectory Report: {month_name}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🧠 <b>30-DAY FRONTIER EVOLUTION:</b>\n"
+            f"<b>30-DAY FRONTIER EVOLUTION:</b>\n"
             f"• <b>Total Model Announcements:</b> <code>{len(stories)} Frontier Preprints</code>\n"
             f"• <b>Reasoning Frontier:</b> <code>Active Chain-of-Thought Scaling</code>\n"
             f"• <b>Open-Source vs Proprietary Gap:</b> <code>&lt; 3 Months Latency</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔬 <b>30-DAY BENCHMARK HIGHLIGHTS:</b>\n\n"
+            f"<b>30-DAY BENCHMARK HIGHLIGHTS:</b>\n\n"
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
@@ -449,27 +452,27 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   ⚡ <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🔒 <i>ExtrovertNerd AI Research Wire</i>"
+            "<i>ExtrovertNerd AI Research Wire</i>"
         )
         return msg
 
     elif key == "CYBER_SECURITY":
         msg = (
-            f"📈 <b>EXTROVERTNERD 30-DAY THREAT & ZERO-DAY DOSSIER</b>\n"
-            f"📅 <i>Security Review: {month_name}</i>\n"
+            f"<b>[EXTROVERTNERD 30-DAY THREAT & ZERO-DAY DOSSIER]</b>\n"
+            f"<i>Security Review: {month_name}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🛡️ <b>30-DAY ATTACK SURFACE AUDIT:</b>\n"
+            f"<b>30-DAY ATTACK SURFACE AUDIT:</b>\n"
             f"• <b>Critical Zero-Days Disclosed:</b> <code>{len(stories)} CVEs</code>\n"
             f"• <b>Most Targeted Vectors:</b> <code>Identity, Edge Gateways, Memory Corruption</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🚨 <b>HIGH-IMPACT ADVISORIES:</b>\n\n"
+            f"<b>HIGH-IMPACT ADVISORIES:</b>\n\n"
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
@@ -478,26 +481,26 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   ⚠️ <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🔒 <i>ExtrovertNerd Threat Intelligence</i>"
+            "<i>ExtrovertNerd Threat Intelligence</i>"
         )
         return msg
 
     else:  # Generic/VIP 30-Day Master Report
         msg = (
-            f"📑 <b>EXTROVERTNERD 30-DAY MACRO INTELLIGENCE DOSSIER</b>\n"
-            f"📅 <i>Period: {month_name}</i>\n"
+            f"<b>[EXTROVERTNERD 30-DAY MACRO INTELLIGENCE DOSSIER]</b>\n"
+            f"<i>Period: {month_name}</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"🌐 <b>30-DAY CROSS-DOMAIN INDEX:</b>\n"
+            f"<b>30-DAY CROSS-DOMAIN INDEX:</b>\n"
             f"• <b>Total Verified Stories:</b> <code>{len(stories)} Stories Indexed</code>\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔝 <b>TOP STRATEGIC MILESTONES:</b>\n\n"
+            f"<b>TOP STRATEGIC MILESTONES:</b>\n\n"
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
@@ -506,29 +509,29 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🔒 <i>ExtrovertNerd Tech Intelligence</i>"
+            "<i>ExtrovertNerd Tech Intelligence</i>"
         )
         return msg
 
 
 def build_analysis_response_keyboard(channel_key: str, timeframe: str = "day") -> Dict[str, Any]:
-    """Generates interactive buttons for an on-demand analysis reply."""
+    """Generates interactive buttons for an on-demand analysis reply (Zero emojis)."""
     key = normalize_genre(channel_key)
     switch_timeframe = "month" if timeframe == "day" else "day"
-    switch_label = "📈 View 30-Day Trend" if timeframe == "day" else "📊 View Daily Digest"
+    switch_label = "[View 30-Day Trend]" if timeframe == "day" else "[View Daily Digest]"
     switch_cb = f"anl_{key.lower()}_{switch_timeframe}"
 
     keyboard = [
         [
             {"text": switch_label, "callback_data": switch_cb},
-            {"text": "🎙️ Audio Podcast", "callback_data": "menu_podcast"}
+            {"text": "[Audio Podcast]", "callback_data": "menu_podcast"}
         ],
         [
-            {"text": "📄 Download PDF Dossier", "callback_data": "download_pdf"},
-            {"text": "📢 All Niche Channels", "callback_data": "menu_channels"}
+            {"text": "[Download PDF Dossier]", "callback_data": "download_pdf"},
+            {"text": "[All Niche Channels]", "callback_data": "menu_channels"}
         ],
         [
-            {"text": "⬅️ Back to Main Menu", "callback_data": "menu_main"}
+            {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
         ]
     ]
     return {"inline_keyboard": keyboard}

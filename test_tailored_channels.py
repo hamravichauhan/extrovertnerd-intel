@@ -158,6 +158,24 @@ class TestTailoredChannels(unittest.TestCase):
             self.assertGreater(len(report), 150)
             self.assertNotIn(FORBIDDEN_KEYWORD, report.lower())
 
+    def test_11_zero_emojis_across_all_tailored_channels(self):
+        import re
+        emoji_pattern = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
+        for key in ["STARTUPS_VENTURE", "AI_RESEARCH", "CYBER_SECURITY", "DEV_INFRA", "DEEPTECH_SPACE", "ALL_ACCESS"]:
+            alert = format_tailored_alert(self.sample_story, channel_key=key)
+            self.assertEqual(emoji_pattern.findall(alert), [], f"Emoji found in alert for {key}")
+
+            kb = build_tailored_keyboard(self.sample_story, channel_key=key)
+            for row in kb["inline_keyboard"]:
+                for btn in row:
+                    self.assertEqual(emoji_pattern.findall(btn["text"]), [], f"Emoji found in button {btn['text']} for {key}")
+
+            day_rep = generate_day_analysis(key)
+            self.assertEqual(emoji_pattern.findall(day_rep), [], f"Emoji found in day analysis for {key}")
+
+            month_rep = generate_month_analysis(key)
+            self.assertEqual(emoji_pattern.findall(month_rep), [], f"Emoji found in month analysis for {key}")
+
 
 if __name__ == "__main__":
     unittest.main()

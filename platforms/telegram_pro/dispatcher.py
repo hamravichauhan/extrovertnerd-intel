@@ -34,18 +34,18 @@ def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
 
     buttons = [
         [
-            {"text": "🔥 Signal", "callback_data": f"rx_fire_{sid}"},
-            {"text": "💡 Innovation", "callback_data": f"rx_bulb_{sid}"},
-            {"text": "⚠️ Overhyped", "callback_data": f"rx_hype_{sid}"}
+            {"text": "[High Signal]", "callback_data": f"rx_fire_{sid}"},
+            {"text": "[Breakthrough]", "callback_data": f"rx_bulb_{sid}"},
+            {"text": "[Overhyped]", "callback_data": f"rx_hype_{sid}"}
         ],
         [
-            {"text": "🎙️ Audio Briefing", "url": f"https://t.me/extrovertNerd_news_bot?start=audio_{sid}"},
-            {"text": "🔬 Deep Dive Dossier", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid}"}
+            {"text": "[Audio Briefing]", "url": f"https://t.me/extrovertNerd_news_bot?start=audio_{sid}"},
+            {"text": "[Deep Dive Dossier]", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid}"}
         ],
         [
-            {"text": "🚀 1-Tap Share", "url": share_payloads["telegram_url"]},
-            {"text": "🔖 Bookmark", "callback_data": f"bmk_{sid}"},
-            {"text": "🔗 Source Wire", "url": link}
+            {"text": "[1-Tap Share]", "url": share_payloads["telegram_url"]},
+            {"text": "[Bookmark]", "callback_data": f"bmk_{sid}"},
+            {"text": "[Source Wire]", "url": link}
         ]
     ]
     return {"inline_keyboard": buttons}
@@ -158,7 +158,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
     key_devs = story.get("key_developments", [])
     exec_impact = story.get("executive_impact", {})
 
-    urgency_badge = "🚨 <b>CRITICAL INTELLIGENCE</b>" if urgency == "CRITICAL" else f"⚡ <b>{cat}</b>"
+    urgency_badge = "<b>[CRITICAL INTELLIGENCE]</b>" if urgency == "CRITICAL" else f"<b>[{cat.upper()}]</b>"
 
     msg = f"{urgency_badge} &nbsp;|&nbsp; <code>Signal {score}/100</code> &nbsp;|&nbsp; <i>{event_type}</i>\n"
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -172,7 +172,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         briefing_text = html.escape(summary)
 
     if briefing_text:
-        msg += f"⏱️ <b>30-SEC BRIEFING:</b>\n{briefing_text}\n\n"
+        msg += f"<b>30-SEC BRIEFING:</b>\n{briefing_text}\n\n"
 
     # Extracted Hard Metrics (Clean structured badges)
     metrics = story.get("metrics")
@@ -183,7 +183,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
             metrics = [metrics]
     if metrics:
         clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
-        msg += f"📊 <b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+        msg += f"<b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
 
     # Direct Executive Quotes
     quotes = story.get("key_quotes")
@@ -193,7 +193,7 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         except Exception:
             quotes = [quotes]
     if quotes and len(quotes) > 0:
-        msg += f"💬 <b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
+        msg += f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
 
     # Strategic / Engineering Impact
     if isinstance(exec_impact, str):
@@ -203,9 +203,9 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
             exec_impact = None
 
     if isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
-        msg += f"🛠️ <b>ENGINEERING TAKEAWAY:</b>\n{html.escape(str(exec_impact['developer_engineer']))}\n\n"
+        msg += f"<b>ENGINEERING TAKEAWAY:</b>\n{html.escape(str(exec_impact['developer_engineer']))}\n\n"
     elif why:
-        msg += f"💡 <b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
+        msg += f"<b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
 
     # Story Arc Tracker
     arc_timeline = story.get("arc_timeline")
@@ -216,17 +216,17 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
             arc_timeline = []
     if arc_timeline and len(arc_timeline) > 1:
         chapter = story.get("arc_chapter", len(arc_timeline))
-        msg += f"⏳ <b>STORY SAGA:</b> Chapter {chapter} of {len(arc_timeline)}\n"
+        msg += f"<b>STORY SAGA:</b> Chapter {chapter} of {len(arc_timeline)}\n"
         for ch in arc_timeline[-2:]:
             if isinstance(ch, dict):
                 msg += f"   └ <i>{ch.get('date', 'Prior')}: {html.escape(str(ch.get('title', ''))[:50])}...</i>\n"
         msg += "\n"
 
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
-    msg += f"📢 <b>Source:</b> {html.escape(covered_by)}"
+    msg += f"<b>Source:</b> {html.escape(covered_by)}"
     if link:
-        msg += f" &nbsp;|&nbsp; 🔗 <a href='{link}'>Direct Wire Link</a>"
-    msg += "\n🔒 <i>ExtrovertNerd Tech Intelligence</i>"
+        msg += f" &nbsp;|&nbsp; <a href='{link}'>Direct Wire Link</a>"
+    msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
 

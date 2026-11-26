@@ -35,7 +35,7 @@ from report_generator import generate_b2b_executive_report
 
 def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
     print("=" * 65)
-    print(" 🛰️  LAUNCHING LIVE MULTI-CHANNEL TELEGRAM DISPATCH")
+    print(" [EXTROVERTNERD] LAUNCHING LIVE MULTI-CHANNEL TELEGRAM DISPATCH")
     print("=" * 65)
 
     init_vault()
@@ -98,7 +98,7 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
         candidates.sort(key=lambda s: s.get("virality_score", 0), reverse=True)
         top_stories = candidates[:stories_per_channel]
 
-        print(f"📡 Channel: {title} ({ch_id})")
+        print(f"[Channel] {title} ({ch_id})")
         print(f"   Candidate pool: {len(candidates)} | Selected: {len(top_stories)}")
 
         delivered = 0
@@ -118,7 +118,7 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
             ok = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if ok:
                 delivered += 1
-                print(f"   ✅ Posted: {s.get('title')[:55]}...")
+                print(f"   [Posted] {s.get('title')[:55]}...")
             else:
                 print(f"   [-] Failed to post: {s.get('title')[:55]}...")
             time.sleep(1.2)  # Avoid rate limit
@@ -129,23 +129,23 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
     # Also deliver B2B Executive Dossier PDF to VIP Channel
     vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
     if vip_ch:
-        print(f"📄 Delivering Daily Executive Dossier PDF to VIP Channel ({vip_ch})...")
+        print(f"[PDF] Delivering Daily Executive Dossier PDF to VIP Channel ({vip_ch})...")
         try:
             pdf_path = generate_b2b_executive_report()
             caption = (
-                "👑 <b>EXTROVERTNERD VIP EXECUTIVE BRIEFING DOSSIER</b>\n"
+                "<b>[EXTROVERTNERD VIP EXECUTIVE BRIEFING DOSSIER]</b>\n"
                 "───────────────\n"
                 "Proprietary deep-dive intelligence report covering verified milestones, "
                 "venture funding rounds, and zero-day vulnerabilities across the global technology landscape."
             )
             doc_ok = send_telegram_document(vip_ch, pdf_path, caption=caption)
             if doc_ok:
-                print("   ✅ Delivered Executive PDF Dossier to VIP Channel!")
+                print("   [Delivered] Executive PDF Dossier to VIP Channel!")
         except Exception as pdf_err:
             print(f"   [-] PDF dossier delivery notice: {pdf_err}")
 
     print("=" * 65)
-    print(" 🎉 DISPATCH COMPLETE! SUMMARY OF POSTS DELIVERED:")
+    print(" [COMPLETE] SUMMARY OF POSTS DELIVERED:")
     for k, count in stats.items():
         print(f"   • {NICHE_CATALOG[k]['title']}: {count} stories posted")
     print("=" * 65)

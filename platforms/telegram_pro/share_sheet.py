@@ -2,6 +2,7 @@
 ExtrovertNerd Omni-Platform 1-Tap Share Sheet Engine
 Generates pre-formatted, single-tap sharing URLs and keyboards for Telegram,
 Twitter / X, LinkedIn, WhatsApp, and Slack/Discord markdown formats.
+STRICT INSTITUTIONAL DESIGN: Zero emojis, clean institutional brackets.
 """
 
 import urllib.parse
@@ -32,12 +33,12 @@ def build_share_payloads(story: Dict[str, Any]) -> Dict[str, str]:
             pass
 
     # 1. Telegram Chat Share URL
-    tg_text = f"⚡ {title}{metric_str}\n\n{summary[:160]}...\n\nDeep Dive Dossier: {bot_deep_link}"
+    tg_text = f"[{cat.upper()}] {title}{metric_str}\n\n{summary[:160]}...\n\nDeep Dive Dossier: {bot_deep_link}"
     tg_url = f"https://t.me/share/url?url={urllib.parse.quote(link)}&text={urllib.parse.quote(tg_text)}"
 
-    # 2. Twitter / 𝕏 Tweet Intent URL
+    # 2. Twitter / X Tweet Intent URL
     cat_tag = cat.replace(" ", "").replace("&", "")
-    x_text = f"⚡ {title}{metric_str}\n\n{summary[:130]}...\n\nVia @extrovertNerd_news_bot #{cat_tag} #TechNews"
+    x_text = f"[{cat.upper()}] {title}{metric_str}\n\n{summary[:130]}...\n\nVia @extrovertNerd_news_bot #{cat_tag} #TechNews"
     x_url = f"https://twitter.com/intent/tweet?text={urllib.parse.quote(x_text)}&url={urllib.parse.quote(link)}"
 
     # 3. LinkedIn Share URL
@@ -71,19 +72,19 @@ def build_share_sheet_keyboard(story: Dict[str, Any], back_callback: str = "menu
 
     keyboard = [
         [
-            {"text": "📲 Share via Telegram", "url": payloads["telegram_url"]},
-            {"text": "𝕏 Post to Twitter", "url": payloads["twitter_url"]}
+            {"text": "[Share via Telegram]", "url": payloads["telegram_url"]},
+            {"text": "[Post to Twitter / X]", "url": payloads["twitter_url"]}
         ],
         [
-            {"text": "💼 Share on LinkedIn", "url": payloads["linkedin_url"]},
-            {"text": "💬 Share to WhatsApp", "url": payloads["whatsapp_url"]}
+            {"text": "[Share on LinkedIn]", "url": payloads["linkedin_url"]},
+            {"text": "[Share to WhatsApp]", "url": payloads["whatsapp_url"]}
         ],
         [
-            {"text": "📋 Copy Markdown Snippet", "callback_data": f"copy_md_{sid}"},
-            {"text": "🎙️ Audio Briefing", "callback_data": f"play_audio_{sid}"}
+            {"text": "[Copy Markdown Snippet]", "callback_data": f"copy_md_{sid}"},
+            {"text": "[Audio Briefing]", "callback_data": f"play_audio_{sid}"}
         ],
         [
-            {"text": "⬅️ Back", "callback_data": back_callback}
+            {"text": "[Back]", "callback_data": back_callback}
         ]
     ]
 

@@ -2,6 +2,7 @@
 ExtrovertNerd Tailored Channel Formatting & Interactive Action Engine
 Specializes visual layout, extracted metrics, and on-demand analysis triggers
 for each of the 6 specialized Telegram intelligence channels.
+STRICT INSTITUTIONAL DESIGN: Zero emojis, executive typography, Bloomberg/Axios-style brackets.
 """
 
 import os
@@ -15,75 +16,75 @@ from platforms.telegram_pro.share_sheet import build_share_payloads
 
 CHANNEL_PROFILES: Dict[str, Dict[str, Any]] = {
     "STARTUPS_VENTURE": {
-        "header_tag": "💰 <b>STARTUPS & VENTURE WIRE</b>",
-        "day_button": "📊 Day Deal Digest",
-        "month_button": "📈 30-Day VC Flow & Multiples",
+        "header_tag": "<b>[STARTUPS & VENTURE WIRE]</b>",
+        "day_button": "[Day Deal Digest]",
+        "month_button": "[30-Day VC Flow & Multiples]",
         "accent_color": "#10b981",  # Emerald Green
-        "metric_icon": "💰",
+        "metric_icon": "",
         "metric_title": "DEAL & VALUATION METRICS",
-        "section_1_title": "🏢 THE COMPANY & CORE THESIS",
-        "section_2_title": "📊 TRACTION & UNIT ECONOMICS",
-        "section_3_title": "🎯 DISRUPTED INCUMBENTS & COMPETITIVE MOAT",
+        "section_1_title": "THE COMPANY & CORE THESIS",
+        "section_2_title": "TRACTION & UNIT ECONOMICS",
+        "section_3_title": "DISRUPTED INCUMBENTS & COMPETITIVE MOAT",
         "key_focus": "funding"
     },
     "AI_RESEARCH": {
-        "header_tag": "🤖 <b>FRONTIER AI & MODEL DISPATCH</b>",
-        "day_button": "🔬 Day Model Roundup",
-        "month_button": "📊 30-Day Frontier Leaderboard",
+        "header_tag": "<b>[FRONTIER AI & MODEL DISPATCH]</b>",
+        "day_button": "[Day Model Roundup]",
+        "month_button": "[30-Day Frontier Leaderboard]",
         "accent_color": "#818cf8",  # Electric Indigo
-        "metric_icon": "🧠",
+        "metric_icon": "",
         "metric_title": "COMPUTE & BENCHMARK SPECS",
-        "section_1_title": "🧠 ARCHITECTURAL INNOVATION",
-        "section_2_title": "📊 VERIFIED BENCHMARKS vs BASELINES",
-        "section_3_title": "🛠️ DEVELOPER & SERVING FOOTPRINT",
+        "section_1_title": "ARCHITECTURAL INNOVATION",
+        "section_2_title": "VERIFIED BENCHMARKS vs BASELINES",
+        "section_3_title": "DEVELOPER & SERVING FOOTPRINT",
         "key_focus": "ai"
     },
     "CYBER_SECURITY": {
-        "header_tag": "🛡️ <b>CRITICAL CVE & ZERO-DAY RADAR</b>",
-        "day_button": "🚨 Day Threat Matrix",
-        "month_button": "📈 30-Day Vulnerability Report",
+        "header_tag": "<b>[CRITICAL CVE & ZERO-DAY RADAR]</b>",
+        "day_button": "[Day Threat Matrix]",
+        "month_button": "[30-Day Vulnerability Report]",
         "accent_color": "#ef4444",  # Threat Crimson
-        "metric_icon": "⚠️",
+        "metric_icon": "",
         "metric_title": "CVSS & VULNERABILITY METRICS",
-        "section_1_title": "🎯 EXPLOIT MECHANICS & ROOT CAUSE",
-        "section_2_title": "🔍 AFFECTED SYSTEMS & VERSIONS",
-        "section_3_title": "🛡️ IMMEDIATE MITIGATION COMMAND",
+        "section_1_title": "EXPLOIT MECHANICS & ROOT CAUSE",
+        "section_2_title": "AFFECTED SYSTEMS & VERSIONS",
+        "section_3_title": "IMMEDIATE MITIGATION COMMAND",
         "key_focus": "security"
     },
     "DEV_INFRA": {
-        "header_tag": "💻 <b>CLOUD & DEV INFRASTRUCTURE WIRE</b>",
-        "day_button": "💻 Day Dev & OSS Radar",
-        "month_button": "📊 30-Day Stack & Cloud Shift",
+        "header_tag": "<b>[CLOUD & DEV INFRASTRUCTURE WIRE]</b>",
+        "day_button": "[Day Dev & OSS Radar]",
+        "month_button": "[30-Day Stack & Cloud Shift]",
         "accent_color": "#a855f7",  # Hyper Violet
-        "metric_icon": "⚡",
+        "metric_icon": "",
         "metric_title": "STACK & BENCHMARK METRICS",
-        "section_1_title": "⚡ ARCHITECTURAL SHIFT",
-        "section_2_title": "📊 BENCHMARK COMPARISON",
-        "section_3_title": "🛠️ INTEGRATION FOOTPRINT",
+        "section_1_title": "ARCHITECTURAL SHIFT",
+        "section_2_title": "BENCHMARK COMPARISON",
+        "section_3_title": "INTEGRATION FOOTPRINT",
         "key_focus": "dev"
     },
     "DEEPTECH_SPACE": {
-        "header_tag": "🚀 <b>SPACETECH & QUANTUM FRONTIER</b>",
-        "day_button": "🚀 Day Mission Log",
-        "month_button": "🌌 30-Day DeepTech Dossier",
+        "header_tag": "<b>[SPACETECH & QUANTUM FRONTIER]</b>",
+        "day_button": "[Day Mission Log]",
+        "month_button": "[30-Day DeepTech Dossier]",
         "accent_color": "#06b6d4",  # Starlight Cyan
-        "metric_icon": "🔭",
+        "metric_icon": "",
         "metric_title": "MISSION & PHYSICS METRICS",
-        "section_1_title": "🌌 MISSION & TRIAL MILESTONE",
-        "section_2_title": "⚙️ HARDWARE & PROPULSION SPECS",
-        "section_3_title": "🔭 STRATEGIC & CIVILIZATION IMPACT",
+        "section_1_title": "MISSION & TRIAL MILESTONE",
+        "section_2_title": "HARDWARE & PROPULSION SPECS",
+        "section_3_title": "STRATEGIC & CIVILIZATION IMPACT",
         "key_focus": "space"
     },
     "ALL_ACCESS": {
-        "header_tag": "👑 <b>EXTROVERTNERD VIP MASTER RADAR</b>",
-        "day_button": "🌅 Day Master Digest",
-        "month_button": "📑 30-Day Macro Tech Report",
+        "header_tag": "<b>[EXTROVERTNERD VIP MASTER RADAR]</b>",
+        "day_button": "[Day Master Digest]",
+        "month_button": "[30-Day Macro Tech Report]",
         "accent_color": "#f59e0b",  # VIP Gold
-        "metric_icon": "📊",
+        "metric_icon": "",
         "metric_title": "CROSS-DOMAIN METRICS",
-        "section_1_title": "🌐 MACRO CATALYST",
-        "section_2_title": "🎯 CROSS-INDUSTRY RIPPLE EFFECTS",
-        "section_3_title": "💡 EXECUTIVE DECISION IMPERATIVE",
+        "section_1_title": "MACRO CATALYST",
+        "section_2_title": "CROSS-INDUSTRY RIPPLE EFFECTS",
+        "section_3_title": "EXECUTIVE DECISION IMPERATIVE",
         "key_focus": "all"
     }
 }
@@ -95,7 +96,7 @@ def get_profile(channel_key: str) -> Dict[str, Any]:
 
 
 def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]:
-    """Extracts or synthesizes audience-specific metric badges."""
+    """Extracts or synthesizes audience-specific metric badges (clean text, no emojis)."""
     raw_metrics = story.get("metrics") or []
     if isinstance(raw_metrics, str):
         try:
@@ -107,7 +108,6 @@ def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]
     metrics_out = []
 
     if channel_key == "STARTUPS_VENTURE":
-        # Look for funding amounts like $750M, $18B, Series A/B/C/D
         amt_match = re.search(r"\$(\d+(?:\.\d+)?)\s*([BMKbmk])\b", text)
         if amt_match:
             metrics_out.append(f"Deal: ${amt_match.group(1)}{amt_match.group(2).upper()}")
@@ -123,7 +123,6 @@ def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]
             metrics_out = ["Venture Backed", "Active Syndicate", "Growth Stage"]
 
     elif channel_key == "AI_RESEARCH":
-        # Look for parameter size, MoE, benchmarks, FP8
         param_match = re.search(r"\b(\d+B|\d+M)\b", text, re.I)
         if param_match:
             metrics_out.append(f"Scale: {param_match.group(1).upper()}")
@@ -164,7 +163,7 @@ def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]
             metrics_out.append(f"{lat_match.group(1)}: {lat_match.group(2)}")
         stars_match = re.search(r"(\d+(?:\.\d+)?k?)\s*(?:stars|github stars)", text, re.I)
         if stars_match:
-            metrics_out.append(f"GitHub: {stars_match.group(1)} ★")
+            metrics_out.append(f"GitHub: {stars_match.group(1)} Stars")
         if not metrics_out and raw_metrics:
             metrics_out = [str(m) for m in raw_metrics[:3]]
         if not metrics_out:
@@ -195,7 +194,7 @@ def extract_domain_metrics(story: Dict[str, Any], channel_key: str) -> List[str]
 def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS") -> str:
     """
     Renders an audience-tailored executive alert optimized for the specific channel.
-    Formats exact sections required by institutional investors, AI researchers, CISOs, or engineers.
+    Clean typography, zero emojis, Bloomberg/Axios institutional formatting.
     """
     profile = get_profile(channel_key)
     title = story.get("title", "")
@@ -218,7 +217,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     domain_metrics = extract_domain_metrics(story, channel_key)
     if domain_metrics:
         clean_m = [f"<code>{html.escape(str(m))}</code>" for m in domain_metrics]
-        msg += f"{profile['metric_icon']} <b>{profile['metric_title']}:</b>\n{' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+        msg += f"<b>{profile['metric_title']}:</b>\n{' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
 
     # Section 1: The Core Breakthrough / Thesis
     section_1_body = ""
@@ -227,7 +226,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     elif key_devs and isinstance(key_devs, list):
         section_1_body = html.escape(str(key_devs[0]))
     if section_1_body:
-        msg += f"{profile['section_1_title']}:\n{section_1_body}\n\n"
+        msg += f"<b>{profile['section_1_title']}:</b>\n{section_1_body}\n\n"
 
     # Section 2: Technical Specs / Benchmark / Traction
     section_2_body = ""
@@ -236,7 +235,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     elif isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
         section_2_body = html.escape(str(exec_impact["developer_engineer"]))
     if section_2_body:
-        msg += f"{profile['section_2_title']}:\n{section_2_body}\n\n"
+        msg += f"<b>{profile['section_2_title']}:</b>\n{section_2_body}\n\n"
 
     # Section 3: Strategic Impact / Disrupted Incumbents / Mitigation
     section_3_body = ""
@@ -245,7 +244,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     elif why:
         section_3_body = html.escape(why)
     if section_3_body:
-        msg += f"{profile['section_3_title']}:\n{section_3_body}\n\n"
+        msg += f"<b>{profile['section_3_title']}:</b>\n{section_3_body}\n\n"
 
     # Direct Executive Voice
     quotes = story.get("key_quotes")
@@ -255,20 +254,20 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
         except Exception:
             quotes = [quotes]
     if quotes and len(quotes) > 0:
-        msg += f"💬 <b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
+        msg += f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
 
     # Source Wire & ExtrovertNerd Footer
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
-    msg += f"📢 <b>Source:</b> {html.escape(covered_by)}"
+    msg += f"<b>Source:</b> {html.escape(covered_by)}"
     if link:
-        msg += f" &nbsp;|&nbsp; 🔗 <a href='{link}'>Direct Wire Link</a>"
-    msg += "\n🔒 <i>ExtrovertNerd Tech Intelligence</i>"
+        msg += f" &nbsp;|&nbsp; <a href='{link}'>Direct Wire Link</a>"
+    msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
 
 def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCESS") -> Dict[str, Any]:
     """
-    Builds customized inline keyboard for the channel, including:
+    Builds customized inline keyboard for the channel (Zero emojis, clean brackets):
     - 1-Tap button to request entire Day Deal / Threat / Benchmark digest
     - 1-Tap button to request 30-Day Historical Sector Analysis
     - Live community reactions
@@ -294,22 +293,22 @@ def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCES
             {"text": profile["day_button"], "url": day_deep_link},
             {"text": profile["month_button"], "url": month_deep_link}
         ],
-        # Row 2: Live Community Consensus Reactions
+        # Row 2: Live Community Consensus Reactions (Clean brackets)
         [
-            {"text": "🔥 High Signal", "callback_data": f"rx_fire_{sid}"},
-            {"text": "💡 Innovation", "callback_data": f"rx_bulb_{sid}"},
-            {"text": "⚠️ Overhyped", "callback_data": f"rx_hype_{sid}"}
+            {"text": "[High Signal]", "callback_data": f"rx_fire_{sid}"},
+            {"text": "[Breakthrough]", "callback_data": f"rx_bulb_{sid}"},
+            {"text": "[Overhyped]", "callback_data": f"rx_hype_{sid}"}
         ],
         # Row 3: Audio & Instant Multimedia Access
         [
-            {"text": "🎙️ Audio (45s)", "url": audio_deep_link},
-            {"text": "🔬 Deep Dive", "url": story_deep_link},
-            {"text": "🔖 Bookmark", "callback_data": f"bmk_{sid}"}
+            {"text": "[Audio Briefing]", "url": audio_deep_link},
+            {"text": "[Deep Dive Dossier]", "url": story_deep_link},
+            {"text": "[Bookmark]", "callback_data": f"bmk_{sid}"}
         ],
         # Row 4: Omni-Platform Sharing & Direct Source
         [
-            {"text": "🚀 1-Tap Share", "url": share_payloads["telegram_url"]},
-            {"text": "🔗 Source Wire", "url": link}
+            {"text": "[1-Tap Share]", "url": share_payloads["telegram_url"]},
+            {"text": "[Source Wire]", "url": link}
         ]
     ]
 
