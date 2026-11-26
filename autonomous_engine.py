@@ -108,7 +108,8 @@ def update_health_telemetry(cycle_stats: Dict[str, Any]):
             "dispatches_routed": cycle_stats.get("dispatches_routed", 0),
             "subscribers_paged": cycle_stats.get("subscribers_paged", 0),
             "duplicates_prevented": cycle_stats.get("duplicates_prevented", 0),
-            "by_channel": cycle_stats.get("by_channel", {})
+            "by_channel": cycle_stats.get("by_channel", {}),
+            "source_distribution": cycle_stats.get("source_distribution", {})
         }
         with open(HEALTH_FILE, "w", encoding="utf-8") as f:
             json.dump(telemetry, f, indent=2)
@@ -212,6 +213,12 @@ def run_autonomous_cycle(
         alpha_res = run_alpha_tracking_step(enriched)
         stats["alpha_flagged"] = alpha_res["flagged"]
         stats["alpha_confirmed"] = alpha_res["confirmed"]
+
+        src_dist: Dict[str, int] = {}
+        for s in raw_stories:
+            src_name = str(s.get("source", "unknown")).strip() or "unknown"
+            src_dist[src_name] = src_dist.get(src_name, 0) + 1
+        stats["source_distribution"] = src_dist
 
         if not dry_run:
             try:

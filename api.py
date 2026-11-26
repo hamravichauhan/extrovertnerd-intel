@@ -658,6 +658,42 @@ def get_velocity_radar(
     }
 
 
+@app.get("/api/v1/verticals/ai-economics", tags=["Institutional Intelligence"])
+def get_ai_economics_vertical(
+    limit: int = Query(20, ge=1, le=50),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Specialized vertical feed for AI compute, inference economics, and capex."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT * FROM stories
+        WHERE (category LIKE '%AI%' OR title LIKE '%GPU%' OR title LIKE '%inference%' OR title LIKE '%compute%' OR summary LIKE '%tokens/sec%')
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (limit,)).fetchall()
+    conn.close()
+    return {"vertical": "ai_economics", "count": len(rows), "stories": [serialize_story_row(r) for r in rows]}
+
+
+@app.get("/api/v1/verticals/zero-day-radar", tags=["Institutional Intelligence"])
+def get_zero_day_vertical(
+    limit: int = Query(20, ge=1, le=50),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Specialized vertical feed for critical CVEs, CVSS 9.0+, and zero-day exploits."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT * FROM stories
+        WHERE (category LIKE '%SECURITY%' OR category LIKE '%Cybersecurity%' OR metrics LIKE '%CVE-%' OR metrics LIKE '%CVSS%')
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (limit,)).fetchall()
+    conn.close()
+    return {"vertical": "zero_day_radar", "count": len(rows), "stories": [serialize_story_row(r) for r in rows]}
+
+
 # ============================================================
 #  5. AI AGENT TOOL CALLING & MCP SPECIFICATION
 # ============================================================
@@ -920,7 +956,8 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
             "quantity": 1
         }]
 
-    metadata = {"email": email, "tier": "pro"}
+    acq_source = str(payload.get("acquisition_source") or "web").strip().lower()[:40]
+    metadata = {"email": email, "tier": "pro", "acquisition_source": acq_source}
     if telegram_user_id is not None:
         metadata["telegram_user_id"] = str(telegram_user_id)
 
@@ -990,12 +1027,14 @@ async def stripe_webhook(request: Request):
         subscription_id = str(obj.get("subscription") or obj.get("id") or "")
 
         if email or tg_uid:
+            acq_source = str(metadata.get("acquisition_source") or "direct")
             sub = activate_stripe_subscription(
                 user_id=tg_uid,
                 email=email,
                 stripe_customer_id=customer_id,
                 stripe_subscription_id=subscription_id,
-                duration_days=30
+                duration_days=30,
+                acquisition_source=acq_source
             )
             vip_info = {"provisioned": False}
             if tg_uid and event_type == "checkout.session.completed":

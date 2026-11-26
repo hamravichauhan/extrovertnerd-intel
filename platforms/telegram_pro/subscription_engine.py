@@ -37,9 +37,14 @@ def init_subscription_db():
         queries_used_today INTEGER DEFAULT 0,
         last_query_date TEXT,
         expires_at TEXT,
-        created_at TEXT
+        created_at TEXT,
+        acquisition_source TEXT DEFAULT 'direct'
     );
     """)
+    try:
+        cur.execute("ALTER TABLE user_subscriptions ADD COLUMN acquisition_source TEXT DEFAULT 'direct';")
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
     conn.close()
 
@@ -154,7 +159,8 @@ def activate_stripe_subscription(
     email: str,
     stripe_customer_id: str,
     stripe_subscription_id: str = "",
-    duration_days: int = 30
+    duration_days: int = 30,
+    acquisition_source: str = "direct"
 ) -> Dict[str, Any]:
     """Elevates a user to Pro/VIP tier in user_subscriptions upon Stripe checkout completion."""
     init_subscription_db()
@@ -167,21 +173,23 @@ def activate_stripe_subscription(
     exp_str = (now + timedelta(days=duration_days)).strftime("%Y-%m-%d %H:%M:%S")
     today_str = now.strftime("%Y-%m-%d")
     label = email.strip().lower() if email else f"stripe_{stripe_customer_id}"
+    clean_src = (acquisition_source or "direct").strip().lower()[:40]
 
     cur.execute("""
         INSERT INTO user_subscriptions (
             user_id, username, tier, status, stars_invoice_id, stripe_customer_id,
-            queries_used_today, last_query_date, expires_at, created_at
+            queries_used_today, last_query_date, expires_at, created_at, acquisition_source
         )
-        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?)
+        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
             tier = 'pro',
             status = 'active',
             stripe_customer_id = excluded.stripe_customer_id,
             stars_invoice_id = COALESCE(NULLIF(excluded.stars_invoice_id, ''), user_subscriptions.stars_invoice_id),
             expires_at = excluded.expires_at,
-            username = COALESCE(NULLIF(excluded.username, ''), user_subscriptions.username)
-    """, (target_uid, label, stripe_subscription_id, stripe_customer_id, today_str, exp_str, now_str))
+            username = COALESCE(NULLIF(excluded.username, ''), user_subscriptions.username),
+            acquisition_source = COALESCE(NULLIF(excluded.acquisition_source, ''), user_subscriptions.acquisition_source)
+    """, (target_uid, label, stripe_subscription_id, stripe_customer_id, today_str, exp_str, now_str, clean_src))
 
     conn.commit()
     conn.close()

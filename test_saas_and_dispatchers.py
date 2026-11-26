@@ -843,6 +843,50 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_del = self.client.delete(f"/api/v1/webhooks/{wh['id']}", headers={"X-API-Key": "agy_pro_live_778"})
         self.assertEqual(res_del.status_code, 200)
 
+    def test_23_operator_investor_and_vertical_feeds(self):
+        from autonomous_engine import update_health_telemetry, HEALTH_FILE
+
+        # 1. .env.example exists & clean
+        env_ex = os.path.join(BASE_DIR, ".env.example")
+        self.assertTrue(os.path.exists(env_ex))
+        with open(env_ex, "r", encoding="utf-8") as f:
+            env_txt = f.read()
+        self.assertEqual(EMOJI_PATTERN.findall(env_txt), [])
+        self.assertNotIn(FORBIDDEN_KEYWORD, env_txt.lower())
+
+        # 2. Source distribution in health telemetry
+        update_health_telemetry({"status": "SUCCESS", "source_distribution": {"HackerNews": 12, "arXiv": 5}})
+        with open(HEALTH_FILE, "r", encoding="utf-8") as f:
+            health = json.load(f)
+        self.assertEqual(health["source_distribution"]["HackerNews"], 12)
+
+        # 3. Acquisition attribution in investor metrics
+        attr_email = f"attr_{int(time.time())}@extrovertnerd.com"
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
+            self.client.post("/api/v1/billing/webhook", json={
+                "type": "checkout.session.completed",
+                "data": {"object": {
+                    "customer": "cus_attr_1",
+                    "customer_email": attr_email,
+                    "subscription": "sub_attr_1",
+                    "metadata": {"email": attr_email, "acquisition_source": "twitter"}
+                }}
+            })
+        metrics = get_investor_metrics()
+        self.assertIn("attribution_breakdown", metrics)
+        self.assertGreaterEqual(metrics["attribution_breakdown"].get("twitter", 0), 1)
+
+        # 4. Verticalized B2B intelligence feeds
+        self.assertEqual(self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": "agy_free_dev_001"}).status_code, 403)
+        res_ai = self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_ai.status_code, 200)
+        self.assertEqual(res_ai.json()["vertical"], "ai_economics")
+        self.assertGreaterEqual(res_ai.json()["count"], 1)
+
+        res_zd = self.client.get("/api/v1/verticals/zero-day-radar", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(res_zd.status_code, 200)
+        self.assertEqual(res_zd.json()["vertical"], "zero_day_radar")
+
 
 if __name__ == "__main__":
     unittest.main()

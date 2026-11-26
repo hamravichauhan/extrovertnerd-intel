@@ -100,6 +100,18 @@ def get_investor_metrics() -> Dict[str, Any]:
     avg_lead = conn.execute(
         "SELECT AVG(lead_time_hours) FROM pre_viral_signals WHERE mainstream_confirmed = 1"
     ).fetchone()[0]
+
+    attribution: Dict[str, int] = {}
+    try:
+        attr_rows = conn.execute("""
+            SELECT COALESCE(NULLIF(acquisition_source, ''), 'direct') AS src, COUNT(*)
+            FROM user_subscriptions
+            WHERE tier IN ('pro', 'vip', 'enterprise') AND status = 'active'
+            GROUP BY src
+        """).fetchall()
+        attribution = {str(r[0]): int(r[1]) for r in attr_rows}
+    except Exception:
+        attribution = {}
     conn.close()
 
     mrr_usd = round(pro_active * 29.0, 2)
@@ -116,6 +128,7 @@ def get_investor_metrics() -> Dict[str, Any]:
         "cancelled_users": cancelled_users,
         "conversion_pct": conversion_pct,
         "churn_pct": churn_pct,
+        "attribution_breakdown": attribution,
         "pre_viral_alpha": {
             "total_flagged": total_signals,
             "mainstream_confirmed": confirmed_signals,
