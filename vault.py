@@ -201,7 +201,8 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     arc_id = COALESCE(?, arc_id),
                     arc_timeline = COALESCE(?, arc_timeline),
                     metrics = COALESCE(?, metrics),
-                    key_quotes = COALESCE(?, key_quotes)
+                    key_quotes = COALESCE(?, key_quotes),
+                    harvested_at = ?
                 WHERE id = ?
             """, (
                 title, summary,
@@ -210,6 +211,7 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                 key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
                 arc_id, arc_timeline_json,
                 metrics_json, quotes_json,
+                now_iso,
                 sid
             ))
             updated_count += 1

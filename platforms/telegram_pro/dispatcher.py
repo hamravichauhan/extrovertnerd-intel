@@ -272,7 +272,7 @@ def dispatch_high_signal_stories(
             # Auto-generate dynamic dark-mode visual intelligence card if no custom photo
             if not img_path or not os.path.exists(img_path):
                 try:
-                    img_path = generate_briefing_card(s)
+                    img_path = generate_briefing_card(s, channel_key=ch_key)
                 except Exception as e:
                     print(f"[-] Visual card generation notice: {e}")
 

@@ -28,6 +28,7 @@ from platforms.telegram_pro.tailored_formatters import (
     format_tailored_alert,
     build_tailored_keyboard
 )
+from platforms.telegram_pro.visual_card import generate_briefing_card
 from vault import init_vault, save_stories_to_vault
 from report_generator import generate_b2b_executive_report
 
@@ -102,11 +103,16 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
 
         delivered = 0
         for s in top_stories:
-            # Ensure visual exists (photo or procedural graphic)
+            # Ensure visual exists (photo or procedural graphic or tailored visual card)
             ensure_story_visual(s)
             alert_text = format_tailored_alert(s, channel_key=spec_key)
             img_path = s.get("image_path")
             img_url = s.get("image_url") or s.get("lead_image_url")
+            if not img_path or not os.path.exists(img_path):
+                try:
+                    img_path = generate_briefing_card(s, channel_key=spec_key)
+                except Exception:
+                    pass
             kb = build_tailored_keyboard(s, channel_key=spec_key)
 
             ok = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)

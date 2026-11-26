@@ -3,13 +3,15 @@ Automated Test Suite for Tailored Channel Briefings & On-Demand Sector Analysis
 Validates:
 1. Tailored alert formatting for each of the 6 specialized channels.
 2. Tailored inline keyboards with on-demand Day & Month analysis triggers.
-3. On-demand sector analysis engine (Daily Memorandums & 30-Day Historical Trend reports).
-4. Strict brand compliance (100% ExtrovertNerd).
+3. Domain-specific visual social card generation with custom themes.
+4. On-demand sector analysis engine (Daily Memorandums & 30-Day Historical Trend reports).
+5. Strict brand compliance (100% ExtrovertNerd).
 """
 
 import os
 import sys
 import unittest
+from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
@@ -17,8 +19,10 @@ sys.path.insert(0, BASE_DIR)
 from platforms.telegram_pro.tailored_formatters import (
     format_tailored_alert,
     build_tailored_keyboard,
+    extract_domain_metrics,
     CHANNEL_PROFILES
 )
+from platforms.telegram_pro.visual_card import generate_briefing_card
 from analysis_engine import (
     generate_day_analysis,
     generate_month_analysis,
@@ -65,53 +69,88 @@ class TestTailoredChannels(unittest.TestCase):
             self.assertIn("day_button", profile)
             self.assertIn("month_button", profile)
             self.assertIn("metric_title", profile)
+            self.assertIn("section_1_title", profile)
+            self.assertIn("section_2_title", profile)
+            self.assertIn("section_3_title", profile)
 
     def test_02_startups_tailored_format(self):
         alert = format_tailored_alert(self.sample_story, channel_key="STARTUPS_VENTURE")
         self.assertIn("STARTUPS & VENTURE WIRE", alert)
         self.assertIn("DEAL & VALUATION METRICS", alert)
-        self.assertIn("MARKET DISRUPTION & COMPETITIVE SHIFT", alert)
+        self.assertIn("THE COMPANY & CORE THESIS", alert)
+        self.assertIn("DISRUPTED INCUMBENTS & COMPETITIVE MOAT", alert)
         self.assertIn("ExtrovertNerd", alert)
         self.assertNotIn(FORBIDDEN_KEYWORD, alert.lower())
 
     def test_03_cybersecurity_tailored_format(self):
         sec_story = dict(self.sample_story)
         sec_story["category"] = "Cybersecurity & Threats"
+        sec_story["title"] = "Critical OpenSSH RCE Zero-Day Disclosed with CVSS 9.8 Score"
         sec_story["metrics"] = ["CVSS 9.8 Critical", "CVE-2026-9911", "Zero-Day"]
         alert = format_tailored_alert(sec_story, channel_key="CYBER_SECURITY")
         self.assertIn("CRITICAL CVE & ZERO-DAY RADAR", alert)
         self.assertIn("CVSS & VULNERABILITY METRICS", alert)
-        self.assertIn("DEFENSE & MITIGATION ACTION", alert)
+        self.assertIn("EXPLOIT MECHANICS & ROOT CAUSE", alert)
         self.assertNotIn(FORBIDDEN_KEYWORD, alert.lower())
 
     def test_04_ai_tailored_format(self):
         ai_story = dict(self.sample_story)
         ai_story["category"] = "AI & Innovation"
+        ai_story["title"] = "DeepSeek-V3 671B MoE Architecture Released with FP8 Inference"
         ai_story["metrics"] = ["671B Parameters", "FP8 Scaling", "70% Latency Cut"]
         alert = format_tailored_alert(ai_story, channel_key="AI_RESEARCH")
         self.assertIn("FRONTIER AI & MODEL DISPATCH", alert)
         self.assertIn("COMPUTE & BENCHMARK SPECS", alert)
+        self.assertIn("ARCHITECTURAL INNOVATION", alert)
         self.assertNotIn(FORBIDDEN_KEYWORD, alert.lower())
 
-    def test_05_tailored_keyboards(self):
+    def test_05_dev_infra_tailored_format(self):
+        dev_story = dict(self.sample_story)
+        dev_story["category"] = "Dev & Infrastructure"
+        dev_story["title"] = "Rust-based eBPF Network Proxy Slashes p99 Latency to 1.2ms"
+        dev_story["metrics"] = ["Rust / eBPF", "p99 1.2ms", "+3500 Stars"]
+        alert = format_tailored_alert(dev_story, channel_key="DEV_INFRA")
+        self.assertIn("CLOUD & DEV INFRASTRUCTURE WIRE", alert)
+        self.assertIn("STACK & BENCHMARK METRICS", alert)
+        self.assertIn("ARCHITECTURAL SHIFT", alert)
+        self.assertNotIn(FORBIDDEN_KEYWORD, alert.lower())
+
+    def test_06_space_tailored_format(self):
+        space_story = dict(self.sample_story)
+        space_story["category"] = "Space & Deep Tech"
+        space_story["title"] = "SpaceX Starship Completes Orbital Insertion with 150t Payload"
+        space_story["metrics"] = ["Orbit: LEO", "150 Metric Tons", "Starship"]
+        alert = format_tailored_alert(space_story, channel_key="DEEPTECH_SPACE")
+        self.assertIn("SPACETECH & QUANTUM FRONTIER", alert)
+        self.assertIn("MISSION & PHYSICS METRICS", alert)
+        self.assertIn("MISSION & TRIAL MILESTONE", alert)
+        self.assertNotIn(FORBIDDEN_KEYWORD, alert.lower())
+
+    def test_07_tailored_keyboards(self):
         for key in CHANNEL_PROFILES:
             kb = build_tailored_keyboard(self.sample_story, channel_key=key)
             self.assertIn("inline_keyboard", kb)
             row_0 = kb["inline_keyboard"][0]
             self.assertEqual(len(row_0), 2)
-            # Verify deep links contain req_day_ and req_month_
             day_btn, month_btn = row_0[0], row_0[1]
             self.assertIn("req_day_", day_btn["url"])
             self.assertIn("req_month_", month_btn["url"])
 
-    def test_06_on_demand_day_analysis(self):
+    def test_08_domain_visual_cards(self):
+        for key in ["STARTUPS_VENTURE", "AI_RESEARCH", "CYBER_SECURITY", "DEV_INFRA", "DEEPTECH_SPACE", "ALL_ACCESS"]:
+            card_path = generate_briefing_card(self.sample_story, channel_key=key)
+            self.assertTrue(os.path.exists(card_path))
+            with Image.open(card_path) as img:
+                self.assertEqual(img.size, (1200, 675))
+
+    def test_09_on_demand_day_analysis(self):
         for key in ["STARTUPS_VENTURE", "AI_RESEARCH", "CYBER_SECURITY", "DEV_INFRA", "DEEPTECH_SPACE", "ALL_ACCESS"]:
             report = generate_day_analysis(key)
             self.assertIn("EXTROVERTNERD", report)
             self.assertGreater(len(report), 150)
             self.assertNotIn(FORBIDDEN_KEYWORD, report.lower())
 
-    def test_07_on_demand_month_analysis(self):
+    def test_10_on_demand_month_analysis(self):
         for key in ["STARTUPS_VENTURE", "AI_RESEARCH", "CYBER_SECURITY", "ALL_ACCESS"]:
             report = generate_month_analysis(key)
             self.assertIn("EXTROVERTNERD", report)
