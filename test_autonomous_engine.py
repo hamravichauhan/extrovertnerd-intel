@@ -68,6 +68,7 @@ class TestAutonomousEngine(unittest.TestCase):
 
     def test_01_dispatch_ledger_deduplication(self):
         """Verify that stories are flagged and skipped once dispatched to a channel."""
+        from unittest.mock import patch
         ch_id = "-1006005008462"
         # Initially not dispatched
         self.assertFalse(is_story_dispatched(self.test_sid, ch_id))
@@ -77,7 +78,8 @@ class TestAutonomousEngine(unittest.TestCase):
         self.assertTrue(is_story_dispatched(self.test_sid, ch_id))
 
         # Dispatch call must skip as duplicate
-        stats = dispatch_high_signal_stories([self.sample_story], min_score=50)
+        with patch("platforms.telegram_pro.dispatcher.get_channel_for_category", return_value=ch_id):
+            stats = dispatch_high_signal_stories([self.sample_story], min_score=50)
         self.assertEqual(stats["skipped_duplicate"], 1)
 
     def test_02_pager_alert_formatting_and_zero_emojis(self):

@@ -675,6 +675,42 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertIn("handlePdfClick", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])
 
+    def test_19_mcp_jsonrpc_seo_permalink_legal_and_alpha(self):
+        # 1. Live POST /mcp JSON-RPC 2.0
+        res_init = self.client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
+        self.assertEqual(res_init.status_code, 200)
+        self.assertEqual(res_init.json()["result"]["serverInfo"]["name"], "extrovertnerd-intelligence")
+
+        res_call = self.client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search_tech_vault", "arguments": {"query": "Cerebras"}}},
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
+        self.assertEqual(res_call.status_code, 200)
+        self.assertIn("Cerebras", res_call.json()["result"]["content"][0]["text"])
+
+        # 2. SEO Story Permalink + Legal pages (zero emojis)
+        for path in (f"/story/{self.test_story_id}", "/terms", "/privacy"):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(EMOJI_PATTERN.findall(r.text), [])
+
+        # 3. Autonomous alpha tracking & admin failure alert
+        from autonomous_engine import run_alpha_tracking_step, notify_admin_failure
+        with patch("autonomous_engine.compute_trend_velocity", return_value=[{"keyword": "cerebras", "velocity_ratio": 3.5}]):
+            alpha_res = run_alpha_tracking_step([{"title": "Cerebras WSE-4", "source": "TechCrunch", "primary_entity": "Cerebras"}])
+            self.assertGreaterEqual(alpha_res["flagged"], 1)
+            self.assertGreaterEqual(alpha_res["confirmed"], 1)
+
+        with patch.dict(os.environ, {"TELEGRAM_PRO_BOT_TOKEN": "123:ABC", "TELEGRAM_ADMIN_CHAT_ID": "999"}, clear=False):
+            with patch("requests.post") as m_post:
+                notify_admin_failure("Simulated test failure")
+                m_post.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

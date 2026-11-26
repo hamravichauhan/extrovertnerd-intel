@@ -102,6 +102,7 @@ from platforms.telegram_pro.subscription_engine import (
 from platforms.telegram_pro.terminal_features import (
     set_user_role,
     get_user_role,
+    format_role_takeaway,
     format_contrarian_radar,
     format_weekly_recap,
     format_cross_story_brief_tg,
@@ -625,10 +626,17 @@ def handle_paged_top(
     r = dict(rows[page])
     sid = str(r["id"])
 
-    # Render body according to perspective
+    # Render body according to perspective + user role lens
     msg_body = render_briefing_perspective(r, perspective=perspective)
+    role_block = ""
+    try:
+        u_role = get_user_role(int(chat_id))
+        if u_role and u_role != "general":
+            role_block = f"\n\n<b>{html.escape(format_role_takeaway(r, u_role))}</b>"
+    except Exception:
+        pass
     header_line = f"<b>STORY [{page + 1} / {total}]</b> &nbsp;|&nbsp; <i>Perspective: {perspective.upper()}</i>\n\n"
-    full_msg = header_line + msg_body
+    full_msg = header_line + msg_body + role_block
 
     # Navigation indices
     prev_idx = page - 1 if page > 0 else total - 1
@@ -709,15 +717,19 @@ def handle_daily_briefing(chat_id: Any):
     )
 
     buttons = []
-    num_emojis = ["1⃣", "2⃣", "3⃣", "4⃣", "5⃣"]
+    num_tags = ["[1]", "[2]", "[3]", "[4]", "[5]"]
+    try:
+        u_role = get_user_role(int(chat_id))
+    except Exception:
+        u_role = "general"
 
     for idx, r in enumerate(rows):
-        emoji = num_emojis[idx] if idx < len(num_emojis) else f"#{idx+1}"
+        tag = num_tags[idx] if idx < len(num_tags) else f"[{idx+1}]"
         cat = r["category"]
         title = html.escape(r["title"])
         score = r["virality_score"]
 
-        msg += f"{emoji} <b>[{cat}]</b>\n"
+        msg += f"{tag} <b>[{cat}]</b>\n"
         msg += f"<b>{title}</b>\n"
         if r["metrics"]:
             try:
@@ -726,9 +738,11 @@ def handle_daily_briefing(chat_id: Any):
                     msg += f"    <code>{', '.join(m_list[:3])}</code>\n"
             except Exception:
                 pass
+        if u_role and u_role != "general":
+            msg += f"   <i>{html.escape(format_role_takeaway(dict(r), u_role)[:140])}</i>\n"
         msg += f"   <i>Signal: {score}/100 | {r['source']}</i>\n\n"
 
-        buttons.append([{"text": f"{emoji} Read: {title[:32]}...", "callback_data": f"page_top_{idx}_scan"}])
+        buttons.append([{"text": f"{tag} Read: {title[:32]}...", "callback_data": f"page_top_{idx}_scan"}])
 
     buttons.append([
         {"text": "[Flip Through Deck]", "callback_data": "page_top_0_scan"},

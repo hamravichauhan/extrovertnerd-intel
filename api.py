@@ -1,5 +1,6 @@
 import os
 import re
+import html as html_lib
 import hmac
 import time
 import json
@@ -607,6 +608,57 @@ def get_mcp_tool_schema():
     }
 
 
+@app.post("/mcp", tags=["AI Agents & MCP"])
+@app.post("/api/v1/mcp", tags=["AI Agents & MCP"], include_in_schema=False)
+def mcp_jsonrpc_endpoint(
+    payload: Dict[str, Any],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Live JSON-RPC 2.0 MCP Server supporting initialize, tools/list, and tools/call."""
+    rpc_id = payload.get("id")
+    method = str(payload.get("method", ""))
+    params = payload.get("params") or {}
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "serverInfo": {"name": "extrovertnerd-intelligence", "version": "2.6.0"},
+                "capabilities": {"tools": {}}
+            }
+        }
+
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": rpc_id, "result": get_mcp_tool_schema()}
+
+    if method == "tools/call":
+        tool_name = str(params.get("name", ""))
+        args = params.get("arguments") or {}
+        if tool_name == "get_breaking_tech_radar":
+            res_data = get_top_stories(limit=int(args.get("limit", 10)), domain=args.get("domain"), min_score=50, auth=auth)
+        elif tool_name == "search_tech_vault":
+            res_data = search_stories(q=str(args.get("query", "")), limit=10, auth=auth)
+        elif tool_name == "get_story_arc_timeline":
+            res_data = get_arc_detail(arc_id=str(args.get("arc_id", "")), auth=auth)
+        elif tool_name == "get_funding_and_cve_metrics":
+            m_type = str(args.get("type", "funding")).lower()
+            res_data = get_security_cves(limit=15, auth=auth) if m_type == "security" else get_funding_deals(limit=15, auth=auth)
+        else:
+            return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"}}
+
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(res_data, indent=2)}]
+            }
+        }
+
+    return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
+
+
 # ============================================================
 #  6. ADMIN OPERATIONS & BACKGROUND PIPELINE TRIGGER
 # ============================================================
@@ -1189,6 +1241,82 @@ def web_dashboard(request: Request):
             "stories": top_stories
         }
     )
+
+
+@app.get("/story/{story_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
+def public_story_permalink(story_id: str):
+    """SEO-friendly shareable story permalink with OpenGraph metadata."""
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM stories WHERE id = ? LIMIT 1", (story_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Story not found.")
+    s = serialize_story_row(row)
+    title_esc = html_lib.escape(str(s.get("title", "ExtrovertNerd Intelligence")))
+    summary_esc = html_lib.escape(str(s.get("summary", "")))
+    why_esc = html_lib.escape(str(s.get("why_it_matters", "")))
+    cat_esc = html_lib.escape(str(s.get("category", "TECH")))
+    src_esc = html_lib.escape(str(s.get("source", "Verified")))
+    metrics_html = " | ".join(html_lib.escape(str(m)) for m in s.get("metrics", [])[:5])
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title_esc} | ExtrovertNerd Tech Intelligence</title>
+    <meta property="og:title" content="{title_esc}">
+    <meta property="og:description" content="{summary_esc[:200]}">
+    <meta property="og:type" content="article">
+    <style>
+        body {{ background:#0b0f19; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px; }}
+        .wrap {{ max-width:820px; margin:0 auto; background:#131b2e; border:1px solid #1e293b; border-radius:10px; padding:28px; }}
+        .meta {{ font-family:ui-monospace,monospace; font-size:0.82rem; color:#38bdf8; margin-bottom:12px; }}
+        h1 {{ margin:0 0 14px 0; font-size:1.6rem; color:#fff; }}
+        p {{ color:#cbd5e1; line-height:1.6; }}
+        .why {{ background:#082f49; border-left:3px solid #38bdf8; padding:12px 16px; border-radius:4px; margin:16px 0; }}
+        .actions {{ display:flex; gap:12px; flex-wrap:wrap; margin-top:22px; }}
+        a.btn {{ background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; padding:9px 14px; border-radius:6px; text-decoration:none; font-weight:600; font-size:0.85rem; }}
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="meta">[{cat_esc}] | SCORE: {s.get('virality_score', 0)}/100 | SOURCE: {src_esc}</div>
+        <h1>{title_esc}</h1>
+        <p>{summary_esc}</p>
+        {f'<p class="meta">[METRICS] {metrics_html}</p>' if metrics_html else ''}
+        {f'<div class="why"><strong>STRATEGIC IMPACT:</strong> {why_esc}</div>' if why_esc else ''}
+        <div class="actions">
+            <a class="btn" href="{s.get('link', '#')}" target="_blank" rel="noopener">[READ ORIGINAL SOURCE]</a>
+            <a class="btn" href="/api/v1/stories/sample/pdf">[PREVIEW SAMPLE PDF]</a>
+            <a class="btn" href="/">[BACK TO TERMINAL]</a>
+        </div>
+    </div>
+</body>
+</html>"""
+
+
+@app.get("/terms", response_class=HTMLResponse, tags=["Web Dashboard"])
+def terms_of_service():
+    """Institutional Terms of Service & Source Attribution Policy."""
+    return """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Terms of Service | ExtrovertNerd</title>
+<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
+<body><h1>ExtrovertNerd Tech Intelligence - Terms of Service</h1>
+<p>ExtrovertNerd provides autonomous technology intelligence, synthesis, and quantitative metric extraction. All original reporting remains the property of its respective publishers and is linked directly for attribution.</p>
+<h2>Subscriptions &amp; Billing</h2>
+<p>Pro memberships ($29.00 USD/month via Stripe or 500 Telegram Stars) grant 30-day access to institutional capabilities and may be cancelled anytime via the Stripe Billing Portal.</p>
+<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
+
+
+@app.get("/privacy", response_class=HTMLResponse, tags=["Web Dashboard"])
+def privacy_policy():
+    """Privacy Policy for ExtrovertNerd Tech Intelligence."""
+    return """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Privacy Policy | ExtrovertNerd</title>
+<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
+<body><h1>ExtrovertNerd Tech Intelligence - Privacy Policy</h1>
+<p>We collect only the minimum subscriber data required to deliver briefings, process Stripe/Telegram Stars entitlements, and enforce API rate limits. Payment card details are handled exclusively by Stripe and Telegram.</p>
+<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
 
 
 if __name__ == "__main__":
