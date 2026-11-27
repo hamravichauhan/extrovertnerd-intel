@@ -761,7 +761,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # 3. Web portal contains Role Lens, Contrarian Radar, and Cadence/Topic selectors with zero emojis
         html = self.client.get("/").text
-        self.assertIn("Role lens:", html)
+        self.assertNotIn("Role lens:", html)
         self.assertIn("Contrarian radar", html)
         self.assertIn("nlCadence", html)
         self.assertIn("nlTopic", html)

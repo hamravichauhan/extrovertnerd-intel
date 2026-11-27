@@ -14,7 +14,7 @@
     <div class="velocity-title"><i class="status-dot"></i> <span>PRE-VIRAL VELOCITY</span></div>
     <div class="velocity-items">
         {% for t in trends %}
-        <span class="velocity-item"><span>{{ t.keyword }}</span><strong>{{ t.velocity_ratio }}<small>x</small></strong></span>
+        <a href="/?q={{ t.keyword|urlencode }}" class="velocity-item" title="Search vault for {{ t.keyword }}"><span>{{ t.keyword }}</span><strong>{{ t.velocity_ratio }}<small>x</small></strong></a>
         {% else %}
         <span class="velocity-item"><span>Live streams</span><strong>ACTIVE</strong></span>
         {% endfor %}

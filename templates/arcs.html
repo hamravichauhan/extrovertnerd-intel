@@ -10,7 +10,15 @@
     <p>Multi-chapter chronological sagas linking breaking updates to historical context across AI, security, infrastructure, and venture.</p>
 </div>
 
-<div class="story-grid" style="margin-bottom: 64px;">
+<div style="display:flex; gap:12px; align-items:center; margin-bottom: 24px; flex-wrap:wrap;">
+    <form class="vault-search" style="flex:1; min-width:260px;" onsubmit="event.preventDefault(); filterArcs();">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input type="text" id="arcFilterInput" placeholder="Filter story arcs by company, topic, or source..." oninput="filterArcs()" aria-label="Filter story arcs">
+    </form>
+    <span class="mono muted" id="arcCountBadge" style="font-size:12px;">{{ arcs|length }} active arcs</span>
+</div>
+
+<div class="story-grid" id="arcsGrid" style="margin-bottom: 64px;">
     {% for arc in arcs %}
     <article class="story-card" id="arc-{{ arc.arc_id }}" style="padding:24px; gap:14px;">
         <div class="story-badges">
@@ -20,14 +28,19 @@
         <h3>{{ arc.arc_title }}</h3>
         <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
             {% for ch in arc.timeline %}
-            <div style="font-size:12px; color:var(--muted); border-left:2px solid var(--line); padding-left:10px;">
-                <span class="mono" style="font-size:10px;">{{ ch.date or 'Recent' }}</span> · <strong style="color:var(--ink);">{{ ch.source or 'Wire' }}</strong> — {{ ch.title or '' }}
+            <div style="font-size:12.5px; color:var(--muted); border-left:2px solid {% if loop.last %}var(--accent){% else %}var(--line){% endif %}; padding-left:10px;">
+                <span class="mono" style="font-size:10.5px;">CH {{ loop.index }} · {{ ch.date or 'Recent' }}</span> · <strong style="color:var(--ink);">{{ ch.source or 'Wire' }}</strong> —
+                {% if ch.story_id %}
+                <a href="/story/{{ ch.story_id }}" style="color:var(--ink); text-decoration:underline; text-underline-offset:2px;">{{ ch.title or '' }}</a>
+                {% else %}
+                {{ ch.title or '' }}
+                {% endif %}
             </div>
             {% endfor %}
         </div>
         <div class="story-actions" style="margin-top:auto;">
             <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
-                Refresh timeline
+                View full timeline
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
             </button>
         </div>
@@ -36,4 +49,20 @@
     <article class="story-card" style="padding:24px;"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
     {% endfor %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function filterArcs() {
+        const q = (document.getElementById('arcFilterInput').value || '').toLowerCase().trim();
+        let shown = 0;
+        document.querySelectorAll('#arcsGrid .story-card').forEach(card => {
+            const match = !q || card.innerText.toLowerCase().includes(q);
+            card.style.display = match ? '' : 'none';
+            if (match) shown += 1;
+        });
+        const badge = document.getElementById('arcCountBadge');
+        if (badge) badge.textContent = `${shown} active arcs`;
+    }
+</script>
 {% endblock %}

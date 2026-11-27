@@ -487,9 +487,20 @@ def _is_ultra_request(request: Request) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _get_client_ip(request: Request) -> str:
+    """Extracts client IP cleanly, respecting proxy headers when present."""
+    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    xri = (request.headers.get("x-real-ip") or "").strip()
+    if xff:
+        return xff[:64]
+    if xri:
+        return xri[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def _check_and_consume_free_daily_pdf(request: Request) -> bool:
     """Allows 1 free story PDF download per IP per UTC day. Returns True if allowed, False if limit reached."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn = get_db_connection()
     conn.execute("""
@@ -1100,23 +1111,30 @@ def newsletter_subscribe(payload: Dict[str, Any], request: Request):
     email = str(payload.get("email", "")).strip()
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Invalid email address.")
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     _check_endpoint_rate_limit(f"nl_sub:{client_ip}", max_calls=15, window_seconds=60)
-    cadence = str(payload.get("cadence", "daily")).strip().lower()
-    if cadence not in ("daily", "weekly"):
-        cadence = "daily"
+    requested_cadence = str(payload.get("cadence", "weekly")).strip().lower()
+    if requested_cadence not in ("daily", "weekly"):
+        requested_cadence = "weekly"
+    is_paid = bool(_is_pro_request(request))
+    cadence = requested_cadence if is_paid else "weekly"
     topics = payload.get("topics") or ["ALL"]
     if isinstance(topics, str):
         topics = [topics]
     from vault import save_subscriber
     success = save_subscriber(email, cadence=cadence, topics=topics)
     if success:
+        msg = (
+            "Subscribed to Weekly recap (Daily brief requires Pro or Ultra)."
+            if (requested_cadence == "daily" and not is_paid)
+            else f"Successfully subscribed to {cadence} intelligence brief."
+        )
         return {
             "status": "subscribed",
             "email": email,
             "cadence": cadence,
             "topics": topics,
-            "message": "Successfully subscribed to The Daily Byte."
+            "message": msg
         }
     else:
         raise HTTPException(status_code=500, detail="Subscription failed.")
@@ -1407,6 +1425,15 @@ def verify_magic_link(token: str, request: Request):
         raise HTTPException(status_code=401, detail="Magic link already used or expired.")
 
     email = data["email"]
+    try:
+        conn = get_db_connection()
+        exists = conn.execute("SELECT 1 FROM subscribers WHERE LOWER(email) = ? LIMIT 1", (email.lower(),)).fetchone()
+        conn.close()
+        if not exists:
+            from vault import save_subscriber
+            save_subscriber(email, cadence="weekly", topics=["ALL"])
+    except Exception:
+        pass
     session_token = _sign_token({"type": "session", "email": email, "exp": int(time.time()) + 86400 * 7})
     if "application/json" in request.headers.get("accept", ""):
         res = JSONResponse({"status": "authenticated", "email": email})
