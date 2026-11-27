@@ -7,7 +7,12 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 # The central gateway bot token
-TELEGRAM_PRO_BOT_TOKEN = os.getenv("TELEGRAM_PRO_BOT_TOKEN", "").strip()
+TELEGRAM_PRO_BOT_TOKEN = (
+    os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+    or os.getenv("TELEGRAM_BOT_TOKEN")
+    or os.getenv("ELEGRAM_BOT_TOKEN")
+    or ""
+).strip()
 
 # Default pricing tiers per month (in USD or Telegram Stars)
 # 1 Telegram Star = $0.02, so 500 Stars = $10, 750 Stars = $15

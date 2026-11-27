@@ -130,7 +130,12 @@ async def lifespan(_app: FastAPI):
         threading.Thread(target=_seed_vault, daemon=True).start()
 
     # Start Telegram Interactive Bot Polling in background daemon thread
-    bot_token = (os.getenv("TELEGRAM_PRO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    bot_token = (
+        os.getenv("TELEGRAM_BOT_TOKEN")
+        or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+        or os.getenv("ELEGRAM_BOT_TOKEN")
+        or ""
+    ).strip()
     if bot_token and os.getenv("ENABLE_BOT_SERVICE", "true").lower() in ("true", "1"):
         import threading
         def _start_bot():
@@ -374,7 +379,11 @@ def api_health():
                 "categories": len(stats.get("categories", {}))
             },
             "telegram": {
-                "bot_token_configured": bool(os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_PRO_BOT_TOKEN")),
+                "bot_token_configured": bool(
+                    os.getenv("TELEGRAM_BOT_TOKEN")
+                    or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+                    or os.getenv("ELEGRAM_BOT_TOKEN")
+                ),
                 "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP"))
             }
         }
