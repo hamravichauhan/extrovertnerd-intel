@@ -10,6 +10,7 @@ import os
 import hmac
 import time
 import json
+import socket
 import hashlib
 import secrets
 import ipaddress
@@ -39,27 +40,53 @@ def init_webhooks_table():
     conn.close()
 
 
+def _is_disallowed_ip(ip_obj: ipaddress._BaseAddress, is_prod: bool) -> bool:
+    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified:
+        return True
+    if is_prod and (ip_obj.is_private or ip_obj.is_loopback):
+        return True
+    return False
+
+
 def validate_webhook_url(url: str) -> str:
-    """Validates webhook target URL and blocks private/metadata SSRF targets."""
+    """Validates webhook target URL and blocks private/metadata SSRF targets and DNS-rebound hosts."""
     clean = str(url or "").strip()
     parsed = urllib.parse.urlparse(clean)
+    is_prod = os.getenv("ENV", "dev").lower() == "production"
     if parsed.scheme not in ("https", "http"):
         raise ValueError("Webhook URL must use https:// (or http:// in dev).")
-    if os.getenv("ENV", "dev").lower() == "production" and parsed.scheme != "https":
+    if is_prod and parsed.scheme != "https":
         raise ValueError("Production webhooks require https://.")
 
     host = (parsed.hostname or "").strip().lower()
     if not host:
         raise ValueError("Webhook URL missing hostname.")
-    if host in ("169.254.169.254", "metadata.google.internal"):
-        raise ValueError("Metadata endpoints are not allowed.")
+    if host in ("169.254.169.254", "metadata.google.internal", "metadata.azure.internal") or host.endswith((".internal", ".local")):
+        raise ValueError("Metadata and internal endpoints are not allowed.")
+    if is_prod and host in ("localhost", "localhost.localdomain"):
+        raise ValueError("Private/internal IP addresses are not allowed for webhooks.")
+
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_link_local or (os.getenv("ENV", "dev").lower() == "production" and (ip.is_private or ip.is_loopback)):
+        if _is_disallowed_ip(ip, is_prod):
             raise ValueError("Private/internal IP addresses are not allowed for webhooks.")
     except ValueError as ve:
         if "not allowed" in str(ve):
             raise
+        # Hostname provided: resolve DNS and block disallowed IPs
+        try:
+            infos = socket.getaddrinfo(host, None)
+            for info in infos:
+                resolved_ip = info[4][0]
+                ip_obj = ipaddress.ip_address(resolved_ip)
+                if _is_disallowed_ip(ip_obj, is_prod):
+                    raise ValueError("Private/internal IP addresses are not allowed for webhooks.")
+        except ValueError as dns_ve:
+            if "not allowed" in str(dns_ve):
+                raise
+        except socket.gaierror:
+            if is_prod:
+                raise ValueError("Webhook hostname could not be resolved.")
     return clean
 
 
@@ -163,6 +190,7 @@ def dispatch_webhooks_for_stories(stories: List[Dict[str, Any]]) -> Dict[str, in
         }, default=str).encode("utf-8")
         sig_header = sign_webhook_payload(body_bytes, hook["secret"])
         try:
+            validate_webhook_url(hook["url"])
             res = requests.post(
                 hook["url"],
                 data=body_bytes,
@@ -170,7 +198,8 @@ def dispatch_webhooks_for_stories(stories: List[Dict[str, Any]]) -> Dict[str, in
                     "Content-Type": "application/json",
                     "X-ExtrovertNerd-Signature": sig_header
                 },
-                timeout=8
+                timeout=8,
+                allow_redirects=False
             )
             if 200 <= res.status_code < 300:
                 delivered += 1

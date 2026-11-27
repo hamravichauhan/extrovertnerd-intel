@@ -888,5 +888,57 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertEqual(res_zd.json()["vertical"], "zero_day_radar")
 
 
+    def test_21_cloudflare_security_audit_hardening(self):
+        """Regression tests for Cloudflare Security Audit findings: open redirect, host poisoning, single-use magic-link, CSRF, SSRF."""
+        # 1. Open redirect blocked on Stripe checkout
+        res_redir = self.client.post(
+            "/api/v1/billing/checkout",
+            json={"email": "safe@extrovertnerd.com", "success_url": "https://evil.com/phish"}
+        )
+        self.assertEqual(res_redir.status_code, 400)
+
+        # 2. Host header poisoning prevented when PUBLIC_PORTAL_URL is configured + single-use magic link jti
+        sec_email = f"sec_{int(time.time())}@extrovertnerd.com"
+        with patch.dict(os.environ, {
+            "PUBLIC_PORTAL_URL": "https://extrovertnerd.com",
+            "ALLOW_DEV_MAGIC_LINK": "true",
+            "ENV": "dev"
+        }, clear=False):
+            res_ml = self.client.post(
+                "/api/v1/auth/magic-link",
+                json={"email": sec_email},
+                headers={"Host": "evil.com"}
+            )
+            self.assertEqual(res_ml.status_code, 200)
+            magic_url = res_ml.json()["magic_link"]
+            self.assertTrue(magic_url.startswith("https://extrovertnerd.com/api/v1/auth/verify?token="))
+            token = magic_url.split("token=")[1]
+
+        # First verification succeeds; second verification (replay) is rejected
+        res_v1 = self.client.get(f"/api/v1/auth/verify?token={token}", headers={"Accept": "application/json"})
+        self.assertEqual(res_v1.status_code, 200)
+        res_v2 = self.client.get(f"/api/v1/auth/verify?token={token}", headers={"Accept": "application/json"})
+        self.assertEqual(res_v2.status_code, 401)
+
+        # 3. Cross-origin CSRF blocked on cookie-authenticated portal mutation
+        res_csrf = self.client.post(
+            f"/api/v1/portal/bookmarks/{self.test_story_id}",
+            headers={"Origin": "https://evil.com"}
+        )
+        self.assertEqual(res_csrf.status_code, 403)
+
+        # 4. Internal/metadata hostname SSRF blocked in webhook registration
+        res_ssrf_internal = self.client.post(
+            "/api/v1/webhooks",
+            json={"url": "http://metadata.internal/latest/meta-data/"},
+            headers={"X-API-Key": "agy_pro_live_778"}
+        )
+        self.assertEqual(res_ssrf_internal.status_code, 400)
+
+        # 5. CSP frame-ancestors header present
+        res_home = self.client.get("/")
+        self.assertEqual(res_home.headers.get("Content-Security-Policy"), "frame-ancestors 'none'")
+
+
 if __name__ == "__main__":
     unittest.main()

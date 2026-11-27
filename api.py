@@ -10,6 +10,7 @@ import base64
 import hashlib
 import secrets
 import sqlite3
+import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
@@ -123,15 +124,21 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-_ALLOWED_ORIGINS = [
-    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
-] or ["*"]
+_RAW_ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "").strip()
+if _RAW_ALLOWED_ORIGINS:
+    _ALLOWED_ORIGINS = [o.strip() for o in _RAW_ALLOWED_ORIGINS.split(",") if o.strip()]
+elif os.getenv("ENV", "dev").lower() == "production" and os.getenv("PUBLIC_PORTAL_URL", "").strip():
+    _ALLOWED_ORIGINS = [os.getenv("PUBLIC_PORTAL_URL", "").strip().rstrip("/")]
+else:
+    _ALLOWED_ORIGINS = ["*"]
 
-# Enable CORS for external web frontend integration
+_ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
+
+# Enable CORS with strict credentialed-origin rule (never wildcard + credentials)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -144,6 +151,9 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if os.getenv("ENV", "dev").lower() == "production":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if key:
         quota = get_key_quota_info(key)
@@ -190,6 +200,71 @@ def _sanitize_http_url(url: Any, fallback: str = "") -> str:
     if s.lower().startswith(("http://", "https://")):
         return s
     return fallback
+
+
+def _resolve_public_base_url(request: Request) -> str:
+    """Returns canonical portal base URL without trusting arbitrary Host headers in production."""
+    configured = os.getenv("PUBLIC_PORTAL_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    if os.getenv("ENV", "dev").lower() == "production":
+        return "https://extrovertnerd.com"
+    return str(request.base_url).rstrip("/")
+
+
+def _validate_portal_redirect_url(raw_url: Any, fallback_url: str, request: Request) -> str:
+    """Prevents open redirects in Stripe checkout/portal URLs by enforcing same-origin."""
+    if not raw_url:
+        return fallback_url
+    candidate = str(raw_url).strip()
+    if candidate.startswith("/") and not candidate.startswith("//"):
+        return f"{_resolve_public_base_url(request)}{candidate}"
+    parsed = urllib.parse.urlparse(candidate)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Invalid redirect URL.")
+    base_parsed = urllib.parse.urlparse(_resolve_public_base_url(request))
+    req_parsed = urllib.parse.urlparse(str(request.base_url).rstrip("/"))
+    allowed_netlocs = {base_parsed.netloc.lower(), req_parsed.netloc.lower()}
+    if parsed.netloc.lower() not in allowed_netlocs:
+        raise HTTPException(status_code=400, detail="Redirect URL must match portal origin.")
+    return candidate
+
+
+def _verify_csrf_origin(request: Request) -> None:
+    """Rejects cross-site browser requests on cookie-authenticated mutations."""
+    origin = request.headers.get("origin", "").strip()
+    if not origin:
+        return
+    origin_netloc = urllib.parse.urlparse(origin).netloc.lower()
+    base_netloc = urllib.parse.urlparse(_resolve_public_base_url(request)).netloc.lower()
+    req_netloc = urllib.parse.urlparse(str(request.base_url).rstrip("/")).netloc.lower()
+    allowed = {base_netloc, req_netloc}
+    for o in _ALLOWED_ORIGINS:
+        if o != "*":
+            allowed.add(urllib.parse.urlparse(o).netloc.lower())
+    if origin_netloc not in allowed:
+        raise HTTPException(status_code=403, detail="Cross-origin mutation rejected.")
+
+
+def _consume_magic_jti(jti: str, exp: int) -> bool:
+    """Enforces single-use magic-link consumption via SQLite ledger."""
+    if not jti:
+        return False
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS consumed_auth_tokens (
+            jti TEXT PRIMARY KEY,
+            exp INTEGER NOT NULL
+        );
+    """)
+    conn.execute("DELETE FROM consumed_auth_tokens WHERE exp < ?", (int(time.time()),))
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO consumed_auth_tokens (jti, exp) VALUES (?, ?)",
+        (jti, int(exp))
+    )
+    conn.commit()
+    conn.close()
+    return cur.rowcount == 1
 
 
 def serialize_story_row(r: Any) -> Dict[str, Any]:
@@ -925,9 +1000,9 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
         raise HTTPException(status_code=400, detail="Valid subscriber email is required.")
 
     telegram_user_id = payload.get("telegram_user_id")
-    base_url = str(request.base_url).rstrip("/")
-    success_url = str(payload.get("success_url") or f"{base_url}/?checkout=success")
-    cancel_url = str(payload.get("cancel_url") or f"{base_url}/?checkout=cancelled")
+    base_url = _resolve_public_base_url(request)
+    success_url = _validate_portal_redirect_url(payload.get("success_url"), f"{base_url}/?checkout=success", request)
+    cancel_url = _validate_portal_redirect_url(payload.get("cancel_url"), f"{base_url}/?checkout=cancelled", request)
 
     stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
     if not stripe_key:
@@ -1090,6 +1165,7 @@ def billing_status(
 @app.post("/api/v1/billing/portal", tags=["Billing & Subscriptions"])
 def create_billing_portal(request: Request, payload: Optional[Dict[str, Any]] = None):
     """Creates a Stripe Customer Billing Portal session for the authenticated subscriber."""
+    _verify_csrf_origin(request)
     body = payload or {}
     sess = _get_portal_session(request)
     if not sess:
@@ -1116,7 +1192,8 @@ def create_billing_portal(request: Request, payload: Optional[Dict[str, Any]] = 
         raise HTTPException(status_code=404, detail="No Stripe customer record found for this subscriber.")
 
     stripe.api_key = stripe_key
-    return_url = str(body.get("return_url") or str(request.base_url).rstrip("/") + "/")
+    base_url = _resolve_public_base_url(request)
+    return_url = _validate_portal_redirect_url(body.get("return_url"), f"{base_url}/", request)
     try:
         portal = stripe.billing_portal.Session.create(
             customer=row[0],
@@ -1141,8 +1218,13 @@ def request_magic_link(payload: Dict[str, str], request: Request):
     _check_endpoint_rate_limit(f"magic:{client_ip}", max_calls=10, window_seconds=60)
     _check_endpoint_rate_limit(f"magic_email:{email}", max_calls=5, window_seconds=300)
 
-    token = _sign_token({"type": "magic", "email": email, "exp": int(time.time()) + 900})
-    base_url = str(request.base_url).rstrip("/")
+    token = _sign_token({
+        "type": "magic",
+        "email": email,
+        "jti": secrets.token_hex(16),
+        "exp": int(time.time()) + 900
+    })
+    base_url = _resolve_public_base_url(request)
     magic_url = f"{base_url}/api/v1/auth/verify?token={token}"
 
     dispatched = False
@@ -1171,10 +1253,12 @@ def request_magic_link(payload: Dict[str, str], request: Request):
 
 @app.get("/api/v1/auth/verify", tags=["Portal Auth & Self-Service"])
 def verify_magic_link(token: str, request: Request):
-    """Verifies a magic-link token and sets an HttpOnly session cookie."""
+    """Verifies a single-use magic-link token and sets an HttpOnly session cookie."""
     data = _verify_token(token)
     if not data or data.get("type") != "magic" or not data.get("email"):
         raise HTTPException(status_code=401, detail="Invalid or expired magic link.")
+    if not _consume_magic_jti(str(data.get("jti", "")), int(data.get("exp", 0))):
+        raise HTTPException(status_code=401, detail="Magic link already used or expired.")
 
     email = data["email"]
     session_token = _sign_token({"type": "session", "email": email, "exp": int(time.time()) + 86400 * 7})
@@ -1212,7 +1296,8 @@ def get_current_subscriber(request: Request):
 
 
 @app.post("/api/v1/auth/logout", tags=["Portal Auth & Self-Service"])
-def logout_subscriber():
+def logout_subscriber(request: Request):
+    _verify_csrf_origin(request)
     res = JSONResponse({"status": "logged_out"})
     res.delete_cookie("en_session")
     return res
@@ -1234,6 +1319,7 @@ def get_portal_pager(request: Request):
 @app.post("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
 def update_portal_pager(payload: Dict[str, Any], request: Request):
     """Updates Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
@@ -1267,6 +1353,7 @@ def update_portal_pager(payload: Dict[str, Any], request: Request):
 @app.post("/api/v1/portal/api-key", tags=["Portal Auth & Self-Service"])
 def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]] = None):
     """Retrieves or rotates a personal Pro API key for the signed-in Pro subscriber."""
+    _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
@@ -1280,6 +1367,7 @@ def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]]
 @app.post("/api/v1/portal/telegram-link-code", tags=["Portal Auth & Self-Service"])
 def create_portal_telegram_link_code(request: Request):
     """Generates a single-use 6-character code to securely link a Telegram account to this Pro email."""
+    _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
@@ -1328,6 +1416,7 @@ def get_portal_bookmarks(request: Request):
 
 @app.post("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
 def add_portal_bookmark(story_id: str, request: Request):
+    _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
@@ -1346,6 +1435,7 @@ def add_portal_bookmark(story_id: str, request: Request):
 
 @app.delete("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
 def remove_portal_bookmark(story_id: str, request: Request):
+    _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
