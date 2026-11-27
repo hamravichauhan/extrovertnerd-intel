@@ -3,74 +3,46 @@
 
 {% block title %}Subscriber Portal | ExtrovertNerd{% endblock %}
 
-{% block extra_css %}
-<style>
-    .portal-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-        gap: 20px;
-    }
-    .panel {
-        background: var(--surface);
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-card);
-        padding: 24px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-    }
-    .panel h2 { margin: 0; font-size: 1.15rem; color: var(--text); }
-    .form-stack { display: flex; flex-direction: column; gap: 10px; }
-    .status-line { font-family: var(--font-mono); font-size: 0.84rem; color: var(--text-secondary); word-break: break-word; }
-    .bmk-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 0;
-        border-bottom: 1px solid var(--border);
-    }
-</style>
-{% endblock %}
-
 {% block content %}
-<div class="page-header">
+<div class="page-heading">
+    <div class="eyebrow"><span class="tiny-square"></span> 05 / SUBSCRIBER WORKSPACE</div>
     <h1>Subscriber Portal</h1>
     <p>Manage your ExtrovertNerd account, Signal Pager thresholds, synced bookmarks, API keys, and Telegram channel linking.</p>
 </div>
 
-<div class="portal-grid">
-    <section class="panel">
-        <h2>Session &amp; Account</h2>
-        <div id="portalAuthStatus" class="status-line">Checking session...</div>
-        <div id="portalAuthControls" class="form-stack">
-            <input type="email" id="loginEmail" class="input-control" placeholder="Subscriber email">
-            <button type="button" class="btn-primary" onclick="requestPortalMagicLink()">Send magic link</button>
+<div class="story-grid" style="margin-bottom: 64px;">
+    <section class="story-card" style="padding:24px; gap:14px;">
+        <div class="story-badges"><span class="tag accent-tag">SESSION &amp; ACCOUNT</span></div>
+        <div id="portalAuthStatus" class="mono" style="font-size:12px; color:var(--muted);">Checking session...</div>
+        <div id="portalAuthControls" style="display:flex; flex-direction:column; gap:10px;">
+            <input type="email" id="loginEmail" style="border:1px solid var(--line); background:var(--paper); padding:10px 12px; font-size:12px;" placeholder="Subscriber email">
+            <button type="button" class="button primary" onclick="requestPortalMagicLink()">Send magic link</button>
         </div>
-        <div id="portalActionMsg" class="status-line"></div>
+        <div id="portalActionMsg" class="mono" style="font-size:11px; word-break:break-word;"></div>
     </section>
 
-    <section class="panel" id="pagerPanel">
-        <h2>Bespoke Signal Pager (Pro)</h2>
-        <p style="margin:0; font-size:0.88rem; color:var(--text-secondary);">Configure real-time DM thresholds for major funding rounds and critical zero-days.</p>
-        <form class="form-stack" onsubmit="savePortalPager(event)">
-            <label style="font-size:0.85rem; color:var(--text-secondary);">Minimum deal floor ($ Millions)
-                <input type="number" id="cfgDeal" class="input-control" value="50" style="width:100%; margin-top:4px;">
+    <section class="story-card" style="padding:24px; gap:14px;">
+        <div class="story-badges"><span class="tag accent-tag">BESPOKE SIGNAL PAGER</span></div>
+        <h3>Alert Thresholds (Pro)</h3>
+        <form onsubmit="savePortalPager(event)" style="display:flex; flex-direction:column; gap:10px;">
+            <label class="mono" style="font-size:11px; color:var(--muted);">Minimum deal floor ($ Millions)
+                <input type="number" id="cfgDeal" value="50" style="width:100%; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px; margin-top:4px;">
             </label>
-            <label style="font-size:0.85rem; color:var(--text-secondary);">Minimum CVSS severity (0.0 - 10.0)
-                <input type="number" step="0.1" id="cfgCvss" class="input-control" value="9.0" style="width:100%; margin-top:4px;">
+            <label class="mono" style="font-size:11px; color:var(--muted);">Minimum CVSS severity (0.0 - 10.0)
+                <input type="number" step="0.1" id="cfgCvss" value="9.0" style="width:100%; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px; margin-top:4px;">
             </label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
                 <input type="checkbox" id="cfgActive" checked> Enable real-time Signal Pager
             </label>
-            <button type="submit" class="btn-secondary">Save Pager thresholds</button>
-            <div id="cfgMsg" class="status-line"></div>
+            <button type="submit" class="button dark">Save Pager thresholds</button>
+            <div id="cfgMsg" class="mono" style="font-size:11px;"></div>
         </form>
     </section>
 
-    <section class="panel">
-        <h2>Synced Bookmarks</h2>
-        <div id="bookmarksContainer" class="status-line">Sign in to view your saved stories across Web and Telegram.</div>
+    <section class="story-card" style="padding:24px; gap:14px;">
+        <div class="story-badges"><span class="tag accent-tag">SYNCED BOOKMARKS</span></div>
+        <h3>Saved Intelligence</h3>
+        <div id="bookmarksContainer" class="mono" style="font-size:12px; color:var(--muted);">Sign in to view your saved stories across Web and Telegram.</div>
     </section>
 </div>
 {% endblock %}
@@ -84,13 +56,13 @@
             statusEl.innerText = 'Not signed in. Request a passwordless magic link below.';
             return;
         }
-        statusEl.innerHTML = `Signed in: <strong>${escapeHtml(data.email)}</strong> | Tier: <span style="color:var(--accent);">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
+        statusEl.innerHTML = `Signed in: <strong>${escapeHtml(data.email)}</strong> | Tier: <span class="tag accent-tag">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
         ctrlEl.innerHTML = `
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn-secondary btn-sm" onclick="fetchPersonalApiKey()">My API key</button>
-                <button type="button" class="btn-secondary btn-sm" onclick="generateTelegramCode()">Link Telegram</button>
-                <button type="button" class="btn-secondary btn-sm" onclick="openBillingPortal()">Manage billing</button>
-                <button type="button" class="btn-secondary btn-sm" onclick="logoutSubscriber()">Sign out</button>
+                <button type="button" class="button outline" style="min-height:34px; padding:0 12px;" onclick="fetchPersonalApiKey()">My API key</button>
+                <button type="button" class="button outline" style="min-height:34px; padding:0 12px;" onclick="generateTelegramCode()">Link Telegram</button>
+                <button type="button" class="button outline" style="min-height:34px; padding:0 12px;" onclick="openBillingPortal()">Manage billing</button>
+                <button type="button" class="button dark" style="min-height:34px; padding:0 12px;" onclick="logoutSubscriber()">Sign out</button>
             </div>
         `;
         await loadPortalBookmarks();
@@ -108,7 +80,7 @@
         });
         const data = await res.json();
         if (res.ok && data.magic_link) {
-            statusEl.innerHTML = `Magic link ready: <a href="${escapeHtml(data.magic_link)}" style="color:var(--success);">Click to sign in</a>`;
+            statusEl.innerHTML = `Magic link ready: <a href="${escapeHtml(data.magic_link)}" class="text-link">Click to sign in</a>`;
         } else if (res.ok) {
             statusEl.innerText = `Sign-in link dispatched to ${email}.`;
         } else {
@@ -124,9 +96,9 @@
         const items = data.bookmarks || [];
         box.innerHTML = items.length
             ? items.map(b => `
-                <div class="bmk-row">
-                    <a href="/story/${encodeURIComponent(b.id)}" class="read-btn">${escapeHtml(b.title)}</a>
-                    <button type="button" class="pdf-btn" onclick="removePortalBookmark('${escapeHtml(b.id)}')">Remove</button>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line);">
+                    <a href="/story/${encodeURIComponent(b.id)}" class="text-link">${escapeHtml(b.title)}</a>
+                    <button type="button" class="tag" onclick="removePortalBookmark('${escapeHtml(b.id)}')">Remove</button>
                 </div>
             `).join('')
             : 'No saved bookmarks yet.';
@@ -160,11 +132,9 @@
             body: JSON.stringify(payload)
         });
         if (res.ok) {
-            msg.style.color = '#4ade80';
             msg.innerText = 'Signal Pager thresholds saved.';
         } else {
             const data = await res.json();
-            msg.style.color = '#f87171';
             msg.innerText = data.detail || 'Pro subscription required.';
         }
     }
@@ -173,22 +143,18 @@
         const msg = document.getElementById('portalActionMsg');
         const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const data = await res.json();
-        if (res.ok && data.api_key) {
-            msg.innerHTML = `Pro API key: <code>${escapeHtml(data.api_key)}</code>`;
-        } else {
-            msg.innerText = data.detail || 'Pro subscription required for personal API keys.';
-        }
+        msg.innerHTML = (res.ok && data.api_key)
+            ? `Pro API key: <code>${escapeHtml(data.api_key)}</code>`
+            : (data.detail || 'Pro subscription required for personal API keys.');
     }
 
     async function generateTelegramCode() {
         const msg = document.getElementById('portalActionMsg');
         const res = await fetch('/api/v1/portal/telegram-link-code', { method: 'POST' });
         const data = await res.json();
-        if (res.ok && data.instruction) {
-            msg.innerHTML = `Send in Telegram bot: <code>${escapeHtml(data.instruction)}</code>`;
-        } else {
-            msg.innerText = data.detail || 'Pro subscription required to link Telegram.';
-        }
+        msg.innerHTML = (res.ok && data.instruction)
+            ? `Send in Telegram bot: <code>${escapeHtml(data.instruction)}</code>`
+            : (data.detail || 'Pro subscription required to link Telegram.');
     }
 
     async function openBillingPortal() {

@@ -4,34 +4,36 @@
 {% block title %}Developing Story Arcs | ExtrovertNerd{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-heading">
+    <div class="eyebrow"><span class="tiny-square"></span> 02 / CHRONOLOGICAL SAGAS</div>
     <h1>Developing Story Arcs</h1>
     <p>Multi-chapter chronological sagas linking breaking updates to historical context across AI, security, infrastructure, and venture.</p>
 </div>
 
-<div class="arcs-grid">
+<div class="story-grid" style="margin-bottom: 64px;">
     {% for arc in arcs %}
-    <div class="arc-card" id="arc-{{ arc.arc_id }}">
-        <div class="arc-header">
-            <span class="badge arc-badge">{{ arc.chapter_count }} chapters</span>
-            <h4>{{ arc.arc_title }}</h4>
+    <article class="story-card" id="arc-{{ arc.arc_id }}" style="padding:24px; gap:14px;">
+        <div class="story-badges">
+            <span class="category-tag">ACTIVE ARC</span>
+            <span class="tag accent-tag">{{ arc.chapter_count }} CHAPTERS</span>
         </div>
-        <div class="timeline-tree">
+        <h3>{{ arc.arc_title }}</h3>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
             {% for ch in arc.timeline %}
-            <div class="timeline-node">
-                <span class="node-date">{{ ch.date or 'Recent' }}</span>
-                <strong>{{ ch.source or 'Wire' }}</strong>: {{ ch.title or '' }}
+            <div style="font-size:12px; color:var(--muted); border-left:2px solid var(--line); padding-left:10px;">
+                <span class="mono" style="font-size:10px;">{{ ch.date or 'Recent' }}</span> · <strong style="color:var(--ink);">{{ ch.source or 'Wire' }}</strong> — {{ ch.title or '' }}
             </div>
             {% endfor %}
         </div>
-        <div>
-            <button type="button" class="pdf-btn" onclick="inspectArc('{{ arc.arc_id }}')">Refresh timeline</button>
+        <div class="story-actions" style="margin-top:auto;">
+            <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
+                Refresh timeline
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+            </button>
         </div>
-    </div>
+    </article>
     {% else %}
-    <div class="arc-card">
-        <div class="arc-header"><h4>No active multi-chapter story arcs indexed yet.</h4></div>
-    </div>
+    <article class="story-card" style="padding:24px;"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
     {% endfor %}
 </div>
 {% endblock %}

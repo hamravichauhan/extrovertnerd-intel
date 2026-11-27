@@ -4,18 +4,19 @@
 {% block title %}{{ page_title }} | ExtrovertNerd{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-heading">
+    <div class="eyebrow"><span class="tiny-square"></span> EXTROVERTNERD POLICY</div>
     <h1>{{ page_title }}</h1>
     <p>{{ page_subtitle }}</p>
 </div>
 
-<div class="card" style="max-width:820px; padding:28px;">
+<article class="story-card" style="max-width:820px; padding:28px; margin-bottom:64px;">
     {% for sec in sections %}
-    <h2 style="margin:0 0 8px 0; font-size:1.15rem; color:var(--accent);">{{ sec.heading }}</h2>
-    <p style="margin:0 0 20px 0; color:var(--text-secondary); max-width:var(--measure);">{{ sec.body }}</p>
+    <h2 style="margin:0 0 8px 0; font-size:18px; color:var(--ink);">{{ sec.heading }}</h2>
+    <p style="margin:0 0 22px 0; color:#54574e; font-size:13px; line-height:1.75; max-width:66ch;">{{ sec.body }}</p>
     {% endfor %}
     <div>
-        <a href="/" class="btn-secondary btn-sm">Return to intelligence feed</a>
+        <a href="/" class="button outline">Return to intelligence feed</a>
     </div>
-</div>
+</article>
 {% endblock %}

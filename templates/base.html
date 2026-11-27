@@ -4,558 +4,47 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}ExtrovertNerd Tech Intelligence{% endblock %}</title>
+    <link rel="icon" type="image/png" href="/static/favicon.png">
     {% block head_meta %}{% endblock %}
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        /* Hallmark + Impeccable Craft System | ExtrovertNerd Multi-Page SaaS Portal */
-        :root {
-            --bg: #080c14;
-            --surface: #0e1422;
-            --surface-elevated: #141d31;
-            --surface-tint: #0c2238;
-            --surface-pro: #0a2540;
-            --border: #1e293b;
-            --border-strong: #334155;
-            --text: #f1f5f9;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --text-on-tint: #bae6fd;
-            --accent: #38bdf8;
-            --accent-hover: #7dd3fc;
-            --accent-ink: #080c14;
-            --success: #4ade80;
-            --success-bg: #052e16;
-            --success-border: #166534;
-            --warning: #fbbf24;
-            --danger: #f87171;
-            --danger-bg: #2a1215;
-            --danger-border: #7f1d1d;
-            --badge-cat-bg: #0c4a6e;
-            --badge-cat-text: #bae6fd;
-            --badge-score-bg: #14532d;
-            --badge-score-text: #bbf7d0;
-            --badge-arc-bg: #312e81;
-            --badge-arc-text: #e0e7ff;
-            --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-            --radius-card: 14px;
-            --radius-control: 8px;
-            --radius-pill: 999px;
-            --measure: 66ch;
-        }
-
-        *, *::before, *::after { box-sizing: border-box; }
-
-        html, body {
-            overflow-x: clip;
-            margin: 0;
-            padding: 0;
-            background-color: var(--bg);
-            color: var(--text);
-            font-family: var(--font-sans);
-            font-size: 16px;
-            line-height: 1.55;
-            -webkit-font-smoothing: antialiased;
-            caret-color: var(--accent);
-        }
-
-        ::selection { background: var(--accent); color: var(--accent-ink); }
-        ::-webkit-scrollbar { width: 8px; height: 8px; }
-        ::-webkit-scrollbar-track { background: var(--bg); }
-        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-pill); }
-        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
-
-        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after {
-                animation-duration: 0.01ms !important;
-                transition-duration: 0.01ms !important;
-                scroll-behavior: auto !important;
-            }
-        }
-
-        /* Sticky Multi-Page Header */
-        .site-header {
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: rgba(8, 12, 20, 0.94);
-            backdrop-filter: blur(10px);
-            border-bottom: 1px solid var(--border);
-        }
-
-        .nav-inner {
-            max-width: 1240px;
-            margin: 0 auto;
-            padding: 14px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-        }
-
-        .brand-wordmark {
-            font-size: 1.125rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            color: var(--text);
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 10px;
-            white-space: nowrap;
-        }
-
-        .brand-mark {
-            width: 24px;
-            height: 24px;
-            border-radius: 6px;
-            background: var(--surface-tint);
-            border: 1px solid var(--accent);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--accent);
-            font-family: var(--font-mono);
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-
-        .primary-nav {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            flex-wrap: wrap;
-        }
-
-        .nav-link {
-            color: var(--text-secondary);
-            text-decoration: none;
-            font-size: 0.875rem;
-            font-weight: 500;
-            padding: 7px 12px;
-            border-radius: var(--radius-control);
-            white-space: nowrap;
-            transition: color 0.15s ease, background-color 0.15s ease;
-        }
-
-        .nav-link:hover { color: var(--text); background: var(--surface); }
-
-        .nav-link.active {
-            color: var(--accent);
-            background: var(--surface-tint);
-            font-weight: 600;
-        }
-
-        .nav-right {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .nav-meta {
-            font-family: var(--font-mono);
-            font-size: 0.78rem;
-            font-variant-numeric: tabular-nums;
-            color: var(--text-muted);
-            padding: 5px 10px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-control);
-            white-space: nowrap;
-        }
-
-        .mobile-toggle {
-            display: none;
-            background: var(--surface);
-            border: 1px solid var(--border-strong);
-            color: var(--text);
-            padding: 6px 10px;
-            border-radius: var(--radius-control);
-            cursor: pointer;
-            font-family: var(--font-sans);
-            font-size: 0.84rem;
-            font-weight: 600;
-        }
-
-        @media (max-width: 960px) {
-            .nav-meta { display: none; }
-        }
-
-        @media (max-width: 780px) {
-            .mobile-toggle { display: inline-flex; align-items: center; gap: 6px; }
-            .primary-nav {
-                display: none;
-                position: absolute;
-                top: 100%;
-                left: 0;
-                right: 0;
-                background: var(--surface);
-                border-bottom: 1px solid var(--border-strong);
-                padding: 12px 24px 16px;
-                flex-direction: column;
-                align-items: stretch;
-            }
-            .primary-nav.open { display: flex; }
-        }
-
-        .container {
-            max-width: 1240px;
-            margin: 0 auto;
-            padding: 0 24px 56px;
-        }
-
-        /* Shared Controls & Surfaces */
-        .btn-primary {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            background: var(--accent);
-            color: var(--accent-ink);
-            border: 1px solid var(--accent);
-            padding: 10px 18px;
-            border-radius: var(--radius-control);
-            font-family: var(--font-sans);
-            font-weight: 700;
-            font-size: 0.875rem;
-            text-decoration: none;
-            cursor: pointer;
-            white-space: nowrap;
-            transition: background-color 0.15s ease, transform 0.15s ease;
-        }
-        .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
-
-        .btn-secondary {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            background: var(--surface-elevated);
-            color: var(--text);
-            border: 1px solid var(--border-strong);
-            padding: 10px 18px;
-            border-radius: var(--radius-control);
-            font-family: var(--font-sans);
-            font-weight: 600;
-            font-size: 0.875rem;
-            text-decoration: none;
-            cursor: pointer;
-            white-space: nowrap;
-            transition: border-color 0.15s ease, color 0.15s ease;
-        }
-        .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
-
-        .btn-sm { padding: 6px 12px; font-size: 0.8125rem; }
-
-        .input-control {
-            padding: 9px 13px;
-            border-radius: var(--radius-control);
-            border: 1px solid var(--border-strong);
-            background: var(--bg);
-            color: var(--text);
-            font-family: var(--font-sans);
-            font-size: 0.875rem;
-            outline: none;
-            transition: border-color 0.15s ease;
-        }
-        .input-control::placeholder { color: var(--text-muted); }
-        .input-control:focus { border-color: var(--accent); }
-
-        .page-header {
-            padding: 36px 0 24px;
-            border-bottom: 1px solid var(--border);
-            margin-bottom: 28px;
-        }
-
-        .page-header h1 {
-            margin: 0 0 10px 0;
-            font-size: clamp(1.75rem, 3vw, 2.5rem);
-            line-height: 1.15;
-            letter-spacing: -0.025em;
-            color: var(--text);
-            overflow-wrap: break-word;
-            min-width: 0;
-        }
-
-        .page-header p {
-            margin: 0;
-            color: var(--text-secondary);
-            max-width: 60ch;
-            font-size: 1rem;
-        }
-
-        .section-heading {
-            font-size: 1.375rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            color: var(--text);
-            margin: 36px 0 16px 0;
-            overflow-wrap: break-word;
-            min-width: 0;
-        }
-
-        .section-row-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            gap: 12px;
-            flex-wrap: wrap;
-            margin: 36px 0 16px 0;
-        }
-        .section-row-head .section-heading { margin: 0; }
-
-        .badge {
-            font-size: 0.75rem;
-            padding: 3px 9px;
-            border-radius: var(--radius-pill);
-            font-weight: 600;
-            font-variant-numeric: tabular-nums;
-            display: inline-block;
-        }
-        .category-badge { background: var(--badge-cat-bg); color: var(--badge-cat-text); }
-        .score-badge { font-family: var(--font-mono); background: var(--badge-score-bg); color: var(--badge-score-text); }
-        .source-badge { background: var(--surface-elevated); color: var(--text-secondary); }
-        .arc-badge { background: var(--badge-arc-bg); color: var(--badge-arc-text); }
-
-        .pdf-btn {
-            background: var(--surface-elevated);
-            border: 1px solid var(--border-strong);
-            color: var(--text-secondary);
-            padding: 5px 10px;
-            border-radius: 6px;
-            font-size: 0.75rem;
-            font-family: var(--font-sans);
-            text-decoration: none;
-            font-weight: 600;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            transition: border-color 0.15s ease, color 0.15s ease;
-        }
-        .pdf-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-        .read-btn {
-            color: var(--accent);
-            text-decoration: none;
-            font-size: 0.8125rem;
-            font-weight: 600;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-        }
-        .read-btn:hover { text-decoration: underline; }
-
-        /* Story Cards & Grids */
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
-            gap: 20px;
-        }
-
-        .card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-card);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            min-width: 0;
-            transition: transform 0.18s ease, border-color 0.18s ease;
-        }
-        .card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
-
-        .story-img {
-            width: 100%;
-            height: 176px;
-            object-fit: cover;
-            background: var(--surface-elevated);
-            display: block;
-        }
-
-        .card-content {
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            flex: 1;
-            min-width: 0;
-        }
-
-        .badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-
-        .card h3 {
-            margin: 0 0 10px 0;
-            font-size: 1.0625rem;
-            line-height: 1.38;
-            font-weight: 600;
-            color: var(--text);
-            overflow-wrap: break-word;
-            min-width: 0;
-        }
-
-        .summary-text {
-            font-size: 0.9rem;
-            color: var(--text-secondary);
-            margin: 0 0 14px 0;
-            max-width: var(--measure);
-        }
-
-        .metrics-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-
-        .m-pill {
-            font-family: var(--font-mono);
-            font-variant-numeric: tabular-nums;
-            background: var(--surface-elevated);
-            border: 1px solid var(--border);
-            color: var(--accent);
-            font-size: 0.75rem;
-            padding: 2px 8px;
-            border-radius: 6px;
-        }
-
-        .quote-box {
-            margin: 0 0 12px 0;
-            padding: 10px 12px;
-            background: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-control);
-            font-style: italic;
-            color: var(--text-secondary);
-            font-size: 0.84rem;
-        }
-
-        .why-box {
-            background: var(--surface-tint);
-            border: 1px solid var(--badge-cat-bg);
-            padding: 10px 12px;
-            border-radius: var(--radius-control);
-            font-size: 0.84rem;
-            color: var(--text-on-tint);
-            margin-bottom: 16px;
-        }
-
-        .card-footer {
-            margin-top: auto;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-            padding-top: 12px;
-            border-top: 1px solid var(--border);
-        }
-
-        .card-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-
-        /* Arcs */
-        .arcs-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-            gap: 16px;
-        }
-
-        .arc-card {
-            background: var(--surface);
-            border: 1px solid var(--border-strong);
-            border-radius: var(--radius-card);
-            padding: 18px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
-
-        .arc-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .arc-header h4 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text); min-width: 0; overflow-wrap: break-word; }
-
-        .timeline-tree {
-            font-size: 0.84rem;
-            color: var(--text-secondary);
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            padding-left: 12px;
-            border-left: 1px solid var(--border-strong);
-        }
-
-        .node-date {
-            font-family: var(--font-mono);
-            font-variant-numeric: tabular-nums;
-            color: var(--accent);
-            font-weight: 600;
-            font-size: 0.75rem;
-            margin-right: 4px;
-        }
-
-        /* Modal */
-        .modal-backdrop {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(4, 7, 15, 0.84);
-            z-index: 1000;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-        }
-        .modal-backdrop.open { display: flex; }
-        .modal-box {
-            background: var(--surface);
-            border: 1px solid var(--border-strong);
-            border-radius: var(--radius-card);
-            max-width: 700px;
-            width: 100%;
-            max-height: 85vh;
-            overflow-y: auto;
-            padding: 24px;
-        }
-        .modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-        .modal-close {
-            background: var(--surface-elevated);
-            border: 1px solid var(--border-strong);
-            color: var(--text);
-            padding: 6px 12px;
-            border-radius: var(--radius-control);
-            cursor: pointer;
-            font-family: var(--font-sans);
-            font-size: 0.8125rem;
-            font-weight: 600;
-        }
-        .modal-close:hover { border-color: var(--accent); color: var(--accent); }
-
-        /* Footer */
-        .site-footer {
-            max-width: 1240px;
-            margin: 20px auto 0;
-            padding: 24px 24px 40px;
-            border-top: 1px solid var(--border);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 16px;
-            color: var(--text-muted);
-            font-size: 0.84rem;
-        }
-
-        .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
-        .footer-links a { color: var(--text-secondary); text-decoration: none; }
-        .footer-links a:hover { color: var(--accent); }
-    </style>
+    <link rel="stylesheet" href="/static/terminal.css">
     {% block extra_css %}{% endblock %}
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <div class="system-bar">
+        <div class="shell system-inner">
+            <span>
+                <i class="status-dot"></i>
+                STATUS: ONLINE
+                <span class="system-divider">/</span>
+                EXTROVERTNERD TECH INTELLIGENCE TERMINAL
+                <span class="system-divider">/</span>
+                ALL SYSTEMS OPERATIONAL
+            </span>
+            <span class="desktop-only">
+                AUTONOMOUS WIRE
+                <span class="system-divider">/</span>
+                6 CHANNELS ACTIVE
+            </span>
+        </div>
+    </div>
+
     <header class="site-header">
-        <div class="nav-inner">
-            <a href="/" class="brand-wordmark">
-                <span class="brand-mark" aria-hidden="true">EN</span>
-                ExtrovertNerd
+        <div class="shell nav-inner">
+            <a href="/" class="brand" aria-label="ExtrovertNerd home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 32 32" fill="none">
+                        <path d="M8 8h16M8 16h12M8 24h16M16 8v16M24 12v8" stroke="currentColor" stroke-width="2.5" />
+                    </svg>
+                </span>
+                <span>
+                    Extrovert<span class="brand-light">Nerd</span>
+                    <small>TECH INTELLIGENCE</small>
+                </span>
             </a>
 
-            <nav class="primary-nav" id="primaryNav" aria-label="Primary">
+            <nav class="desktop-nav" aria-label="Main navigation">
                 <a href="/" class="nav-link {% if active_nav == 'feed' %}active{% endif %}">Feed</a>
                 <a href="/arcs" class="nav-link {% if active_nav == 'arcs' %}active{% endif %}">Story Arcs</a>
                 <a href="/radar" class="nav-link {% if active_nav == 'radar' %}active{% endif %}">Radar &amp; Telemetry</a>
@@ -564,41 +53,88 @@
                 <a href="/docs" class="nav-link">API Docs</a>
             </nav>
 
-            <div class="nav-right">
+            <div class="nav-actions">
                 {% if total_stories is defined %}
-                <span class="nav-meta">{{ total_stories }} signals</span>
+                <span class="signal-count">
+                    <i class="status-dot"></i>
+                    <strong>{{ total_stories }}</strong>
+                    <span>signals</span>
+                </span>
                 {% endif %}
-                <a href="/pricing" class="btn-primary btn-sm">Upgrade to Pro</a>
-                <button type="button" class="mobile-toggle" onclick="document.getElementById('primaryNav').classList.toggle('open')" aria-label="Toggle navigation">Menu</button>
+                <a href="/pricing" class="button dark nav-upgrade">
+                    Upgrade to Pro
+                    <span class="button-price">$29/mo</span>
+                </a>
+                <button type="button" class="icon-button mobile-menu-button" onclick="document.getElementById('mobileNav').classList.toggle('open')" aria-label="Toggle navigation">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
             </div>
         </div>
+        <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+            <a href="/" class="{% if active_nav == 'feed' %}active{% endif %}">Feed</a>
+            <a href="/arcs" class="{% if active_nav == 'arcs' %}active{% endif %}">Story Arcs</a>
+            <a href="/radar" class="{% if active_nav == 'radar' %}active{% endif %}">Radar &amp; Telemetry</a>
+            <a href="/pricing" class="{% if active_nav == 'pricing' %}active{% endif %}">Pricing</a>
+            <a href="/portal" class="{% if active_nav == 'portal' %}active{% endif %}">Portal</a>
+            <a href="/docs">API Docs</a>
+        </nav>
     </header>
 
-    <main class="container">
+    <main id="main-content" class="shell">
         {% block content %}{% endblock %}
     </main>
 
     <footer class="site-footer">
-        <span>ExtrovertNerd Tech Intelligence</span>
-        <div class="footer-links">
-            <a href="/">Feed</a>
-            <a href="/arcs">Story Arcs</a>
-            <a href="/radar">Radar</a>
-            <a href="/pricing">Pricing</a>
-            <a href="/portal">Portal</a>
-            <a href="/docs">API Docs</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
+        <div class="shell">
+            <div class="footer-top">
+                <div>
+                    <a href="/" class="brand">
+                        <span class="brand-mark small" aria-hidden="true">
+                            <svg viewBox="0 0 32 32" fill="none">
+                                <path d="M8 8h16M8 16h12M8 24h16M16 8v16M24 12v8" stroke="currentColor" stroke-width="2.5" />
+                            </svg>
+                        </span>
+                        <span>Extrovert<span class="brand-light">Nerd</span></span>
+                    </a>
+                    <p>Independent intelligence.<br>For people building what's next.</p>
+                </div>
+                <div class="footer-links">
+                    <a href="/">Feed</a>
+                    <a href="/arcs">Story Arcs</a>
+                    <a href="/radar">Radar &amp; Telemetry</a>
+                    <a href="/pricing">Pricing</a>
+                    <a href="/portal">Portal</a>
+                    <a href="/docs">API Docs</a>
+                </div>
+                <div class="footer-statement">
+                    <span class="eyebrow">THE SIGNAL. NOT THE NOISE.</span>
+                    <a href="https://x.com/extrovernerd" target="_blank" rel="noreferrer">
+                        @extrovernerd
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 18 18 6M6 6h12v12"/></svg>
+                    </a>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <span>EXTROVERTNERD TECH INTELLIGENCE. THINK INDEPENDENTLY.</span>
+                <div>
+                    <a href="/terms">Terms of Service</a>
+                    <a href="/privacy">Privacy Policy</a>
+                    <span><i class="status-dot"></i>SYSTEMS NOMINAL</span>
+                </div>
+            </div>
         </div>
     </footer>
 
-    <div class="modal-backdrop" id="storyModal" onclick="if(event.target===this) closeStoryModal()">
-        <div class="modal-box">
-            <div class="modal-header">
-                <h3 id="modalTitle" style="margin:0; color:var(--text);">Intelligence brief</h3>
-                <button type="button" class="modal-close" onclick="closeStoryModal()">Close</button>
+    <div class="dialog-backdrop" id="storyModal" onclick="if(event.target===this) closeStoryModal()">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+            <div class="dialog-head">
+                <span class="eyebrow" id="modalEyebrow"><span class="tiny-square"></span> INTELLIGENCE BRIEF</span>
+                <button type="button" class="icon-button" onclick="closeStoryModal()" aria-label="Close modal">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m6 6 12 12M6 18 18 6"/></svg>
+                </button>
             </div>
-            <div id="modalBody" style="font-size:0.92rem; color:var(--text-secondary);"></div>
+            <h2 id="modalTitle" style="margin: 8px 0 14px 0; font-size: 22px; line-height: 1.25;">Intelligence brief</h2>
+            <div id="modalBody" style="font-size: 13px; color: #54574e; line-height: 1.65;"></div>
         </div>
     </div>
 
@@ -636,13 +172,14 @@
             if (isProSubscriber) return true;
             e.preventDefault();
             const modal = document.getElementById('storyModal');
-            document.getElementById('modalTitle').innerText = '2-Page Executive PDF Dossier (Pro)';
+            document.getElementById('modalEyebrow').innerHTML = '<span class="tiny-square"></span> PRO ACCESS REQUIRED';
+            document.getElementById('modalTitle').innerText = '2-Page Executive PDF Dossier';
             document.getElementById('modalBody').innerHTML = `
-                <p>Full 2-page institutional PDF memorandums are included with <strong>ExtrovertNerd Pro ($29/mo)</strong>.</p>
-                <p>Preview our layout with a free sample dossier or upgrade to unlock unlimited downloads.</p>
-                <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:16px;">
-                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="btn-secondary btn-sm">Preview sample PDF</a>
-                    <a href="/pricing" class="btn-primary btn-sm">Upgrade to Pro ($29/mo)</a>
+                <p style="margin-bottom: 14px;">Full 2-page institutional PDF memorandums are included with <strong>ExtrovertNerd Pro ($29/mo)</strong>.</p>
+                <p style="margin-bottom: 18px;">Preview our layout with a free sample dossier or upgrade to unlock unlimited downloads.</p>
+                <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button outline">Preview sample PDF</a>
+                    <a href="/pricing" class="button primary">Upgrade to Pro ($29/mo)</a>
                 </div>
             `;
             modal.classList.add('open');
@@ -668,10 +205,10 @@
                 const arc = await res.json();
                 const card = document.getElementById(`arc-${arcId}`);
                 if (!card) return;
-                const tree = card.querySelector('.timeline-tree');
+                const tree = card.querySelector('.arc-chapters');
                 const timeline = arc.timeline || [];
                 tree.innerHTML = timeline.map(ch =>
-                    `<div class="timeline-node"><span class="node-date">${escapeHtml(ch.date || 'Recent')}</span> <strong>${escapeHtml(ch.source || 'Wire')}</strong>: ${escapeHtml(ch.title || '')}</div>`
+                    `<div class="arc-chapter"><span>${escapeHtml(ch.date || 'Recent')}</span><strong>${escapeHtml(ch.source || 'Wire')}</strong> — ${escapeHtml(ch.title || '')}</div>`
                 ).join('');
             } catch (err) {
                 console.error(err);
@@ -682,6 +219,7 @@
             const modal = document.getElementById('storyModal');
             const titleEl = document.getElementById('modalTitle');
             const bodyEl = document.getElementById('modalBody');
+            document.getElementById('modalEyebrow').innerHTML = '<span class="tiny-square"></span> SIGNAL BRIEFING';
             titleEl.innerText = 'Loading intelligence brief...';
             bodyEl.innerHTML = '';
             modal.classList.add('open');
@@ -693,17 +231,17 @@
                 }
                 const s = await res.json();
                 titleEl.innerText = s.title || 'Intelligence brief';
-                const metrics = (s.metrics || []).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join('');
-                const quotes = (s.key_quotes || []).map(q => `<blockquote class="quote-box">"${escapeHtml(q)}"</blockquote>`).join('');
+                const metrics = (s.metrics || []).map(m => `<span class="tag accent-tag">${escapeHtml(m)}</span>`).join(' ');
+                const quotes = (s.key_quotes || []).map(q => `<blockquote style="border-left:2px solid var(--accent); padding-left:12px; margin:12px 0; font-style:italic;">"${escapeHtml(q)}"</blockquote>`).join('');
                 bodyEl.innerHTML = `
-                    <p style="color:var(--text-muted); font-size:0.84rem;">${escapeHtml(s.category || 'Tech')} · Score ${s.virality_score || 0}/100 · ${escapeHtml(s.source || 'Verified')}</p>
-                    <p>${escapeHtml(s.summary || '')}</p>
-                    ${metrics ? `<div class="metrics-row">${metrics}</div>` : ''}
+                    <p class="mono" style="font-size:11px; color:var(--muted); margin-bottom:12px;">${escapeHtml(s.category || 'Tech')} · Score ${s.virality_score || 0}/100 · ${escapeHtml(s.source || 'Verified')}</p>
+                    <p style="margin-bottom:14px;">${escapeHtml(s.summary || '')}</p>
+                    ${metrics ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">${metrics}</div>` : ''}
                     ${quotes}
-                    ${s.why_it_matters ? `<div class="why-box"><strong>Strategic impact:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
-                    <div style="display:flex; gap:12px; margin-top:16px; flex-wrap:wrap;">
-                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">Read original source</a>
-                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="pdf-btn">Download PDF dossier</a>
+                    ${s.why_it_matters ? `<div style="background:#efefea; border:1px solid var(--line); padding:12px; margin:14px 0;"><strong>Strategic impact:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
+                    <div style="display:flex; gap:12px; margin-top:18px; flex-wrap:wrap;">
+                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="button outline">Read original source</a>
+                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="button primary">Download PDF dossier</a>
                     </div>
                 `;
             } catch (e) {

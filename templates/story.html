@@ -10,43 +10,39 @@
 {% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <div class="badge-row">
-        <span class="badge category-badge">{{ story.category or 'Tech' }}</span>
-        <span class="badge score-badge">Score {{ story.virality_score or 0 }}/100</span>
-        <span class="badge source-badge">{{ story.source or 'Verified' }}</span>
-    </div>
+<div class="page-heading">
+    <div class="eyebrow"><span class="tiny-square"></span> {{ story.category or 'TECH' }} / SCORE {{ story.virality_score or 0 }}/100 / {{ story.source or 'VERIFIED' }}</div>
     <h1>{{ story.title }}</h1>
     <p>{{ story.summary }}</p>
 </div>
 
-<div class="card" style="max-width:860px; padding:24px;">
+<article class="story-card" style="max-width:860px; padding:28px; margin-bottom:64px;">
     {% if story.metrics %}
-    <div class="metrics-row">
+    <div class="story-metrics" style="margin-bottom:16px;">
         {% for m in story.metrics[:6] %}
-        <span class="m-pill">{{ m }}</span>
+        <span>{{ m }}</span>
         {% endfor %}
     </div>
     {% endif %}
 
     {% if story.key_quotes %}
-    <blockquote class="quote-box">"{{ story.key_quotes[0] }}"</blockquote>
+    <blockquote class="story-quote" style="margin-bottom:16px;">"{{ story.key_quotes[0] }}"</blockquote>
     {% endif %}
 
     {% if story.why_it_matters %}
-    <div class="why-box">
+    <div class="why-box" style="margin-bottom:20px;">
         <strong>Strategic impact:</strong> {{ story.why_it_matters }}
     </div>
     {% endif %}
 
-    <div class="card-footer">
-        <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="read-btn">Read original source</a>
-        <div class="card-actions">
-            <button type="button" class="pdf-btn" onclick="saveBookmark('{{ story.id }}')">Save</button>
-            <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="pdf-btn">PDF dossier</a>
-            <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="pdf-btn">Sample PDF</a>
-            <a href="/" class="pdf-btn">Back to feed</a>
+    <div class="story-actions">
+        <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button outline">Read original source</a>
+        <div class="story-action-icons" style="gap:10px;">
+            <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
+            <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier</a>
+            <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button ghost">Sample PDF</a>
+            <a href="/" class="button ghost">Back to feed</a>
         </div>
     </div>
-</div>
+</article>
 {% endblock %}

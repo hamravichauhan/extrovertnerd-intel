@@ -1,101 +1,99 @@
 {% extends "base.html" %}
 {% set active_nav = 'pricing' %}
 
-{% block title %}Pricing &amp; Pro Membership | ExtrovertNerd{% endblock %}
-
-{% block extra_css %}
-<style>
-    .pricing-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-        gap: 24px;
-        margin-bottom: 32px;
-    }
-    .tier-panel {
-        background: var(--surface);
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-card);
-        padding: 28px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-    }
-    .tier-panel.featured {
-        background: var(--surface-pro);
-        border-color: var(--accent);
-    }
-    .tier-price {
-        font-family: var(--font-mono);
-        font-variant-numeric: tabular-nums;
-        font-size: 1.5rem;
-        font-weight: 700;
-        color: var(--text);
-    }
-    .tier-panel.featured .tier-price { color: var(--accent); }
-    .tier-list { margin: 0; padding-left: 18px; color: var(--text-secondary); font-size: 0.92rem; }
-    .tier-list li { margin-bottom: 8px; }
-    .checkout-panel {
-        background: var(--surface);
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-card);
-        padding: 28px;
-        max-width: 640px;
-    }
-    .checkout-form { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
-</style>
-{% endblock %}
+{% block title %}Membership &amp; Pro Access | ExtrovertNerd{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-heading">
+    <div class="eyebrow"><span class="tiny-square"></span> 04 / MEMBERSHIP &amp; ACCESS</div>
     <h1>Membership &amp; Pro Access</h1>
-    <p>Start free across all 5 public intelligence channels, or unlock unlimited PDF dossiers, Signal Pager DM alerts, and the VIP Master Wire.</p>
+    <p>Independent intelligence. Clear pricing. Choose the depth your decisions deserve.</p>
 </div>
 
 <div class="pricing-grid">
-    <section class="tier-panel">
-        <span class="badge source-badge" style="align-self:flex-start;">Free</span>
-        <h2 style="margin:0; font-size:1.35rem;">Community Terminal</h2>
-        <div class="tier-price">$0 / month</div>
-        <ul class="tier-list">
-            <li>5 public niche channels (AI, Security, Space, Dev, Venture)</li>
-            <li>Daily morning intelligence digest</li>
-            <li>3 /ask context interrogation queries per day</li>
-            <li>Role lens (/role) and Contrarian radar</li>
-            <li>1-click sample 2-page PDF dossier preview</li>
-        </ul>
-        <div style="margin-top:auto;">
-            <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="btn-secondary">Preview sample PDF</a>
+    <article class="pricing-card">
+        <div class="plan-heading">
+            <span class="eyebrow">STAY INFORMED</span>
+            <span class="tag">PUBLIC ACCESS</span>
         </div>
-    </section>
+        <h2>Free</h2>
+        <p>The essentials, without the noise.</p>
+        <div class="plan-price">$0<span>/ month</span></div>
+        <a href="/" class="button outline">Explore the intelligence feed</a>
+        <div class="plan-features">
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> 5 public niche Telegram channels</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> 3 /ask interrogation queries per day</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Role lens (/role) &amp; Contrarian radar</div>
+            <div class="unavailable"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 6 12 12M6 18 18 6"/></svg> Full 2-page PDF research dossiers</div>
+            <div class="unavailable"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 6 12 12M6 18 18 6"/></svg> Real-time Signal Pager DM alerts</div>
+        </div>
+    </article>
 
-    <section class="tier-panel featured">
-        <span class="badge category-badge" style="align-self:flex-start;">Pro / VIP</span>
-        <h2 style="margin:0; font-size:1.35rem;">Institutional Wire</h2>
-        <div class="tier-price">$29 / month or 500 Stars</div>
-        <ul class="tier-list">
-            <li>Unlimited /ask, /brief_me, /battlecard, and /team_brief</li>
-            <li>Unlimited 2-page executive PDF memorandums</li>
-            <li>Real-time Bespoke Signal Pager ($50M+ deals, CVSS 9.0+)</li>
-            <li>30-day macro venture &amp; valuation dossiers</li>
-            <li>Single-use invite to the private VIP Master Channel</li>
-            <li>Personal API key + signed outbound webhooks</li>
-        </ul>
-        <div style="margin-top:auto; display:flex; gap:10px; flex-wrap:wrap;">
-            <a href="#stripe-checkout" class="btn-primary">Subscribe via Stripe</a>
-            <a href="https://t.me/extrovertNerd_news_bot?start=upgrade" target="_blank" rel="noopener" class="btn-secondary">Pay 500 Stars in Telegram</a>
+    <article class="pricing-card pro-plan">
+        <div class="plan-heading">
+            <span class="eyebrow">ACT WITH CONVICTION</span>
+            <span class="tag accent-tag">THE COMPLETE PICTURE</span>
         </div>
-    </section>
+        <h2>Pro / VIP</h2>
+        <p>Every signal. Every vertical. Every advantage.</p>
+        <div class="plan-price">$29<span>/ month</span><small>or 500 Telegram Stars</small></div>
+        <a href="#checkout" class="button primary">Become a Pro member</a>
+        <div class="plan-features">
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited 2-page executive PDF dossiers</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited /ask, /brief_me, /battlecard &amp; /team_brief</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Real-time Bespoke Signal Pager ($50M+, CVSS 9.0+)</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Single-use VIP Master Channel invite</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Personal API key + HMAC webhooks</div>
+        </div>
+    </article>
 </div>
 
-<section class="checkout-panel" id="stripe-checkout">
-    <h2 style="margin:0 0 6px 0; font-size:1.25rem;">Activate Pro via Stripe ($29/mo)</h2>
-    <p style="margin:0; color:var(--text-secondary); font-size:0.9rem;">Enter your subscriber email (and optional Telegram User ID to sync your VIP channel invite automatically).</p>
-    <form class="checkout-form" onsubmit="handlePricingCheckout(event)">
-        <input type="email" id="proEmail" class="input-control" placeholder="Subscriber email (required)" required>
-        <input type="number" id="proTelegramId" class="input-control" placeholder="Telegram user ID (optional, for bot sync)">
-        <button type="submit" class="btn-primary">Proceed to Stripe checkout</button>
-        <div id="proMsg" style="font-size:0.84rem; font-family:var(--font-mono);"></div>
-    </form>
+<div class="pricing-sample">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 3H5v18h14V8zM14 3v6h5M8 13h8M8 17h5"/></svg>
+    <div>
+        <strong>See what conviction looks like.</strong>
+        <span>Preview the structure, depth, and clarity of a Pro intelligence dossier.</span>
+    </div>
+    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button outline">Preview sample PDF</a>
+</div>
+
+<section id="checkout" class="checkout-section" style="margin-bottom: 64px;">
+    <div class="section-head">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> TWO PATHS. SAME INTELLIGENCE.</span>
+            <h2>Choose your way in.</h2>
+        </div>
+    </div>
+    <div class="checkout-grid">
+        <div class="checkout-panel">
+            <div class="panel-heading">
+                <span class="step-number">01</span>
+                <span>WEB / CARD PAYMENT</span>
+            </div>
+            <h3>Activate Pro via Stripe ($29/mo)</h3>
+            <p>Start your monthly Pro membership with secure card checkout.</p>
+            <form onsubmit="handlePricingCheckout(event)" style="display:flex; flex-direction:column; gap:10px; margin-top:16px;">
+                <input type="email" id="proEmail" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Subscriber email (required)" required>
+                <input type="number" id="proTelegramId" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Telegram user ID (optional, for bot sync)">
+                <button type="submit" class="button primary">Proceed to Stripe checkout</button>
+                <div id="proMsg" class="mono" style="font-size:11px;"></div>
+            </form>
+        </div>
+
+        <div class="checkout-panel telegram-panel">
+            <div class="panel-heading">
+                <span class="step-number">02</span>
+                <span>TELEGRAM NATIVE</span>
+            </div>
+            <h3>Your intelligence, one tap away.</h3>
+            <p>Activate Pro directly through the ExtrovertNerd bot. No card details required.</p>
+            <div class="stars-price">
+                <span>500</span>
+                <div>TELEGRAM STARS<small>One month of complete access.</small></div>
+            </div>
+            <a href="https://t.me/extrovertNerd_news_bot?start=upgrade" class="button dark" target="_blank" rel="noreferrer">Activate via Telegram</a>
+        </div>
+    </div>
 </section>
 {% endblock %}
 
@@ -106,29 +104,21 @@
         const email = document.getElementById('proEmail').value.trim();
         const tgIdRaw = document.getElementById('proTelegramId').value.trim();
         const msg = document.getElementById('proMsg');
-        msg.style.color = '#38bdf8';
         msg.innerText = 'Initializing Stripe checkout session...';
         const payload = { email };
         if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
-        try {
-            const res = await fetch('/api/v1/billing/checkout', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-            if (res.ok && data.checkout_url) {
-                window.location.href = data.checkout_url;
-            } else if (res.ok && data.status === 'sandbox_offline') {
-                msg.style.color = '#fbbf24';
-                msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
-            } else {
-                msg.style.color = '#f87171';
-                msg.innerText = 'Error: ' + (data.detail || 'Checkout initialization failed.');
-            }
-        } catch (err) {
-            msg.style.color = '#f87171';
-            msg.innerText = 'Error: Connection error during checkout.';
+        const res = await fetch('/api/v1/billing/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.checkout_url) {
+            window.location.href = data.checkout_url;
+        } else if (res.ok && data.status === 'sandbox_offline') {
+            msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
+        } else {
+            msg.innerText = 'Error: ' + (data.detail || 'Checkout initialization failed.');
         }
     }
 </script>
