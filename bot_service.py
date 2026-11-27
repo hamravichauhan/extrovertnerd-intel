@@ -863,7 +863,7 @@ def handle_voice_podcast(chat_id: Any):
 
     mp3_path = synthesize_daily_briefing_audio(rows)
     if not mp3_path or not os.path.exists(mp3_path):
-        send_tg_message(chat_id, " Podcast synthesizer error. Please try again later.", reply_markup=get_back_button())
+        send_tg_message(chat_id, "<b>[SYNTHESIS NOTICE]</b> Audio podcast synthesis temporarily unavailable. Please try again shortly.", reply_markup=get_back_button())
         return
 
     date_str = time.strftime("%A, %d %b %Y", time.gmtime())

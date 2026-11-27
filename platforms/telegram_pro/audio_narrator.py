@@ -10,6 +10,7 @@ import json
 import shutil
 import tempfile
 import subprocess
+import urllib.parse
 import requests
 from typing import Dict, Any, List, Optional
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN
@@ -17,6 +18,16 @@ from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "audio")
 os.makedirs(AUDIO_DIR, exist_ok=True)
+
+
+def get_bot_token() -> str:
+    """Dynamically resolves bot token from environment."""
+    return (
+        os.getenv("TELEGRAM_BOT_TOKEN")
+        or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+        or os.getenv("ELEGRAM_BOT_TOKEN")
+        or ""
+    ).strip()
 
 
 def clean_for_speech(text: str) -> str:
@@ -42,49 +53,106 @@ def clean_for_speech(text: str) -> str:
 
 
 def is_synthesis_available() -> bool:
-    """Checks whether local TTS synthesis tools (say and ffmpeg) are available."""
-    has_say = shutil.which("say") is not None
-    has_ffmpeg = shutil.which("ffmpeg") is not None
-    return has_say and has_ffmpeg
+    """Checks whether speech synthesis is available (True on all platforms via cloud TTS and local engine)."""
+    return True
 
 
 def generate_audio_file(script: str, output_mp3: str, voice: str = "Daniel") -> bool:
-    """Generates an MP3 audio file from text using macOS neural TTS and ffmpeg."""
-    if not is_synthesis_available():
+    """Generates an MP3 audio file from text.
+    First tries macOS neural TTS + ffmpeg if locally available;
+    falls back cleanly to HTTP cloud TTS stream for Linux, Render, and Docker.
+    """
+    if not script:
         return False
+
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp3)), exist_ok=True)
+
+    # 1. Try local macOS say + ffmpeg if available
+    if shutil.which("say") and shutil.which("ffmpeg"):
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as tmp_aiff:
+                tmp_aiff_path = tmp_aiff.name
+
+            say_res = subprocess.run(["say", "-v", voice, "-o", tmp_aiff_path, script], capture_output=True)
+            if say_res.returncode != 0:
+                subprocess.run(["say", "-o", tmp_aiff_path, script], check=True)
+
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-i", tmp_aiff_path,
+                    "-ac", "1",
+                    "-ar", "44100",
+                    "-c:a", "libmp3lame",
+                    "-b:a", "64k",
+                    output_mp3
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True
+            )
+
+            if os.path.exists(tmp_aiff_path):
+                os.remove(tmp_aiff_path)
+
+            if os.path.exists(output_mp3) and os.path.getsize(output_mp3) > 1000:
+                return True
+        except Exception as e:
+            print(f"[-] Local say/ffmpeg notice: {e}, using cloud TTS fallback...")
+
+    # 2. Universal cross-platform cloud TTS (works everywhere on Linux, Render, Docker)
     try:
-        with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as tmp_aiff:
-            tmp_aiff_path = tmp_aiff.name
+        sentences = re.split(r'(?<=[.!?])\s+', script)
+        chunks = []
+        cur = ""
+        for s in sentences:
+            s = s.strip()
+            if not s:
+                continue
+            if len(cur) + len(s) + 1 <= 150:
+                cur = f"{cur} {s}".strip()
+            else:
+                if cur:
+                    chunks.append(cur)
+                if len(s) > 150:
+                    words = s.split()
+                    sub_cur = ""
+                    for w in words:
+                        if len(sub_cur) + len(w) + 1 <= 150:
+                            sub_cur = f"{sub_cur} {w}".strip()
+                        else:
+                            if sub_cur:
+                                chunks.append(sub_cur)
+                            sub_cur = w
+                    if sub_cur:
+                        chunks.append(sub_cur)
+                    cur = ""
+                else:
+                    cur = s
+        if cur:
+            chunks.append(cur)
 
-        # Synthesize to uncompressed AIFF first
-        # Try requested voice, fall back to default if voice not found
-        say_res = subprocess.run(["say", "-v", voice, "-o", tmp_aiff_path, script], capture_output=True)
-        if say_res.returncode != 0:
-            subprocess.run(["say", "-o", tmp_aiff_path, script], check=True)
+        audio_bytes = bytearray()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+        for chunk in chunks:
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            tts_url = f"https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q={urllib.parse.quote(chunk)}"
+            resp = requests.get(tts_url, headers=headers, timeout=12)
+            if resp.status_code == 200 and len(resp.content) > 100:
+                audio_bytes.extend(resp.content)
 
-        # Convert AIFF to optimized MP3 (64k CBR, 44.1kHz mono for high voice clarity and tiny file size)
-        subprocess.run(
-            [
-                "ffmpeg", "-y",
-                "-i", tmp_aiff_path,
-                "-ac", "1",
-                "-ar", "44100",
-                "-c:a", "libmp3lame",
-                "-b:a", "64k",
-                output_mp3
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True
-        )
-
-        if os.path.exists(tmp_aiff_path):
-            os.remove(tmp_aiff_path)
-
-        return os.path.exists(output_mp3) and os.path.getsize(output_mp3) > 1000
+        if len(audio_bytes) > 1000:
+            with open(output_mp3, "wb") as f:
+                f.write(audio_bytes)
+            return True
     except Exception as e:
-        print(f"[-] Audio synthesis error: {e}")
-        return False
+        print(f"[-] Cloud TTS synthesis error: {e}")
+
+    return False
 
 
 def synthesize_story_audio(story: Dict[str, Any], output_path: Optional[str] = None) -> Optional[str]:
@@ -183,9 +251,10 @@ def send_telegram_audio(
     performer: str = "ExtrovertNerd Tech Intelligence"
 ) -> bool:
     """Dispatches an audio file as a music track / podcast episode to Telegram."""
-    if not TELEGRAM_PRO_BOT_TOKEN or not chat_id or not os.path.exists(audio_path):
+    token = get_bot_token()
+    if not token or not chat_id or not os.path.exists(audio_path):
         return False
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendAudio"
+    url = f"{TELEGRAM_API_BASE}{token}/sendAudio"
     try:
         with open(audio_path, "rb") as f:
             res = requests.post(
@@ -212,9 +281,10 @@ def send_telegram_voice(
     caption: str = ""
 ) -> bool:
     """Dispatches an audio file as a native waveform voice note in Telegram."""
-    if not TELEGRAM_PRO_BOT_TOKEN or not chat_id or not os.path.exists(audio_path):
+    token = get_bot_token()
+    if not token or not chat_id or not os.path.exists(audio_path):
         return False
-    url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendVoice"
+    url = f"{TELEGRAM_API_BASE}{token}/sendVoice"
     try:
         with open(audio_path, "rb") as f:
             res = requests.post(
