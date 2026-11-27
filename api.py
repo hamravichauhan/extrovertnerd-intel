@@ -129,6 +129,19 @@ async def lifespan(_app: FastAPI):
                 print(f"[LIFESPAN] Seed error: {e}")
         threading.Thread(target=_seed_vault, daemon=True).start()
 
+    # Start Telegram Interactive Bot Polling in background daemon thread
+    bot_token = (os.getenv("TELEGRAM_PRO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    if bot_token and os.getenv("ENABLE_BOT_SERVICE", "true").lower() in ("true", "1"):
+        import threading
+        def _start_bot():
+            try:
+                from bot_service import run_bot_service
+                print("[LIFESPAN] Starting ExtrovertNerd Interactive Telegram Bot Service...")
+                run_bot_service()
+            except Exception as e:
+                print(f"[LIFESPAN] Telegram Bot service notice: {e}")
+        threading.Thread(target=_start_bot, daemon=True).start()
+
     yield
 
 
@@ -1266,6 +1279,18 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
         }
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Stripe checkout error: {str(e)}")
+
+
+@app.post("/api/v1/telegram/webhook", tags=["Telegram Bot"])
+async def telegram_webhook(request: Request):
+    """Receives and processes incoming Telegram user actions (button taps, slash commands, callbacks)."""
+    try:
+        payload = await request.json()
+        from platforms.telegram_pro.bot_gateway import process_webhook_update
+        process_webhook_update(payload)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 
 @app.post("/api/v1/billing/webhook", tags=["Billing & Subscriptions"])
