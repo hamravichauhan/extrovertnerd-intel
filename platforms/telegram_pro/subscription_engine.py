@@ -73,7 +73,8 @@ def get_user_subscription(user_id: int) -> Dict[str, Any]:
             "queries_used_today": 0,
             "last_query_date": today_str,
             "expires_at": None,
-            "is_pro": False
+            "is_pro": False,
+            "is_ultra": False
         }
 
     tier = row[0]
@@ -87,7 +88,8 @@ def get_user_subscription(user_id: int) -> Dict[str, Any]:
         queries = 0
 
     # Check expiration for paid tiers (fail-closed if status != active or date invalid)
-    is_pro = tier in ["pro", "vip", "enterprise"] and status == "active"
+    is_pro = tier in ["pro", "ultra", "vip", "enterprise"] and status == "active"
+    is_ultra = tier in ["ultra", "vip", "enterprise"] and status == "active"
     if is_pro and expires_at:
         try:
             try:
@@ -99,9 +101,11 @@ def get_user_subscription(user_id: int) -> Dict[str, Any]:
             if datetime.now(timezone.utc) > exp_dt:
                 tier = "free"
                 is_pro = False
+                is_ultra = False
         except Exception:
             tier = "free"
             is_pro = False
+            is_ultra = False
 
     return {
         "user_id": user_id,
@@ -110,7 +114,8 @@ def get_user_subscription(user_id: int) -> Dict[str, Any]:
         "queries_used_today": queries,
         "last_query_date": today_str,
         "expires_at": expires_at,
-        "is_pro": is_pro
+        "is_pro": is_pro,
+        "is_ultra": is_ultra
     }
 
 
@@ -160,9 +165,10 @@ def activate_stripe_subscription(
     stripe_customer_id: str,
     stripe_subscription_id: str = "",
     duration_days: int = 30,
-    acquisition_source: str = "direct"
+    acquisition_source: str = "direct",
+    tier: str = "pro",
 ) -> Dict[str, Any]:
-    """Elevates a user to Pro/VIP tier in user_subscriptions upon Stripe checkout completion."""
+    """Elevates a user to Pro or Ultra tier in user_subscriptions upon Stripe checkout completion."""
     init_subscription_db()
     target_uid = int(user_id) if user_id else derive_web_user_id(email)
     conn = get_db_connection()
@@ -174,22 +180,23 @@ def activate_stripe_subscription(
     today_str = now.strftime("%Y-%m-%d")
     label = email.strip().lower() if email else f"stripe_{stripe_customer_id}"
     clean_src = (acquisition_source or "direct").strip().lower()[:40]
+    clean_tier = tier.strip().lower() if tier and tier.strip().lower() in ("pro", "ultra", "vip") else "pro"
 
     cur.execute("""
         INSERT INTO user_subscriptions (
             user_id, username, tier, status, stars_invoice_id, stripe_customer_id,
             queries_used_today, last_query_date, expires_at, created_at, acquisition_source
         )
-        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?, ?)
+        VALUES (?, ?, ?, 'active', ?, ?, 0, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
-            tier = 'pro',
+            tier = excluded.tier,
             status = 'active',
             stripe_customer_id = excluded.stripe_customer_id,
             stars_invoice_id = COALESCE(NULLIF(excluded.stars_invoice_id, ''), user_subscriptions.stars_invoice_id),
             expires_at = excluded.expires_at,
             username = COALESCE(NULLIF(excluded.username, ''), user_subscriptions.username),
             acquisition_source = COALESCE(NULLIF(excluded.acquisition_source, ''), user_subscriptions.acquisition_source)
-    """, (target_uid, label, stripe_subscription_id, stripe_customer_id, today_str, exp_str, now_str, clean_src))
+    """, (target_uid, label, clean_tier, stripe_subscription_id, stripe_customer_id, today_str, exp_str, now_str, clean_src))
 
     conn.commit()
     conn.close()

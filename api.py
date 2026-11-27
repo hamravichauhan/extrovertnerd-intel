@@ -458,17 +458,32 @@ def download_sample_pdf(request: Request):
 
 
 def _is_pro_request(request: Request) -> Optional[Dict[str, Any]]:
-    """Checks if the incoming request carries a Pro API key or an active Pro portal session."""
+    """Checks if the incoming request carries a Pro/Ultra API key or an active Pro/Ultra portal session."""
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if api_key:
         quota = get_key_quota_info(api_key)
-        if quota and quota.get("tier") in ("pro", "enterprise", "admin"):
-            return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None}
+        if quota and quota.get("tier") in ("pro", "ultra", "vip", "enterprise", "admin"):
+            return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None, "tier": quota.get("tier")}
     sess = _get_portal_session(request)
     if sess:
         sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
         if sub and sub.get("is_pro"):
-            return {"mode": "session", "email": sess.get("email", ""), "user_id": int(sub["user_id"])}
+            return {"mode": "session", "email": sess.get("email", ""), "user_id": int(sub["user_id"]), "tier": sub.get("tier", "pro")}
+    return None
+
+
+def _is_ultra_request(request: Request) -> Optional[Dict[str, Any]]:
+    """Checks if the incoming request carries an Ultra/Enterprise API key or an active Ultra portal session."""
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    if api_key:
+        quota = get_key_quota_info(api_key)
+        if quota and quota.get("tier") in ("ultra", "vip", "enterprise", "admin"):
+            return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None, "tier": quota.get("tier")}
+    sess = _get_portal_session(request)
+    if sess:
+        sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
+        if sub and sub.get("is_ultra"):
+            return {"mode": "session", "email": sess.get("email", ""), "user_id": int(sub["user_id"]), "tier": sub.get("tier", "ultra")}
     return None
 
 
@@ -1131,8 +1146,19 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
             "message": "Stripe credentials not configured (STRIPE_SECRET_KEY). Sandbox mode active."
         }
 
+    plan = str(payload.get("plan") or "pro").strip().lower()
+    if plan not in ("pro", "ultra"):
+        plan = "pro"
+    unit_amount = 7900 if plan == "ultra" else 2900
+    product_name = "ExtrovertNerd Tech Intelligence Ultra" if plan == "ultra" else "ExtrovertNerd Tech Intelligence Pro"
+    product_desc = (
+        "Everything in Pro plus Telegram VIP Master Channel, Bespoke Signal Pager, Personal API Key, MCP & Webhooks."
+        if plan == "ultra"
+        else "Unlimited 2-page PDF dossiers, Battlecards, Deal Flow, Security Briefs, and Custom Watchlists."
+    )
+
     stripe.api_key = stripe_key
-    price_id = os.getenv("STRIPE_PRICE_ID", "").strip()
+    price_id = os.getenv("STRIPE_ULTRA_PRICE_ID" if plan == "ultra" else "STRIPE_PRICE_ID", "").strip()
     if price_id:
         line_items = [{"price": price_id, "quantity": 1}]
     else:
@@ -1140,17 +1166,17 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
             "price_data": {
                 "currency": "usd",
                 "product_data": {
-                    "name": "ExtrovertNerd Tech Intelligence Pro",
-                    "description": "Unlimited interrogation, 1-tap PDF dossiers, bespoke signal pager, and VIP Master Wire."
+                    "name": product_name,
+                    "description": product_desc
                 },
-                "unit_amount": 2900,
+                "unit_amount": unit_amount,
                 "recurring": {"interval": "month"}
             },
             "quantity": 1
         }]
 
     acq_source = str(payload.get("acquisition_source") or "web").strip().lower()[:40]
-    metadata = {"email": email, "tier": "pro", "acquisition_source": acq_source}
+    metadata = {"email": email, "tier": plan, "acquisition_source": acq_source}
     if telegram_user_id is not None:
         metadata["telegram_user_id"] = str(telegram_user_id)
 
@@ -1221,16 +1247,18 @@ async def stripe_webhook(request: Request):
 
         if email or tg_uid:
             acq_source = str(metadata.get("acquisition_source") or "direct")
+            plan_tier = str(metadata.get("tier") or "pro").strip().lower()
             sub = activate_stripe_subscription(
                 user_id=tg_uid,
                 email=email,
                 stripe_customer_id=customer_id,
                 stripe_subscription_id=subscription_id,
                 duration_days=30,
-                acquisition_source=acq_source
+                acquisition_source=acq_source,
+                tier=plan_tier
             )
             vip_info = {"provisioned": False}
-            if tg_uid and event_type == "checkout.session.completed":
+            if tg_uid and event_type == "checkout.session.completed" and sub.get("is_ultra"):
                 vip_info = provision_vip_telegram_access(tg_uid)
             return {
                 "status": "processed",
@@ -1400,15 +1428,16 @@ def get_current_subscriber(request: Request):
     """Returns current authenticated subscriber profile and tier."""
     sess = _get_portal_session(request)
     if not sess:
-        return {"authenticated": False, "tier": "free", "is_pro": False}
+        return {"authenticated": False, "tier": "free", "is_pro": False, "is_ultra": False}
     email = sess["email"]
-    sub = get_subscription_by_email_or_customer(email=email) or {"tier": "free", "is_pro": False}
+    sub = get_subscription_by_email_or_customer(email=email) or {"tier": "free", "is_pro": False, "is_ultra": False}
     return {
         "authenticated": True,
         "email": email,
         "user_id": sub.get("user_id") or derive_web_user_id(email),
         "tier": sub.get("tier", "free"),
         "is_pro": bool(sub.get("is_pro", False)),
+        "is_ultra": bool(sub.get("is_ultra", False)),
         "expires_at": sub.get("expires_at")
     }
 
@@ -1423,27 +1452,27 @@ def logout_subscriber(request: Request):
 
 @app.get("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
 def get_portal_pager(request: Request):
-    """Returns Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    """Returns Bespoke Signal Pager thresholds for the signed-in Ultra subscriber."""
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
     sub = get_subscription_by_email_or_customer(email=sess["email"])
-    if not sub or not sub.get("is_pro"):
-        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    if not sub or not sub.get("is_ultra"):
+        raise HTTPException(status_code=403, detail="Ultra plan ($79/mo) required for Bespoke Signal Pager.")
     uid = int(sub["user_id"])
     return get_user_pager_filters(uid)
 
 
 @app.post("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
 def update_portal_pager(payload: Dict[str, Any], request: Request):
-    """Updates Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    """Updates Bespoke Signal Pager thresholds for the signed-in Ultra subscriber."""
     _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
     sub = get_subscription_by_email_or_customer(email=sess["email"])
-    if not sub or not sub.get("is_pro"):
-        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    if not sub or not sub.get("is_ultra"):
+        raise HTTPException(status_code=403, detail="Ultra plan ($79/mo) required for Bespoke Signal Pager.")
     uid = int(sub["user_id"])
     init_pager_db()
     min_deal = int(payload.get("min_deal_millions", payload.get("deal_floor_millions", 50)))
@@ -1470,28 +1499,28 @@ def update_portal_pager(payload: Dict[str, Any], request: Request):
 
 @app.post("/api/v1/portal/api-key", tags=["Portal Auth & Self-Service"])
 def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]] = None):
-    """Retrieves or rotates a personal Pro API key for the signed-in Pro subscriber."""
+    """Retrieves or rotates a personal Ultra API key for the signed-in Ultra subscriber."""
     _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
     sub = get_subscription_by_email_or_customer(email=sess["email"])
-    if not sub or not sub.get("is_pro"):
-        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    if not sub or not sub.get("is_ultra"):
+        raise HTTPException(status_code=403, detail="Ultra plan ($79/mo) required for personal API keys.")
     rotate = bool((payload or {}).get("rotate", False))
-    return get_or_create_user_api_key(owner=sess["email"], tier="pro", rotate=rotate)
+    return get_or_create_user_api_key(owner=sess["email"], tier="ultra", rotate=rotate)
 
 
 @app.post("/api/v1/portal/telegram-link-code", tags=["Portal Auth & Self-Service"])
 def create_portal_telegram_link_code(request: Request):
-    """Generates a single-use 6-character code to securely link a Telegram account to this Pro email."""
+    """Generates a single-use 6-character code to securely link a Telegram account to this Ultra email."""
     _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
         raise HTTPException(status_code=401, detail="Portal session required.")
     sub = get_subscription_by_email_or_customer(email=sess["email"])
-    if not sub or not sub.get("is_pro"):
-        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    if not sub or not sub.get("is_ultra"):
+        raise HTTPException(status_code=403, detail="Ultra plan ($79/mo) required for Telegram VIP linking.")
     code = generate_telegram_link_code(sess["email"])
     return {
         "email": sess["email"],

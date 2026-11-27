@@ -32,19 +32,37 @@
 
     <article class="pricing-card pro-plan">
         <div class="plan-heading">
-            <span class="eyebrow">ACT WITH CONVICTION</span>
-            <span class="tag accent-tag">THE COMPLETE PICTURE</span>
+            <span class="eyebrow">WEBSITE RESEARCH</span>
+            <span class="tag accent-tag">MOST POPULAR</span>
         </div>
-        <h2>Pro / VIP</h2>
-        <p>Every signal. Every vertical. Every advantage.</p>
+        <h2>Pro</h2>
+        <p>Unlimited website intelligence packets, PDFs, and exports.</p>
         <div class="plan-price">$29<span>/ month</span><small>or 500 Telegram Stars</small></div>
-        <a href="#checkout" class="button primary">Become a Pro member</a>
+        <a href="#checkout" onclick="selectPlan('pro')" class="button primary">Choose Pro ($29/mo)</a>
         <div class="plan-features">
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited 2-page executive PDF dossiers</div>
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Competitor Battlecard, Deal Flow &amp; Security Brief PDFs</div>
-            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Custom Watchlist Briefings + CSV &amp; Markdown exports</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Custom Watchlist + Briefing PDF + CSV &amp; Markdown exports</div>
+            <div class="unavailable"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 6 12 12M6 18 18 6"/></svg> Telegram VIP Master Channel &amp; Signal Pager</div>
+            <div class="unavailable"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 6 12 12M6 18 18 6"/></svg> Personal API key, MCP &amp; HMAC webhooks</div>
+        </div>
+    </article>
+
+    <article class="pricing-card pro-plan" style="border-color: var(--ink);">
+        <div class="plan-heading">
+            <span class="eyebrow">COMPLETE SUITE</span>
+            <span class="tag accent-tag">WEB + TELEGRAM + API</span>
+        </div>
+        <h2>Ultra</h2>
+        <p>Everything in Pro plus real-time Telegram VIP, API, and automation.</p>
+        <div class="plan-price">$79<span>/ month</span><small>or 1,350 Telegram Stars</small></div>
+        <a href="#checkout" onclick="selectPlan('ultra')" class="button dark">Choose Ultra ($79/mo)</a>
+        <div class="plan-features">
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Everything in Pro (unlimited PDFs, Battlecards, CSV)</div>
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Real-time Bespoke Signal Pager ($50M+, CVSS 9.0+)</div>
-            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Single-use VIP Master Channel + Personal API key &amp; MCP</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> All 6 Telegram channels + VIP Master Channel</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited /ask, /brief_me, /battlecard &amp; /team_brief</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Personal API key (25k/day) + MCP tools + HMAC webhooks</div>
         </div>
     </article>
 </div>
@@ -71,9 +89,13 @@
                 <span class="step-number">01</span>
                 <span>WEB / CARD PAYMENT</span>
             </div>
-            <h3>Activate Pro via Stripe ($29/mo)</h3>
-            <p>Start your monthly Pro membership with secure card checkout.</p>
+            <h3>Activate Pro or Ultra via Stripe</h3>
+            <p>Choose Pro ($29/mo for Web PDFs &amp; Watchlists) or Ultra ($79/mo for Web + Telegram VIP + API).</p>
             <form onsubmit="handlePricingCheckout(event)" style="display:flex; flex-direction:column; gap:10px; margin-top:16px;">
+                <select id="proPlan" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:13px;" aria-label="Select plan">
+                    <option value="pro">Pro Plan — $29/mo (Web PDFs &amp; Research Packets)</option>
+                    <option value="ultra">Ultra Plan — $79/mo (Web + Telegram VIP + API + Webhooks)</option>
+                </select>
                 <input type="email" id="proEmail" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Subscriber email (required)" required>
                 <input type="number" id="proTelegramId" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Telegram user ID (optional, for bot sync)">
                 <button type="submit" class="button primary">Proceed to Stripe checkout</button>
@@ -100,13 +122,19 @@
 
 {% block extra_js %}
 <script>
+    function selectPlan(plan) {
+        const sel = document.getElementById('proPlan');
+        if (sel) sel.value = plan;
+    }
+
     async function handlePricingCheckout(e) {
         e.preventDefault();
         const email = document.getElementById('proEmail').value.trim();
+        const plan = (document.getElementById('proPlan') || {}).value || 'pro';
         const tgIdRaw = document.getElementById('proTelegramId').value.trim();
         const msg = document.getElementById('proMsg');
         msg.innerText = 'Initializing Stripe checkout session...';
-        const payload = { email };
+        const payload = { email, plan };
         if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
         const res = await fetch('/api/v1/billing/checkout', {
             method: 'POST',

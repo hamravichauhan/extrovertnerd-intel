@@ -400,20 +400,33 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertTrue(res_me.json()["authenticated"])
         self.assertTrue(res_me.json()["is_pro"])
 
-        # Pro session unlocks PDF download without X-API-Key
+        # Pro session unlocks PDF download without X-API-Key, but Pager/API-Key require Ultra
         res_pdf = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
         self.assertEqual(res_pdf.status_code, 200)
         self.assertTrue(res_pdf.content.startswith(b"%PDF"))
 
-        # Update & read Pager preferences
+        res_pager_pro = self.client.post("/api/v1/portal/pager", json={"min_deal_millions": 100})
+        self.assertEqual(res_pager_pro.status_code, 403)
+
+        # Upgrade subscriber to Ultra ($79/mo)
+        from platforms.telegram_pro.subscription_engine import activate_stripe_subscription
+        activate_stripe_subscription(
+            user_id=None,
+            email=pro_email,
+            stripe_customer_id="cus_portal_test_001",
+            stripe_subscription_id="sub_portal_test_001",
+            tier="ultra",
+        )
+
+        # Update & read Pager preferences (Ultra)
         res_pager_set = self.client.post("/api/v1/portal/pager", json={"min_deal_millions": 100, "min_cvss": 9.5, "pager_active": True})
         self.assertEqual(res_pager_set.status_code, 200)
         self.assertEqual(res_pager_set.json()["min_deal_millions"], 100)
 
-        # Provision personal Pro API key
+        # Provision personal Ultra API key
         res_key = self.client.post("/api/v1/portal/api-key", json={"rotate": False})
         self.assertEqual(res_key.status_code, 200)
-        self.assertTrue(res_key.json()["api_key"].startswith("agy_pro_"))
+        self.assertTrue(res_key.json()["api_key"].startswith("agy_ultra_"))
 
         # Stripe Billing Portal (sandbox & mocked live)
         with patch.dict(os.environ, {"STRIPE_SECRET_KEY": ""}, clear=False):
@@ -451,7 +464,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                             "customer_email": "tgvip@extrovertnerd.com",
                             "subscription": "sub_tg_vip",
                             "client_reference_id": str(tg_uid),
-                            "metadata": {"telegram_user_id": str(tg_uid), "email": "tgvip@extrovertnerd.com"}
+                            "metadata": {"telegram_user_id": str(tg_uid), "email": "tgvip@extrovertnerd.com", "tier": "ultra"}
                         }
                     }
                 })

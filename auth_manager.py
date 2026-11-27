@@ -14,6 +14,7 @@ KEYS_FILE = os.path.join(DATA_DIR, "api_keys.json")
 TIER_LIMITS = {
     "free": 100,            # 100 requests per day (Community / Hobbyist)
     "pro": 10000,           # 10,000 requests per day ($29/mo Pro Tier)
+    "ultra": 25000,         # 25,000 requests per day ($79/mo Ultra Tier)
     "enterprise": 1000000,  # 1M requests per day (Institutional / B2B)
     "admin": 1000000        # Unlimited Admin access
 }
@@ -21,8 +22,9 @@ TIER_LIMITS = {
 TIER_RANKS = {
     "free": 1,
     "pro": 2,
-    "enterprise": 3,
-    "admin": 4
+    "ultra": 3,
+    "enterprise": 4,
+    "admin": 5
 }
 
 

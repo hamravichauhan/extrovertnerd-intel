@@ -6043,6 +6043,22 @@ blockquote cite { font-size: 11px; }
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.pro-mini-compare {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 960px) {
+  .pricing-grid,
+  .pro-mini-compare {
+    grid-template-columns: 1fr;
+  }
+}
 .technical-art .story-cover {
   position: absolute;
   inset: 0;
