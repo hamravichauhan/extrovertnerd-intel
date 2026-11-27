@@ -43,18 +43,37 @@ def is_consumer_noise(title: str, summary: str = "") -> bool:
     return False
 
 
-def finalize_complete_summary(text: str, title: str = "", max_words: int = 45) -> str:
-    """Ensures summaries end on complete sentences without trailing '...' cutoffs."""
+_BAD_END_WORDS = {
+    "a", "an", "the", "his", "her", "their", "its", "our", "my", "your",
+    "in", "on", "at", "to", "for", "of", "with", "by", "from", "and", "or",
+    "but", "that", "which", "who", "as", "into", "over", "under", "nov", "dec", "jan", "feb",
+}
+
+
+def finalize_complete_summary(text: str, title: str = "", max_words: int = 55) -> str:
+    """Ensures summaries end on complete sentences without trailing '...' cutoffs or broken fragments."""
     if not text or not isinstance(text, str):
-        return ""
+        return (title.strip().rstrip(".") + ".") if title else ""
     cleaned = html.unescape(html.unescape(text)).strip()
-    cleaned = re.sub(r"(\[\s*\.{3}\s*\]|\.{3,}|…)+\s*$", "", cleaned).strip()
+    # Remove trailing ellipsis/period combos like "…." or "..."
+    cleaned = re.sub(r"(\[\s*\.{3}\s*\]|\.{2,}|…)+\.?\s*$", "", cleaned).strip()
     cleaned = re.sub(r"\b(read more|continue reading)\b.*$", "", cleaned, flags=re.IGNORECASE).strip()
+    # Replace mid-text unicode ellipsis with space
+    cleaned = cleaned.replace("…", " ").strip()
+    cleaned = " ".join(cleaned.split())
     if not cleaned:
         return (title.strip().rstrip(".") + ".") if title else ""
 
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
-    complete = [s for s in sentences if s[-1] in ".!?"]
+    complete: List[str] = []
+    for s in sentences:
+        if s[-1] not in ".!?":
+            continue
+        last_word = re.sub(r"[^a-zA-Z]", "", s.split()[-1]).lower() if s.split() else ""
+        if last_word in _BAD_END_WORDS or len(s.split()) < 4:
+            continue
+        complete.append(s)
+
     if complete:
         kept: List[str] = []
         wc = 0
@@ -67,15 +86,7 @@ def finalize_complete_summary(text: str, title: str = "", max_words: int = 45) -
                 break
         return " ".join(kept).strip()
 
-    words = cleaned.split()
-    if len(words) < 6 and title:
-        return title.strip().rstrip(".") + "."
-    if len(words) > max_words:
-        words = words[:max_words]
-    out = " ".join(words).rstrip(",;:-")
-    if out and out[-1] not in ".!?":
-        out += "."
-    return out
+    return (title.strip().rstrip(".") + ".") if title else ""
 
 
 def fetch_article_full_summary(url: str, title: str = "", timeout: int = 5) -> str:
