@@ -21,7 +21,7 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 from config import DATA_DIR
 
-DEFAULT_UTC_SCHEDULE = ["02:00", "08:00", "14:00", "20:00"]
+DEFAULT_UTC_SCHEDULE = ["03:00", "08:00", "14:00", "17:00"]
 
 
 class AutonomousScheduler:
@@ -99,7 +99,8 @@ class AutonomousScheduler:
         self.stats["total_cycles"] += 1
         self.stats["last_run"] = self.get_current_time().isoformat()
 
-        cmd = [sys.executable, os.path.join(BASE_DIR, "pipeline.py")]
+        engine_script = "autonomous_engine.py" if os.path.exists(os.path.join(BASE_DIR, "autonomous_engine.py")) else "pipeline.py"
+        cmd = [sys.executable, os.path.join(BASE_DIR, engine_script), "--once"]
         if self.target_genre and self.target_genre != "ALL":
             cmd.extend(["--genre", self.target_genre])
 

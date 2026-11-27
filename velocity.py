@@ -88,11 +88,11 @@ def compute_trend_velocity(hours_recent: int = 48, hours_baseline: int = 168) ->
 
         # Status badge
         if velocity_ratio >= 3.0:
-            status = "🔥 EXPLODING"
+            status = "[EXPLODING]"
         elif velocity_ratio >= 1.5:
-            status = "📈 SURGING"
+            status = "[SURGING]"
         else:
-            status = "⚡ ACTIVE"
+            status = "[ACTIVE]"
 
         trends.append({
             "keyword": token.title(),

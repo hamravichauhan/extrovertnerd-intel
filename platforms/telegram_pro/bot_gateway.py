@@ -94,21 +94,21 @@ def handle_niche_selection(chat_id: int, user_id: int, username: str, niche_key:
     if active:
         send_bot_message(
             chat_id,
-            f"✅ You already have an active subscription to <b>{niche['title']}</b> (expires {active['expires_at'][:10]})."
+            f"[ACTIVE] You already have an active subscription to <b>{niche['title']}</b> (expires {active['expires_at'][:10]})."
         )
         return
 
     text = (
-        f"🎯 <b>Niche: {niche['title']}</b>\n\n"
+        f"<b>[Niche: {niche['title']}]</b>\n\n"
         f"{niche['description']}\n\n"
-        f"💳 <b>Price:</b> ${niche['price_usd']} / month ({niche['stars']} Telegram Stars)\n\n"
+        f"<b>Price:</b> ${niche['price_usd']} / month ({niche['stars']} Telegram Stars)\n\n"
         "Click below to confirm payment and unlock your single-use private channel access:"
     )
 
     markup = {
         "inline_keyboard": [
-            [{"text": f"⭐️ Pay with Stars ({niche['stars']} ⭐)", "callback_data": f"pay_stars_{niche_key}"}],
-            [{"text": f"💳 Pay with Card (${niche['price_usd']}/mo)", "callback_data": f"pay_card_{niche_key}"}],
+            [{"text": f"[Pay with Stars ({niche['stars']} Stars)]", "callback_data": f"pay_stars_{niche_key}"}],
+            [{"text": f"[Pay with Card (${niche['price_usd']}/mo)]", "callback_data": f"pay_card_{niche_key}"}],
             [{"text": "« Back to All Niches", "callback_data": "menu_back"}]
         ]
     }
@@ -139,11 +139,11 @@ def complete_subscription_onboarding(user_id: int, username: str, niche_key: str
     )
 
     success_msg = (
-        f"🎉 <b>Payment Confirmed!</b>\n\n"
+        f"<b>[Payment Confirmed]</b>\n\n"
         f"Your 30-day access to <b>{niche['title']}</b> is now active.\n\n"
-        f"🔒 <b>Your Private Single-Use Invite Link:</b>\n"
+        f"<b>Your Private Single-Use Invite Link:</b>\n"
         f"{invite_link or 'https://t.me/your_channel'}\n\n"
-        "<i>⚠️ Note: This link is valid for 30 minutes and can only be used by you once. Do not forward it.</i>"
+        "<i>Note: This link is valid for 30 minutes and can only be used by you once. Do not forward it.</i>"
     )
     send_bot_message(user_id, success_msg)
 

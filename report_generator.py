@@ -196,12 +196,12 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
             try:
                 m_list = json.loads(item['metrics']) if isinstance(item['metrics'], str) else item['metrics']
                 if m_list:
-                    story_elements.append(Paragraph(f"📊 <b>HARD METRICS:</b> {', '.join(m_list)}", style_impact))
+                    story_elements.append(Paragraph(f"<b>[HARD METRICS]</b> {', '.join(m_list)}", style_impact))
             except Exception:
                 pass
 
         if item['why_it_matters']:
-            story_elements.append(Paragraph(f"💡 <b>STRATEGIC IMPACT:</b> {item['why_it_matters']}", style_impact))
+            story_elements.append(Paragraph(f"<b>[STRATEGIC IMPACT]</b> {item['why_it_matters']}", style_impact))
         story_elements.append(Spacer(1, 6))
 
     story_elements.append(Spacer(1, 10))
@@ -213,7 +213,7 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     for cat, items in digest.items():
         if not items:
             continue
-        story_elements.append(Paragraph(f"<b>📌 {cat.upper()}</b>", style_h2))
+        story_elements.append(Paragraph(f"<b>[CATEGORY: {cat.upper()}]</b>", style_h2))
         for itm in items[:2]:
             story_elements.append(Paragraph(f"• <b>{itm['title']}</b> — {itm['summary']} <i>({itm['source']})</i>", style_body))
         story_elements.append(Spacer(1, 4))
@@ -224,7 +224,7 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     story_elements.append(Paragraph(f"<i>Prepared autonomously by ExtrovertNerd Intelligence Engine. Confidential B2B subscriber dossier. Contact: {PAGE_HANDLE}</i>", style_body))
 
     doc.build(story_elements)
-    print(f"📊 B2B Executive Intelligence Dossier generated: {pdf_path}")
+    print(f"[OK] B2B Executive Intelligence Dossier generated: {pdf_path}")
     return pdf_path
 
 

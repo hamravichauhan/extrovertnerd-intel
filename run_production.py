@@ -25,7 +25,7 @@ SERVICES: List[Dict[str, Any]] = [
         "cmd": [
             sys.executable, "-m", "uvicorn", "api:app",
             "--host", "0.0.0.0",
-            "--port", os.getenv("PORT", "8000")
+            "--port", os.getenv("PORT", "8080")
         ],
     },
     {
@@ -34,7 +34,10 @@ SERVICES: List[Dict[str, Any]] = [
     },
     {
         "name": "autonomous_engine",
-        "cmd": [sys.executable, os.path.join(BASE_DIR, "autonomous_engine.py"), "--interval", "60"],
+        "cmd": [
+            sys.executable, os.path.join(BASE_DIR, "autonomous_engine.py"),
+            "--interval", os.getenv("AUTONOMOUS_INTERVAL", "60")
+        ],
     },
 ]
 

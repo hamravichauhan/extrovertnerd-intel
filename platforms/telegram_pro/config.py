@@ -57,7 +57,7 @@ NICHE_CATALOG = {
         "description": "Unrestricted access to all 5 intelligence feeds + weekly B2B dossier.",
         "price_usd": 29,
         "stars": 500,
-        "channel_id": os.getenv("TELEGRAM_CHANNEL_VIP", ""),
+        "channel_id": (os.getenv("TELEGRAM_CHANNEL_VIP") or os.getenv("TELEGRAM_VIP_CHANNEL_ID") or "").strip(),
         "invite_link": "https://t.me/+iVNY5Qu7BDpjNmQ9"
     }
 }

@@ -68,6 +68,56 @@ def notify_admin_failure(error_msg: str) -> None:
             pass
 
 
+def check_and_dispatch_scheduled_editions(dry_run: bool = False, force: bool = False) -> List[str]:
+    """
+    Evaluates whether the current time matches any of the 4 daily scheduled slots:
+    - 03:00 UTC / 08:30 IST: MORNING_PULSE
+    - 08:00 UTC / 13:30 IST: MIDDAY_PULSE
+    - 14:00 UTC / 19:30 IST: EVENING_DIGEST
+    - 17:00 UTC / 22:30 IST: NIGHTLY_TOP10
+
+    When a slot's daily window has arrived and has not been dispatched today,
+    it synthesizes and dispatches the multi-asset package to Telegram.
+    """
+    from morning_pulse_engine import (
+        DAILY_EDITIONS,
+        is_daily_edition_dispatched,
+        dispatch_scheduled_edition
+    )
+    from platforms.telegram_pro.config import NICHE_CATALOG
+
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+    channel_id = (
+        os.getenv("TELEGRAM_VIP_CHANNEL_ID")
+        or os.getenv("TELEGRAM_CHANNEL_VIP")
+        or NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
+    )
+    if not channel_id:
+        return []
+
+    dispatched = []
+    # Evaluate slots in reverse chronological order to find the latest eligible slot
+    for slot_code in reversed(list(DAILY_EDITIONS.keys())):
+        meta = DAILY_EDITIONS[slot_code]
+        t_parts = [int(p) for p in meta["utc_time"].split(":")]
+        target_hour, target_min = t_parts[0], t_parts[1]
+        target_dt = now.replace(hour=target_hour, minute=target_min, second=0, microsecond=0)
+
+        if now >= target_dt or force:
+            if not is_daily_edition_dispatched(today_str, slot_code, channel_id) or force:
+                print(f"\n[Scheduled Edition Trigger] Time {now.strftime('%H:%M UTC')} >= target {meta['utc_time']} UTC. Triggering {slot_code} ({meta['slot_label']})...")
+                if dry_run:
+                    print(f"    [Dry-Run Active] Skipping live network broadcast for {slot_code}.")
+                    dispatched.append(f"{slot_code} (dry-run)")
+                else:
+                    res = dispatch_scheduled_edition(slot_code=slot_code, target_channel_id=channel_id, force=force)
+                    if res.get("success"):
+                        dispatched.append(slot_code)
+                break  # Fire the active slot
+    return dispatched
+
+
 def run_alpha_tracking_step(stories: List[Dict[str, Any]]) -> Dict[str, int]:
     """Records surging pre-viral keywords and confirms mainstream pickup in alpha_tracker."""
     flagged = 0
@@ -197,11 +247,23 @@ def run_autonomous_cycle(
         # Step 6: Multi-Platform Syndication (Twitter Threads, LinkedIn Carousel, Newsletter)
         try:
             from syndication_engine import run_multi_platform_syndication
-            print("\n[Phase 6/6] Executing multi-platform syndication (Twitter, LinkedIn, Newsletter)...")
+            print("\n[Phase 6/7] Executing multi-platform syndication (Twitter, LinkedIn, Newsletter)...")
             synd_res = run_multi_platform_syndication(processed_stories[:10])
             stats["syndication"] = synd_res.get("status", "SUCCESS")
         except Exception as s_err:
             print(f"    [Syndication Notice] {s_err}")
+
+        # Step 7: Scheduled Daily Intelligence Editions (08:30, 13:30, 19:30, 22:30 IST)
+        try:
+            print("\n[Phase 7/7] Checking 4x daily scheduled edition windows...")
+            editions_dispatched = check_and_dispatch_scheduled_editions(dry_run=dry_run)
+            stats["scheduled_editions"] = editions_dispatched
+            if editions_dispatched:
+                print(f"    [Scheduled Editions] Successfully dispatched: {', '.join(editions_dispatched)}")
+            else:
+                print("    [Scheduled Editions] No pending scheduled editions for this cycle window.")
+        except Exception as e_err:
+            print(f"    [Scheduled Editions Notice] {e_err}")
 
         # Run Churn & Subscription Lifecycle Check
         try:
@@ -292,9 +354,16 @@ class AutonomousDaemon:
             next_run = datetime.now(timezone.utc) + timedelta(seconds=sleep_sec)
             print(f"\n[Daemon Standby] Next cycle scheduled for {next_run.strftime('%Y-%m-%d %H:%M:%S UTC')} (in {self.interval_minutes}m)...")
 
-            # Responsive sleep in 5-second increments
+            # Responsive sleep in 5-second increments; check scheduled editions every 30s
             wake_target = time.time() + sleep_sec
+            last_edition_check = 0.0
             while self.running and time.time() < wake_target:
+                if time.time() - last_edition_check >= 30.0:
+                    try:
+                        check_and_dispatch_scheduled_editions(dry_run=False)
+                    except Exception as ed_err:
+                        print(f"[Standby Edition Notice] {ed_err}")
+                    last_edition_check = time.time()
                 time.sleep(min(5.0, max(0.5, wake_target - time.time())))
 
             if self.running:
@@ -316,10 +385,19 @@ def main():
     parser.add_argument("--max-per-channel", type=int, default=3, help="Maximum dispatches per channel per cycle (default: 3)")
     parser.add_argument("--dry-run", action="store_true", help="Run pipeline without transmitting live Telegram alerts")
     parser.add_argument("--no-initial", action="store_true", help="Do not run initial cycle on daemon startup")
+    parser.add_argument("--dispatch-edition", action="store_true", help="Immediately dispatch the scheduled daily intelligence edition")
+    parser.add_argument("--slot", type=str, default=None, choices=["MORNING_PULSE", "MIDDAY_PULSE", "EVENING_DIGEST", "NIGHTLY_TOP10"], help="Specific edition slot to dispatch")
+    parser.add_argument("--force", action="store_true", help="Force edition dispatch even if already logged today")
 
     args = parser.parse_args()
 
-    if args.once:
+    if args.dispatch_edition:
+        from morning_pulse_engine import dispatch_scheduled_edition
+        print(f"[*] Manual execution: Triggering scheduled edition (slot: {args.slot or 'AUTO'}, force: {args.force})...")
+        res = dispatch_scheduled_edition(slot_code=args.slot, force=args.force)
+        print(f"[Result] Scheduled edition dispatch status: {res}")
+        sys.exit(0 if res.get("success") else 1)
+    elif args.once:
         res = run_autonomous_cycle(
             genre=args.genre,
             min_score=args.min_score,

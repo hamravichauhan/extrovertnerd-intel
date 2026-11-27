@@ -327,7 +327,7 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
         discover_candidate_domains(filtered)
     except Exception:
         pass
-    print(f"✅ Total Raw Stories Harvested: {len(filtered)} (dropped {len(noise_items)} consumer/deal noise items)")
+    print(f"[OK] Total Raw Stories Harvested: {len(filtered)} (dropped {len(noise_items)} consumer/deal noise items)")
     return filtered
 
 

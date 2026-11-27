@@ -56,6 +56,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         cls.test_story_id = f"saas_test_story_{int(time.time() * 1000)}"
         conn = get_db_connection()
         cur = conn.cursor()
+        cur.execute("DELETE FROM stories WHERE id LIKE 'saas_test_story_%' OR link = 'https://extrovertnerd.com/wse4'")
         cur.execute("""
             INSERT OR REPLACE INTO stories (
                 id, title, summary, link, source, category, virality_score,
