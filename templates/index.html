@@ -79,11 +79,11 @@
 
 <section class="feed-controls" aria-label="Feed filters">
     <div class="search-role-row">
-        <div class="vault-search">
+        <form class="vault-search" onsubmit="event.preventDefault(); searchVaultApi();" role="search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-            <input type="text" id="searchInput" placeholder="Search the intelligence vault..." aria-label="Search vault" onkeyup="filterCards()">
-            <button type="button" class="button outline" style="min-height:30px; padding:0 12px;" onclick="searchVaultApi()">Search</button>
-        </div>
+            <input type="text" id="searchInput" placeholder="Search the intelligence vault..." aria-label="Search vault" oninput="handleSearchInput()" onkeyup="filterCards()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); searchVaultApi(); }">
+            <button type="submit" class="button outline" style="min-height:32px; padding:0 14px;">Search</button>
+        </form>
         <div class="role-lens">
             <span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
@@ -174,6 +174,7 @@
             <span class="eyebrow"><span class="tiny-square"></span> VERIFIED INTELLIGENCE</span>
             <h2>Latest signals from the vault</h2>
         </div>
+        <span id="searchStatus" class="mono muted" style="font-size:12px;"></span>
     </div>
 
     <div class="story-grid" id="storiesGrid">
@@ -209,33 +210,34 @@
                 <h3><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
                 <p class="story-summary">{{ s.summary }}</p>
                 {% if s.metrics %}
-                <div class="story-metrics">
+                <div class="metrics">
                     {% for m in s.metrics[:3] %}
-                    <span>{{ m }}</span>
+                    <div class="metric"><strong>{{ m }}</strong><span>METRIC</span></div>
                     {% endfor %}
                 </div>
                 {% endif %}
                 {% if s.key_quotes %}
-                <blockquote class="story-quote">"{{ s.key_quotes[0] }}"</blockquote>
+                <blockquote><p>"{{ s.key_quotes[0] }}"</p></blockquote>
                 {% endif %}
                 {% if s.why_it_matters or s.executive_impact %}
-                <div class="why-box"
+                <div class="strategic-impact why-box"
                      data-why="{{ s.why_it_matters or s.summary or '' }}"
                      data-eng="{{ (s.executive_impact or {}).get('developer_engineer', '') }}"
                      data-inv="{{ (s.executive_impact or {}).get('business_investor', '') }}">
-                    <strong>Strategic impact:</strong> {{ s.why_it_matters or s.summary }}
+                    <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
+                    <p>{{ s.why_it_matters or s.summary }}</p>
                 </div>
                 {% endif %}
                 <div class="story-actions">
-                    <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="text-link">Read source</a>
-                    <div class="story-action-icons">
+                    <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                    <div class="story-tools">
                         <button type="button" class="icon-button" onclick="saveBookmark('{{ s.id }}')" title="Save bookmark" aria-label="Save bookmark">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
                         </button>
                         <button type="button" class="icon-button" onclick="openStoryModal('{{ s.id }}')" title="Inspect brief" aria-label="Inspect brief">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 12h10M12 7v10"/></svg>
                         </button>
-                        <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="tag accent-tag">PDF dossier</a>
+                        <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="dossier-button">PDF dossier</a>
                     </div>
                 </div>
             </div>
@@ -322,31 +324,58 @@
 <script>
     let currentFilter = 'all';
     let initialStoriesHtml = '';
+    let searchDebounceTimer = null;
 
     (function initFeedState() {
         const grid = document.getElementById('storiesGrid');
         if (grid) initialStoriesHtml = grid.innerHTML;
     })();
 
+    function getArtType(catLow) {
+        if (catLow.includes('ai')) return 'models';
+        if (catLow.includes('security') || catLow.includes('cyber')) return 'security';
+        if (catLow.includes('space') || catLow.includes('deep')) return 'space';
+        if (catLow.includes('venture') || catLow.includes('startup') || catLow.includes('business')) return 'venture';
+        if (catLow.includes('hardware') || catLow.includes('silicon')) return 'silicon';
+        return 'infra';
+    }
+
     function renderDynamicStoryCard(s, extraBadgeHtml = '') {
+        const cat = s.category || 'Tech';
+        const catLow = cat.toLowerCase();
+        const artType = getArtType(catLow);
         const metricsHtml = (s.metrics && s.metrics.length)
-            ? `<div class="story-metrics">${s.metrics.slice(0, 3).map(m => `<span>${escapeHtml(m)}</span>`).join('')}</div>`
+            ? `<div class="metrics">${s.metrics.slice(0, 3).map(m => `<div class="metric"><strong>${escapeHtml(m)}</strong><span>METRIC</span></div>`).join('')}</div>`
             : '';
         const quoteHtml = (s.key_quotes && s.key_quotes.length)
-            ? `<blockquote class="story-quote">"${escapeHtml(s.key_quotes[0])}"</blockquote>`
+            ? `<blockquote><p>"${escapeHtml(s.key_quotes[0])}"</p></blockquote>`
             : '';
         const execImpact = s.executive_impact || {};
         const baseWhy = s.why_it_matters || s.summary || '';
         const whyHtml = baseWhy
-            ? `<div class="why-box" data-why="${escapeHtml(baseWhy)}" data-eng="${escapeHtml(execImpact.developer_engineer || '')}" data-inv="${escapeHtml(execImpact.business_investor || '')}"><strong>Strategic impact:</strong> ${escapeHtml(baseWhy)}</div>`
+            ? `<div class="strategic-impact why-box" data-why="${escapeHtml(baseWhy)}" data-eng="${escapeHtml(execImpact.developer_engineer || '')}" data-inv="${escapeHtml(execImpact.business_investor || '')}"><span><span class="tiny-square"></span> STRATEGIC IMPACT</span><p>${escapeHtml(baseWhy)}</p></div>`
             : '';
         const sid = encodeURIComponent(s.id || '');
         const sidAttr = escapeHtml(s.id || '');
         return `
-        <article class="story-card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
+        <article class="story-card" data-category="${escapeHtml(catLow)}">
+            <a href="/story/${sid}" class="art-link" aria-label="Read ${escapeHtml(s.title || '')}">
+                <div class="technical-art art-${artType}" aria-hidden="true">
+                    <div class="art-grid"></div>
+                    <span class="art-corner top-left">EN / ${escapeHtml(cat.toUpperCase())}</span>
+                    <svg class="art-drawing" viewBox="0 0 400 160" fill="none">
+                        <path d="M40 80h320M200 15v130" stroke="currentColor" stroke-opacity=".14" />
+                        <circle cx="200" cy="80" r="34" stroke="currentColor" stroke-opacity=".35" />
+                        <circle cx="200" cy="80" r="56" stroke="currentColor" stroke-opacity=".18" stroke-dasharray="3 4" />
+                        <circle cx="200" cy="80" r="6" fill="var(--accent)" />
+                    </svg>
+                    <span class="art-corner bottom-right">EXTROVERTNERD / RESEARCH SYSTEMS</span>
+                    <span class="art-cross">+</span>
+                </div>
+            </a>
             <div class="story-card-content">
                 <div class="story-badges">
-                    <span class="category-tag">${escapeHtml(s.category || 'Tech')}</span>
+                    <span class="category-tag">${escapeHtml(cat)}</span>
                     <span class="score"><i></i>${s.virality_score || 0}<small>/100</small></span>
                     ${extraBadgeHtml}
                 </div>
@@ -357,15 +386,15 @@
                 ${quoteHtml}
                 ${whyHtml}
                 <div class="story-actions">
-                    <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="text-link">Read source</a>
-                    <div class="story-action-icons">
-                        <button type="button" class="icon-button" onclick="saveBookmark('${sidAttr}')" title="Save bookmark">
+                    <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                    <div class="story-tools">
+                        <button type="button" class="icon-button" onclick="saveBookmark('${sidAttr}')" title="Save bookmark" aria-label="Save bookmark">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
                         </button>
-                        <button type="button" class="icon-button" onclick="openStoryModal('${sidAttr}')" title="Inspect brief">
+                        <button type="button" class="icon-button" onclick="openStoryModal('${sidAttr}')" title="Inspect brief" aria-label="Inspect brief">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 12h10M12 7v10"/></svg>
                         </button>
-                        <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="tag accent-tag">PDF dossier</a>
+                        <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="dossier-button">PDF dossier</a>
                     </div>
                 </div>
             </div>
@@ -373,7 +402,7 @@
     }
 
     function filterCards() {
-        const input = document.getElementById('searchInput').value.toLowerCase();
+        const input = (document.getElementById('searchInput').value || '').toLowerCase();
         document.querySelectorAll('#storiesGrid .story-card').forEach(card => {
             const text = card.innerText.toLowerCase();
             const cat = card.getAttribute('data-category') || '';
@@ -381,6 +410,23 @@
             const matchesText = text.includes(input);
             card.style.display = (matchesCategory && matchesText) ? '' : 'none';
         });
+    }
+
+    function handleSearchInput() {
+        const q = (document.getElementById('searchInput').value || '').trim();
+        const statusEl = document.getElementById('searchStatus');
+        clearTimeout(searchDebounceTimer);
+        if (q.length < 2) {
+            const grid = document.getElementById('storiesGrid');
+            if (grid && initialStoriesHtml && grid.getAttribute('data-mode') === 'dynamic') {
+                grid.innerHTML = initialStoriesHtml;
+                grid.removeAttribute('data-mode');
+            }
+            if (statusEl) statusEl.textContent = '';
+            filterCards();
+            return;
+        }
+        searchDebounceTimer = setTimeout(() => { searchVaultApi(); }, 280);
     }
 
     function setCategoryFilter(cat, btn) {
@@ -392,27 +438,41 @@
             grid.innerHTML = initialStoriesHtml;
             grid.removeAttribute('data-mode');
         }
+        const statusEl = document.getElementById('searchStatus');
+        if (statusEl) statusEl.textContent = '';
         filterCards();
     }
 
     async function searchVaultApi() {
-        const q = document.getElementById('searchInput').value.trim();
+        const q = (document.getElementById('searchInput').value || '').trim();
         const grid = document.getElementById('storiesGrid');
+        const statusEl = document.getElementById('searchStatus');
         if (q.length < 2) {
             if (grid && initialStoriesHtml && grid.getAttribute('data-mode') === 'dynamic') {
                 grid.innerHTML = initialStoriesHtml;
                 grid.removeAttribute('data-mode');
             }
+            if (statusEl) statusEl.textContent = '';
             filterCards();
             return;
         }
-        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=24`);
-        if (!res.ok) return;
-        const data = await res.json();
-        grid.setAttribute('data-mode', 'dynamic');
-        grid.innerHTML = (data.results && data.results.length)
-            ? data.results.map(s => renderDynamicStoryCard(s)).join('')
-            : '<article class="story-card"><div class="story-card-content"><h3>No matching intelligence records found.</h3></div></article>';
+        if (statusEl) statusEl.textContent = 'Searching vault...';
+        try {
+            const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=24`);
+            if (!res.ok) {
+                if (statusEl) statusEl.textContent = 'Search unavailable';
+                return;
+            }
+            const data = await res.json();
+            const results = data.results || [];
+            grid.setAttribute('data-mode', 'dynamic');
+            grid.innerHTML = results.length
+                ? results.map(s => renderDynamicStoryCard(s)).join('')
+                : '<article class="story-card"><div class="story-card-content"><h3>No matching intelligence records found.</h3><p class="story-summary">Try another keyword or clear the search box.</p></div></article>';
+            if (statusEl) statusEl.textContent = `${results.length} results for "${q}"`;
+        } catch (err) {
+            if (statusEl) statusEl.textContent = 'Search request failed';
+        }
     }
 
     function setRoleLens(role, btn) {
@@ -423,12 +483,12 @@
             const eng = box.getAttribute('data-eng') || '';
             const inv = box.getAttribute('data-inv') || '';
             if (role === 'engineer' && eng) {
-                box.innerHTML = `<strong>Engineer lens:</strong> ${escapeHtml(eng)}`;
+                box.innerHTML = `<span><span class="tiny-square"></span> ENGINEER LENS</span><p>${escapeHtml(eng)}</p>`;
             } else if ((role === 'investor' || role === 'founder') && inv) {
-                const label = role === 'investor' ? 'Investor lens:' : 'Founder lens:';
-                box.innerHTML = `<strong>${label}</strong> ${escapeHtml(inv)}`;
+                const label = role === 'investor' ? 'INVESTOR LENS' : 'FOUNDER LENS';
+                box.innerHTML = `<span><span class="tiny-square"></span> ${label}</span><p>${escapeHtml(inv)}</p>`;
             } else {
-                box.innerHTML = `<strong>Strategic impact:</strong> ${escapeHtml(base)}`;
+                box.innerHTML = `<span><span class="tiny-square"></span> STRATEGIC IMPACT</span><p>${escapeHtml(base)}</p>`;
             }
         });
     }

@@ -5962,3 +5962,53 @@ blockquote cite {
   .token-specs { grid-template-columns: 1fr; }
   .token-specs > div { padding: 20px; }
 }
+
+/* Readable Typography Scale Override */
+body { font-size: 15px; line-height: 1.55; }
+.system-inner { font-size: 11px; }
+.brand small { font-size: 10px; }
+.nav-link { font-size: 14px; }
+.signal-count, .nav-upgrade { font-size: 13px; }
+.eyebrow, .hero-main > .eyebrow, .section-heading .eyebrow, .page-heading .eyebrow, .pro-band .eyebrow, .newsletter .eyebrow { font-size: 11px; }
+.hero-description, .page-heading p { font-size: 16px; line-height: 1.6; }
+.hero-proof { font-size: 12.5px; }
+.button, .hero-buttons .button { font-size: 13.5px; }
+.button-price { font-size: 12px; }
+.text-link, .section-heading > .text-link { font-size: 13px; }
+.tag { font-size: 11px; }
+.terminal-heading, .terminal-caption, .terminal-main strong span { font-size: 11px; }
+.terminal-stats span, .terminal-footer { font-size: 10.5px; }
+.vault-search input { font-size: 14px; }
+.role-lens > span { font-size: 12.5px; }
+.segmented button, .topic-tabs button { font-size: 13px; }
+.velocity-title > span { font-size: 11px; }
+.velocity-item > span, .velocity-item strong { font-size: 13px; }
+.velocity-item strong small { font-size: 11px; }
+.velocity-link { font-size: 12.5px; }
+.arc-preview-top { font-size: 10.5px; }
+.arc-preview h3 { font-size: 16px; line-height: 1.35; }
+.arc-preview-bottom > span { font-size: 12px; }
+.art-corner { font-size: 10px; }
+.category-tag { font-size: 10.5px; }
+.score { font-size: 12px; }
+.score small { font-size: 10.5px; }
+.story-byline { font-size: 11.5px; }
+.story-card h3 { font-size: 20px; line-height: 1.35; }
+.chapter-label { font-size: 10.5px; }
+.story-summary { font-size: 14px; line-height: 1.65; }
+.metric strong { font-size: 15px; }
+.metric span { font-size: 10.5px; }
+.story-card blockquote p, blockquote p { font-size: 13px; line-height: 1.65; }
+blockquote cite { font-size: 11px; }
+.strategic-impact > span { font-size: 11px; }
+.strategic-impact b { font-size: 10.5px; }
+.strategic-impact p { font-size: 13px; line-height: 1.65; }
+.source-link, .dossier-button { font-size: 12px; }
+.pro-band-copy > p, .inline-checkout > div > p { font-size: 14px; line-height: 1.6; }
+.pro-mini-compare > div > span { font-size: 10.5px; }
+.pro-mini-compare p { font-size: 12.5px; }
+.newsletter-copy > p { font-size: 13px; }
+.newsletter-email input, .newsletter-fields select, .newsletter-fields .button { font-size: 13.5px; }
+.site-footer p, .footer-col a, .footer-bottom { font-size: 13px; }
+.pricing-card p, .pricing-features li { font-size: 14px; }
+.story-article p, .story-article li { font-size: 16px; line-height: 1.75; }
