@@ -6,13 +6,14 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from fastapi import Header, Query, HTTPException, status
 from config import DATA_DIR
+from vault import get_db_connection
 
 KEYS_FILE = os.path.join(DATA_DIR, "api_keys.json")
 
 # Default Tier Limits (Daily Request Quotas)
 TIER_LIMITS = {
     "free": 100,            # 100 requests per day (Community / Hobbyist)
-    "pro": 10000,           # 10,000 requests per day ($49/mo Developer Tier)
+    "pro": 10000,           # 10,000 requests per day ($29/mo Pro Tier)
     "enterprise": 1000000,  # 1M requests per day (Institutional / B2B)
     "admin": 1000000        # Unlimited Admin access
 }
@@ -24,8 +25,47 @@ TIER_RANKS = {
     "admin": 4
 }
 
-# In-memory rate limiting tracker: { "key:YYYY-MM-DD": request_count }
-_USAGE_COUNTER: Dict[str, int] = {}
+
+def _init_usage_table():
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS api_key_usage (
+            api_key TEXT NOT NULL,
+            usage_date TEXT NOT NULL,
+            count INTEGER DEFAULT 0,
+            PRIMARY KEY (api_key, usage_date)
+        );
+    """)
+    conn.commit()
+    conn.close()
+
+
+def _get_daily_usage(api_key: str, usage_date: str) -> int:
+    _init_usage_table()
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
+        (api_key, usage_date)
+    ).fetchone()
+    conn.close()
+    return int(row[0]) if row else 0
+
+
+def _increment_daily_usage(api_key: str, usage_date: str) -> int:
+    _init_usage_table()
+    conn = get_db_connection()
+    conn.execute("""
+        INSERT INTO api_key_usage (api_key, usage_date, count)
+        VALUES (?, ?, 1)
+        ON CONFLICT(api_key, usage_date) DO UPDATE SET count = count + 1
+    """, (api_key, usage_date))
+    conn.commit()
+    row = conn.execute(
+        "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
+        (api_key, usage_date)
+    ).fetchone()
+    conn.close()
+    return int(row[0]) if row else 1
 
 
 def _load_keys() -> Dict[str, Dict[str, Any]]:
@@ -37,7 +77,20 @@ def _load_keys() -> Dict[str, Dict[str, Any]]:
         except Exception:
             pass
 
-    # Default starter keys for testing & out-of-the-box operation
+    if os.getenv("ENV", "dev").lower() == "production" and os.getenv("SEED_DEV_KEYS", "false").lower() != "true":
+        admin_key = os.getenv("ADMIN_API_KEY", "").strip() or ("agy_admin_" + secrets.token_hex(24))
+        prod_keys = {
+            admin_key: {
+                "tier": "admin",
+                "owner": "system_admin@extrovertnerd.io",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "daily_limit": TIER_LIMITS["admin"]
+            }
+        }
+        _save_keys(prod_keys)
+        return prod_keys
+
+    # Default starter keys for dev/test operation only
     default_keys = {
         "agy_free_dev_001": {
             "tier": "free",
@@ -101,6 +154,25 @@ def generate_new_api_key(tier: str = "free", owner: str = "new_user@example.com"
     }
 
 
+def get_or_create_user_api_key(owner: str, tier: str = "pro", rotate: bool = False) -> Dict[str, Any]:
+    """Retrieves an existing API key for an owner or generates/rotates a new one."""
+    clean_owner = owner.strip().lower()
+    keys = _load_keys()
+    if not rotate:
+        for token, info in keys.items():
+            if str(info.get("owner", "")).strip().lower() == clean_owner and info.get("tier") == tier:
+                return {
+                    "api_key": token,
+                    "tier": tier,
+                    "owner": clean_owner,
+                    "daily_limit": info.get("daily_limit", TIER_LIMITS.get(tier, 10000))
+                }
+    else:
+        keys = {k: v for k, v in keys.items() if str(v.get("owner", "")).strip().lower() != clean_owner}
+        _save_keys(keys)
+    return generate_new_api_key(tier=tier, owner=clean_owner)
+
+
 def authenticate_api_key(
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     api_key_query: Optional[str] = Query(None, alias="api_key"),
@@ -115,22 +187,21 @@ def authenticate_api_key(
 
     # Allow public unauthenticated access for standard sample discovery
     if not key:
-        # Default unauthenticated anonymous client (simulates free tier with strict 20 req/day cap)
+        # Default unauthenticated anonymous client (simulates free tier with strict 30 req/day cap)
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        anon_bucket = f"anon_public:{today_str}"
-        used = _USAGE_COUNTER.get(anon_bucket, 0)
+        used = _get_daily_usage("anon_public", today_str)
         if used >= 30:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Public anonymous rate limit exceeded (30 req/day). Pass an X-API-Key header to unlock higher limits."
             )
-        _USAGE_COUNTER[anon_bucket] = used + 1
+        new_used = _increment_daily_usage("anon_public", today_str)
         return {
             "tier": "free",
             "owner": "anonymous_public",
             "daily_limit": 30,
-            "used_today": used + 1,
-            "remaining": max(0, 30 - (used + 1))
+            "used_today": new_used,
+            "remaining": max(0, 30 - new_used)
         }
 
     keys = _load_keys()
@@ -152,8 +223,7 @@ def authenticate_api_key(
 
     # Rate Limiting Enforcement
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    bucket = f"{key}:{today_str}"
-    used_today = _USAGE_COUNTER.get(bucket, 0)
+    used_today = _get_daily_usage(key, today_str)
     daily_limit = key_info.get("daily_limit", TIER_LIMITS.get(key_tier, 100))
 
     if used_today >= daily_limit:
@@ -162,15 +232,15 @@ def authenticate_api_key(
             detail=f"Rate limit exceeded: You have reached your {daily_limit} requests/day limit for the '{key_tier}' tier."
         )
 
-    _USAGE_COUNTER[bucket] = used_today + 1
+    new_used = _increment_daily_usage(key, today_str)
 
     return {
         "api_key": key,
         "tier": key_tier,
         "owner": key_info.get("owner"),
         "daily_limit": daily_limit,
-        "used_today": used_today + 1,
-        "remaining": max(0, daily_limit - (used_today + 1))
+        "used_today": new_used,
+        "remaining": max(0, daily_limit - new_used)
     }
 
 
@@ -182,8 +252,7 @@ def get_key_quota_info(key: str) -> Optional[Dict[str, Any]]:
     info = keys[key]
     tier = info.get("tier", "free")
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    bucket = f"{key}:{today_str}"
-    used = _USAGE_COUNTER.get(bucket, 0)
+    used = _get_daily_usage(key, today_str)
     limit = info.get("daily_limit", TIER_LIMITS.get(tier, 100))
     return {
         "tier": tier,

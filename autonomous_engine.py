@@ -37,8 +37,61 @@ from data_refiner import batch_refine_high_signal_stories
 from vault import save_stories_to_vault, get_vault_stats, get_db_connection
 from platforms.telegram_pro.dispatcher import dispatch_high_signal_stories
 from platforms.telegram_pro.churn_manager import run_churn_cycle
+from velocity import compute_trend_velocity
+from alpha_tracker import record_pre_viral_signal, confirm_mainstream_pickup
 
 HEALTH_FILE = os.path.join(DATA_DIR, "health_status.json")
+MAINSTREAM_SOURCES = ("techcrunch", "reuters", "bloomberg", "wired", "verge", "arstechnica", "cnbc", "ft")
+
+
+def notify_admin_failure(error_msg: str) -> None:
+    """Sends a zero-emoji failure alert to Telegram Admin or Slack when an autonomous cycle fails."""
+    alert_text = f"[EXTROVERTNERD ENGINE ALERT]\nAutonomous cycle failed:\n{error_msg}"
+    bot_token = (os.getenv("TELEGRAM_PRO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    admin_chat = (os.getenv("TELEGRAM_ADMIN_CHAT_ID") or os.getenv("TELEGRAM_VIP_CHANNEL_ID", "")).strip()
+    if bot_token and admin_chat:
+        try:
+            import requests
+            requests.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json={"chat_id": admin_chat, "text": alert_text},
+                timeout=8
+            )
+        except Exception:
+            pass
+    slack_url = os.getenv("SLACK_WEBHOOK_URL", "").strip()
+    if slack_url:
+        try:
+            from platforms.slack.dispatcher import dispatch_slack_briefing
+            dispatch_slack_briefing("Autonomous Engine Failure", error_msg, webhook_url=slack_url)
+        except Exception:
+            pass
+
+
+def run_alpha_tracking_step(stories: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Records surging pre-viral keywords and confirms mainstream pickup in alpha_tracker."""
+    flagged = 0
+    confirmed = 0
+    try:
+        trends = compute_trend_velocity(hours_recent=48)
+        for t in trends[:10]:
+            ratio = float(t.get("velocity_ratio", 0))
+            kw = str(t.get("keyword", "")).strip().lower()
+            if kw and ratio >= 2.0:
+                record_pre_viral_signal(kw, ratio)
+                flagged += 1
+        for s in stories:
+            src = str(s.get("source", "")).lower()
+            if any(m in src for m in MAINSTREAM_SOURCES):
+                title_blob = f"{s.get('title', '')} {s.get('primary_entity', '')}".lower()
+                for t in trends[:10]:
+                    kw = str(t.get("keyword", "")).strip().lower()
+                    if kw and len(kw) >= 3 and kw in title_blob:
+                        if confirm_mainstream_pickup(kw):
+                            confirmed += 1
+    except Exception:
+        pass
+    return {"flagged": flagged, "confirmed": confirmed}
 
 
 def update_health_telemetry(cycle_stats: Dict[str, Any]):
@@ -55,7 +108,8 @@ def update_health_telemetry(cycle_stats: Dict[str, Any]):
             "dispatches_routed": cycle_stats.get("dispatches_routed", 0),
             "subscribers_paged": cycle_stats.get("subscribers_paged", 0),
             "duplicates_prevented": cycle_stats.get("duplicates_prevented", 0),
-            "by_channel": cycle_stats.get("by_channel", {})
+            "by_channel": cycle_stats.get("by_channel", {}),
+            "source_distribution": cycle_stats.get("source_distribution", {})
         }
         with open(HEALTH_FILE, "w", encoding="utf-8") as f:
             json.dump(telemetry, f, indent=2)
@@ -156,6 +210,24 @@ def run_autonomous_cycle(
         except Exception as c_err:
             print(f"    [Subscription Manager Notice] {c_err}")
 
+        alpha_res = run_alpha_tracking_step(enriched)
+        stats["alpha_flagged"] = alpha_res["flagged"]
+        stats["alpha_confirmed"] = alpha_res["confirmed"]
+
+        src_dist: Dict[str, int] = {}
+        for s in raw_stories:
+            src_name = str(s.get("source", "unknown")).strip() or "unknown"
+            src_dist[src_name] = src_dist.get(src_name, 0) + 1
+        stats["source_distribution"] = src_dist
+
+        if not dry_run:
+            try:
+                from webhook_engine import dispatch_webhooks_for_stories
+                wh_res = dispatch_webhooks_for_stories(processed_stories)
+                stats["webhooks_delivered"] = wh_res.get("delivered", 0)
+            except Exception as w_err:
+                print(f"    [Webhook Notice] {w_err}")
+
         stats["status"] = "SUCCESS"
         stats["duration_seconds"] = round(time.time() - start_time, 2)
         print(f"\n[OK] Autonomous cycle concluded in {stats['duration_seconds']}s.")
@@ -165,6 +237,7 @@ def run_autonomous_cycle(
         stats["error"] = str(e)
         stats["duration_seconds"] = round(time.time() - start_time, 2)
         print(f"\n[ERROR] Pipeline exception encountered: {e}")
+        notify_admin_failure(str(e))
 
     update_health_telemetry(stats)
     return stats

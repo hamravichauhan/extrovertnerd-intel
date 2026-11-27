@@ -150,7 +150,28 @@ class TestUnprecedentedTelegram(unittest.TestCase):
         self.assertIn("inline_keyboard", kb)
 
     def test_06_single_story_pdf_dossier_generation(self):
-        # Using existing story in tech vault
+        from vault import init_vault, get_db_connection
+        init_vault()
+        conn = get_db_connection()
+        conn.execute("""
+            INSERT OR IGNORE INTO stories (
+                id, title, summary, link, source, category, virality_score,
+                harvested_at, tier, why_it_matters
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "master_test_story_001",
+            "Institutional Quantum Error Correction Milestone",
+            "Logical qubit error rates reduced below fault-tolerant threshold.",
+            "https://extrovertnerd.com/quantum",
+            "ExtrovertNerd Wire",
+            "DEEPTECH_SPACE",
+            95,
+            "2026-11-26T10:00:00Z",
+            "TOP_10",
+            "Accelerates commercial fault-tolerant quantum compute timelines."
+        ))
+        conn.commit()
+        conn.close()
         pdf_path = generate_story_pdf_dossier("master_test_story_001")
         self.assertTrue(os.path.exists(pdf_path))
         self.assertGreater(os.path.getsize(pdf_path), 2000)

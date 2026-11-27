@@ -1,15 +1,115 @@
 import os
+import re
+import io
+import csv
+import html as html_lib
+import hmac
+import time
 import json
+import base64
+import hashlib
+import secrets
 import sqlite3
+import urllib.parse
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
+import stripe
 from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.templating import Jinja2Templates
 from config import DATA_DIR
-from vault import get_db_connection, get_vault_stats, list_recent_arcs, get_story_arc, get_categorized_digest
+from vault import (
+    init_vault,
+    get_db_connection,
+    get_vault_stats,
+    list_recent_arcs,
+    get_story_arc,
+    get_categorized_digest,
+    search_stories_fts
+)
 from velocity import compute_trend_velocity, get_pre_viral_alerts
-from auth_manager import authenticate_api_key, generate_new_api_key, get_key_quota_info
+from auth_manager import (
+    authenticate_api_key,
+    generate_new_api_key,
+    get_key_quota_info,
+    get_or_create_user_api_key
+)
+from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier, DOSSIER_DIR
+from platforms.telegram_pro.subscription_engine import (
+    init_subscription_db,
+    activate_stripe_subscription,
+    deactivate_stripe_subscription,
+    get_user_subscription,
+    get_subscription_by_email_or_customer,
+    provision_vip_telegram_access,
+    derive_web_user_id,
+    generate_telegram_link_code
+)
+from platforms.telegram_pro.threshold_pager import get_user_pager_filters, init_pager_db
+from agency_engine import (
+    init_agency_tables,
+    create_or_update_workspace,
+    list_workspaces,
+    list_pending_approvals,
+    review_approval_item
+)
+from alpha_tracker import init_alpha_tables, get_investor_metrics
+from webhook_engine import (
+    init_webhooks_table,
+    register_webhook,
+    list_webhooks,
+    delete_webhook
+)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+_SESSION_SECRET = os.getenv("PORTAL_SESSION_SECRET", "").strip() or secrets.token_hex(32)
+
+
+def _sign_token(payload: Dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_token(token: str) -> Optional[Dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    try:
+        b64, sig = token.split(".", 1)
+        expected = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if data.get("exp", 0) < time.time():
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _get_portal_session(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get("en_session", "")
+    data = _verify_token(token)
+    if not data or data.get("type") != "session":
+        return None
+    return data
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_vault()
+    init_subscription_db()
+    init_pager_db()
+    init_agency_tables()
+    init_alpha_tables()
+    init_webhooks_table()
+    yield
+
 
 app = FastAPI(
     title="ExtrovertNerd Enterprise Tech Intelligence API",
@@ -18,25 +118,42 @@ app = FastAPI(
         "chronological story arcs, extracted metrics (funding, CVEs, parameter counts), executive direct quotes, "
         "and pre-viral trend velocity feeds. Powers internal bots, public portals, and B2B subscribers."
     ),
-    version="2.5.0",
+    version="2.6.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan
 )
 
-# Enable CORS for external web frontend integration
+_RAW_ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "").strip()
+if _RAW_ALLOWED_ORIGINS:
+    _ALLOWED_ORIGINS = [o.strip() for o in _RAW_ALLOWED_ORIGINS.split(",") if o.strip()]
+elif os.getenv("ENV", "dev").lower() == "production" and os.getenv("PUBLIC_PORTAL_URL", "").strip():
+    _ALLOWED_ORIGINS = [os.getenv("PUBLIC_PORTAL_URL", "").strip().rstrip("/")]
+else:
+    _ALLOWED_ORIGINS = ["*"]
+
+_ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
+
+# Enable CORS with strict credentialed-origin rule (never wildcard + credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
 @app.middleware("http")
-async def add_rate_limit_headers(request: Request, call_next):
-    """Automatically injects standard X-RateLimit headers for authenticated callers."""
+async def add_rate_limit_and_security_headers(request: Request, call_next):
+    """Injects standard security headers and X-RateLimit headers for authenticated callers."""
     response: Response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if os.getenv("ENV", "dev").lower() == "production":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if key:
         quota = get_key_quota_info(key)
@@ -59,9 +176,102 @@ def safe_json_loads(val: Any, default: Any = None) -> Any:
         return default if default is not None else []
 
 
+_ENDPOINT_RATE_CACHE: Dict[str, List[float]] = {}
+
+
+def _check_endpoint_rate_limit(bucket: str, max_calls: int = 10, window_seconds: int = 60) -> None:
+    """In-process sliding-window rate limiter for sensitive auth/billing endpoints."""
+    now = time.time()
+    hits = [t for t in _ENDPOINT_RATE_CACHE.get(bucket, []) if now - t < window_seconds]
+    if len(hits) >= max_calls:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests. Please wait before trying again."
+        )
+    hits.append(now)
+    _ENDPOINT_RATE_CACHE[bucket] = hits
+
+
+def _sanitize_http_url(url: Any, fallback: str = "") -> str:
+    """Allows only http:// and https:// URLs to prevent javascript:/data: XSS."""
+    if not url:
+        return fallback
+    s = str(url).strip()
+    if s.lower().startswith(("http://", "https://")):
+        return s
+    return fallback
+
+
+def _resolve_public_base_url(request: Request) -> str:
+    """Returns canonical portal base URL without trusting arbitrary Host headers in production."""
+    configured = os.getenv("PUBLIC_PORTAL_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    if os.getenv("ENV", "dev").lower() == "production":
+        return "https://extrovertnerd.com"
+    return str(request.base_url).rstrip("/")
+
+
+def _validate_portal_redirect_url(raw_url: Any, fallback_url: str, request: Request) -> str:
+    """Prevents open redirects in Stripe checkout/portal URLs by enforcing same-origin."""
+    if not raw_url:
+        return fallback_url
+    candidate = str(raw_url).strip()
+    if candidate.startswith("/") and not candidate.startswith("//"):
+        return f"{_resolve_public_base_url(request)}{candidate}"
+    parsed = urllib.parse.urlparse(candidate)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Invalid redirect URL.")
+    base_parsed = urllib.parse.urlparse(_resolve_public_base_url(request))
+    req_parsed = urllib.parse.urlparse(str(request.base_url).rstrip("/"))
+    allowed_netlocs = {base_parsed.netloc.lower(), req_parsed.netloc.lower()}
+    if parsed.netloc.lower() not in allowed_netlocs:
+        raise HTTPException(status_code=400, detail="Redirect URL must match portal origin.")
+    return candidate
+
+
+def _verify_csrf_origin(request: Request) -> None:
+    """Rejects cross-site browser requests on cookie-authenticated mutations."""
+    origin = request.headers.get("origin", "").strip()
+    if not origin:
+        return
+    origin_netloc = urllib.parse.urlparse(origin).netloc.lower()
+    base_netloc = urllib.parse.urlparse(_resolve_public_base_url(request)).netloc.lower()
+    req_netloc = urllib.parse.urlparse(str(request.base_url).rstrip("/")).netloc.lower()
+    allowed = {base_netloc, req_netloc}
+    for o in _ALLOWED_ORIGINS:
+        if o != "*":
+            allowed.add(urllib.parse.urlparse(o).netloc.lower())
+    if origin_netloc not in allowed:
+        raise HTTPException(status_code=403, detail="Cross-origin mutation rejected.")
+
+
+def _consume_magic_jti(jti: str, exp: int) -> bool:
+    """Enforces single-use magic-link consumption via SQLite ledger."""
+    if not jti:
+        return False
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS consumed_auth_tokens (
+            jti TEXT PRIMARY KEY,
+            exp INTEGER NOT NULL
+        );
+    """)
+    conn.execute("DELETE FROM consumed_auth_tokens WHERE exp < ?", (int(time.time()),))
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO consumed_auth_tokens (jti, exp) VALUES (?, ?)",
+        (jti, int(exp))
+    )
+    conn.commit()
+    conn.close()
+    return cur.rowcount == 1
+
+
 def serialize_story_row(r: Any) -> Dict[str, Any]:
     """Transforms a raw SQLite story row or dictionary into an enterprise-ready JSON document."""
     d = dict(r) if not isinstance(r, dict) else dict(r)
+    d["link"] = _sanitize_http_url(d.get("link"), "#")
+    d["image_url"] = _sanitize_http_url(d.get("image_url"), "")
     d["metrics"] = safe_json_loads(d.get("metrics"), [])
     d["key_quotes"] = safe_json_loads(d.get("key_quotes"), [])
     d["key_people"] = safe_json_loads(d.get("key_people"), [])
@@ -192,6 +402,101 @@ def get_domain_radar(
     }
 
 
+@app.get("/api/v1/stories/contrarian", tags=["Stories & Radar"])
+def get_contrarian_feed(limit: int = Query(10, ge=1, le=25)):
+    """Public Contrarian Radar: surfaces high-virality stories sorted by community Overhype %."""
+    from platforms.telegram_pro.conviction_engine import get_conviction_stats
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT * FROM stories WHERE virality_score >= 70 ORDER BY virality_score DESC, harvested_at DESC LIMIT 30"
+    ).fetchall()
+    conn.close()
+
+    items = []
+    for r in rows:
+        d = serialize_story_row(r)
+        stats = get_conviction_stats(str(d.get("id", "")))
+        overhype_pct = 100 - int(stats.get("signal_pct", 50)) if stats.get("total", 0) > 0 else 0
+        d["conviction"] = {
+            "signal_pct": stats.get("signal_pct", 0),
+            "overhype_pct": overhype_pct,
+            "votes": stats.get("total", 0)
+        }
+        items.append(d)
+
+    items.sort(key=lambda x: (x["conviction"]["overhype_pct"], x.get("virality_score", 0)), reverse=True)
+    return {"count": len(items[:limit]), "stories": items[:limit]}
+
+
+@app.get("/api/v1/stories/sample/pdf", tags=["Stories & Radar"])
+def download_sample_pdf():
+    """Publicly serves a 2-page sample institutional PDF dossier for the top-ranked story."""
+    conn = get_db_connection()
+    row = conn.execute("SELECT id FROM stories ORDER BY virality_score DESC, harvested_at DESC LIMIT 1").fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="No stories available for sample dossier.")
+
+    sid = str(row[0])
+    cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{sid[:14]}.pdf")
+    if os.path.exists(cached_pdf):
+        pdf_path = cached_pdf
+    else:
+        pdf_path = generate_story_pdf_dossier(sid)
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename="ExtrovertNerd_Sample_Dossier.pdf"
+    )
+
+
+@app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
+def download_story_pdf(story_id: str, request: Request):
+    """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""
+    authorized = False
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    if api_key:
+        quota = get_key_quota_info(api_key)
+        if quota and quota.get("tier") in ("pro", "enterprise", "admin"):
+            authorized = True
+    if not authorized:
+        sess = _get_portal_session(request)
+        if sess:
+            sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
+            if sub and sub.get("is_pro"):
+                authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active ExtrovertNerd Pro subscription or Pro API key required to download PDF dossiers."
+        )
+
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
+        raise HTTPException(status_code=400, detail="Invalid story ID format.")
+
+    cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{story_id[:14]}.pdf")
+    if os.path.exists(cached_pdf):
+        pdf_path = cached_pdf
+    else:
+        try:
+            pdf_path = generate_story_pdf_dossier(story_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to generate PDF dossier: {str(e)}")
+
+    if not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="PDF dossier file not found.")
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename=os.path.basename(pdf_path)
+    )
+
+
 @app.get("/api/v1/stories/{story_id}", tags=["Stories & Radar"])
 def get_single_story(
     story_id: str,
@@ -210,31 +515,122 @@ def get_single_story(
     return serialize_story_row(row)
 
 
+def _stories_to_csv(rows: List[Dict[str, Any]]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "title", "category", "virality_score", "source", "metrics", "why_it_matters", "link"])
+    for r in rows:
+        writer.writerow([
+            r.get("id", ""),
+            r.get("title", ""),
+            r.get("category", ""),
+            r.get("virality_score", 0),
+            r.get("source", ""),
+            " | ".join(str(m) for m in (r.get("metrics") or [])),
+            r.get("why_it_matters", ""),
+            r.get("link", "")
+        ])
+    return buf.getvalue()
+
+
+def _stories_to_markdown(title: str, rows: List[Dict[str, Any]]) -> str:
+    lines = [f"# {title}", ""]
+    for i, r in enumerate(rows, 1):
+        lines.append(f"## {i}. {r.get('title', '')}")
+        lines.append(f"- **Category:** {r.get('category', 'TECH')} | **Score:** {r.get('virality_score', 0)}/100 | **Source:** {r.get('source', '')}")
+        if r.get("metrics"):
+            lines.append(f"- **Metrics:** {', '.join(str(m) for m in r['metrics'])}")
+        if r.get("why_it_matters"):
+            lines.append(f"- **Strategic Impact:** {r['why_it_matters']}")
+        if r.get("link"):
+            lines.append(f"- **Source:** {r['link']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 @app.get("/api/v1/search", tags=["Stories & Radar"])
 def search_stories(
     q: str = Query(..., min_length=2, description="Search keyword or phrase"),
     limit: int = Query(25, ge=1, le=100),
+    format: str = Query("json", pattern="^(json|csv|markdown)$"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
-    """Full-text search across titles, summaries, entities, and why-it-matters statements."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    """BM25-ranked FTS5 full-text search across titles, summaries, entities, and strategic impact."""
+    raw_rows = search_stories_fts(q, limit=limit)
+    rows = [serialize_story_row(r) for r in raw_rows]
 
-    term = f"%{q.strip()}%"
-    cursor.execute("""
-        SELECT * FROM stories
-        WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ? OR primary_entity LIKE ?
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
-    """, (term, term, term, term, limit))
-
-    rows = [serialize_story_row(r) for r in cursor.fetchall()]
-    conn.close()
+    if format == "csv":
+        return Response(
+            content=_stories_to_csv(rows),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=extrovertnerd_search.csv"}
+        )
+    if format == "markdown":
+        return Response(
+            content=_stories_to_markdown(f"ExtrovertNerd Search: {q}", rows),
+            media_type="text/markdown",
+            headers={"Content-Disposition": "attachment; filename=extrovertnerd_search.md"}
+        )
 
     return {
         "query": q,
         "count": len(rows),
         "results": rows
     }
+
+
+@app.get("/api/v1/battlecard/{entity}", tags=["Institutional Intelligence"])
+def get_entity_battlecard_api(
+    entity: str,
+    limit: int = Query(8, ge=1, le=25),
+    format: str = Query("json", pattern="^(json|csv|markdown)$"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Returns a live competitor/company battlecard synthesized from tech_vault.db."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Battlecards.")
+    from platforms.telegram_pro.terminal_features import generate_entity_battlecard
+    bc = generate_entity_battlecard(entity, limit=limit)
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["entity", "date", "score", "title", "link"])
+        for mv in bc.get("recent_moves", []):
+            writer.writerow([bc["entity"], mv.get("date", ""), mv.get("score", 0), mv.get("title", ""), mv.get("link", "")])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.csv"}
+        )
+    if format == "markdown":
+        lines = [
+            f"# ExtrovertNerd Battlecard: {bc['entity']}",
+            f"- **Signals Indexed:** {bc['signal_count']} | **Avg Score:** {bc['avg_virality_score']}/100",
+            f"- **Key Metrics:** {', '.join(bc.get('key_metrics', []))}",
+            "",
+            "## Recent Moves",
+        ]
+        for mv in bc.get("recent_moves", []):
+            lines.append(f"- [{mv.get('date', '')}] ({mv.get('score', 0)}/100) [{mv.get('title', '')}]({mv.get('link', '')})")
+        return Response(
+            content="\n".join(lines),
+            media_type="text/markdown",
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.md"}
+        )
+    return bc
+
+
+@app.get("/api/v1/brief", tags=["Institutional Intelligence"])
+def get_cross_story_brief_api(
+    topic: str = Query(..., min_length=2, description="Topic to synthesize across stories"),
+    limit: int = Query(6, ge=1, le=20),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Synthesizes multiple matching stories into a single cross-story research brief."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Cross-Story Briefs.")
+    from platforms.telegram_pro.terminal_features import generate_cross_story_brief
+    return generate_cross_story_brief(topic, limit=limit)
 
 
 # ============================================================
@@ -337,6 +733,42 @@ def get_velocity_radar(
     }
 
 
+@app.get("/api/v1/verticals/ai-economics", tags=["Institutional Intelligence"])
+def get_ai_economics_vertical(
+    limit: int = Query(20, ge=1, le=50),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Specialized vertical feed for AI compute, inference economics, and capex."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT * FROM stories
+        WHERE (category LIKE '%AI%' OR title LIKE '%GPU%' OR title LIKE '%inference%' OR title LIKE '%compute%' OR summary LIKE '%tokens/sec%')
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (limit,)).fetchall()
+    conn.close()
+    return {"vertical": "ai_economics", "count": len(rows), "stories": [serialize_story_row(r) for r in rows]}
+
+
+@app.get("/api/v1/verticals/zero-day-radar", tags=["Institutional Intelligence"])
+def get_zero_day_vertical(
+    limit: int = Query(20, ge=1, le=50),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Pro/Enterprise) Specialized vertical feed for critical CVEs, CVSS 9.0+, and zero-day exploits."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT * FROM stories
+        WHERE (category LIKE '%SECURITY%' OR category LIKE '%Cybersecurity%' OR metrics LIKE '%CVE-%' OR metrics LIKE '%CVSS%')
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (limit,)).fetchall()
+    conn.close()
+    return {"vertical": "zero_day_radar", "count": len(rows), "stories": [serialize_story_row(r) for r in rows]}
+
+
 # ============================================================
 #  5. AI AGENT TOOL CALLING & MCP SPECIFICATION
 # ============================================================
@@ -397,6 +829,95 @@ def get_mcp_tool_schema():
     }
 
 
+@app.post("/mcp", tags=["AI Agents & MCP"])
+@app.post("/api/v1/mcp", tags=["AI Agents & MCP"], include_in_schema=False)
+def mcp_jsonrpc_endpoint(
+    payload: Dict[str, Any],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Live JSON-RPC 2.0 MCP Server supporting initialize, tools/list, and tools/call."""
+    rpc_id = payload.get("id")
+    method = str(payload.get("method", ""))
+    params = payload.get("params") or {}
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "serverInfo": {"name": "extrovertnerd-intelligence", "version": "2.6.0"},
+                "capabilities": {"tools": {}}
+            }
+        }
+
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": rpc_id, "result": get_mcp_tool_schema()}
+
+    if method == "tools/call":
+        tool_name = str(params.get("name", ""))
+        args = params.get("arguments") or {}
+        if tool_name == "get_breaking_tech_radar":
+            res_data = get_top_stories(limit=int(args.get("limit", 10)), domain=args.get("domain"), min_score=50, auth=auth)
+        elif tool_name == "search_tech_vault":
+            res_data = search_stories(q=str(args.get("query", "")), limit=10, auth=auth)
+        elif tool_name == "get_story_arc_timeline":
+            res_data = get_arc_detail(arc_id=str(args.get("arc_id", "")), auth=auth)
+        elif tool_name == "get_funding_and_cve_metrics":
+            m_type = str(args.get("type", "funding")).lower()
+            res_data = get_security_cves(limit=15, auth=auth) if m_type == "security" else get_funding_deals(limit=15, auth=auth)
+        else:
+            return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"}}
+
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(res_data, indent=2)}]
+            }
+        }
+
+    return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
+
+
+@app.get("/api/v1/webhooks", tags=["Developer Webhooks"])
+def get_developer_webhooks(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Lists outbound HMAC-signed webhooks registered by the caller."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    return {"webhooks": list_webhooks(str(auth.get("owner", "")))}
+
+
+@app.post("/api/v1/webhooks", tags=["Developer Webhooks"])
+def create_developer_webhook(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Registers a new outbound HMAC-SHA256 webhook for high-signal tech intelligence events."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    url = str(payload.get("url", "")).strip()
+    event_filter = str(payload.get("event_filter", "ALL"))
+    min_score = int(payload.get("min_score", 75))
+    try:
+        return register_webhook(
+            owner=str(auth.get("owner", "")),
+            url=url,
+            event_filter=event_filter,
+            min_score=min_score
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.delete("/api/v1/webhooks/{webhook_id}", tags=["Developer Webhooks"])
+def remove_developer_webhook(webhook_id: int, auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Deletes an outbound webhook owned by the caller."""
+    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
+    deleted = delete_webhook(str(auth.get("owner", "")), webhook_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Webhook not found.")
+    return {"status": "deleted", "id": webhook_id}
+
+
 # ============================================================
 #  6. ADMIN OPERATIONS & BACKGROUND PIPELINE TRIGGER
 # ============================================================
@@ -441,27 +962,618 @@ def trigger_pipeline_run(
 #  6.5 NEWSLETTER SUBSCRIBERS
 # ============================================================
 @app.post("/api/v1/newsletter/subscribe", tags=["Newsletter & Subscribers"])
-def newsletter_subscribe(payload: Dict[str, str]):
-    """Collects reader email subscriptions for The Daily Byte newsletter."""
-    email = payload.get("email", "").strip()
+def newsletter_subscribe(payload: Dict[str, Any], request: Request):
+    """Collects reader email subscriptions with cadence (daily/weekly) and vertical preferences."""
+    email = str(payload.get("email", "")).strip()
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Invalid email address.")
+    client_ip = request.client.host if request.client else "unknown"
+    _check_endpoint_rate_limit(f"nl_sub:{client_ip}", max_calls=15, window_seconds=60)
+    cadence = str(payload.get("cadence", "daily")).strip().lower()
+    if cadence not in ("daily", "weekly"):
+        cadence = "daily"
+    topics = payload.get("topics") or ["ALL"]
+    if isinstance(topics, str):
+        topics = [topics]
     from vault import save_subscriber
-    success = save_subscriber(email)
+    success = save_subscriber(email, cadence=cadence, topics=topics)
     if success:
-        return {"status": "subscribed", "email": email, "message": "Successfully subscribed to The Daily Byte."}
+        return {
+            "status": "subscribed",
+            "email": email,
+            "cadence": cadence,
+            "topics": topics,
+            "message": "Successfully subscribed to The Daily Byte."
+        }
     else:
         raise HTTPException(status_code=500, detail="Subscription failed.")
+
+
+# ============================================================
+#  6.6 STRIPE SAAS BILLING & SUBSCRIPTION ACTIVATION ($29/MO)
+# ============================================================
+@app.post("/api/v1/billing/checkout", tags=["Billing & Subscriptions"])
+def create_stripe_checkout(payload: Dict[str, Any], request: Request):
+    """Creates a Stripe Checkout Session for ExtrovertNerd Pro ($29/mo)."""
+    email = str(payload.get("email", "")).strip()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid subscriber email is required.")
+
+    telegram_user_id = payload.get("telegram_user_id")
+    base_url = _resolve_public_base_url(request)
+    success_url = _validate_portal_redirect_url(payload.get("success_url"), f"{base_url}/?checkout=success", request)
+    cancel_url = _validate_portal_redirect_url(payload.get("cancel_url"), f"{base_url}/?checkout=cancelled", request)
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_key:
+        return {
+            "status": "sandbox_offline",
+            "has_credentials": False,
+            "checkout_url": None,
+            "message": "Stripe credentials not configured (STRIPE_SECRET_KEY). Sandbox mode active."
+        }
+
+    stripe.api_key = stripe_key
+    price_id = os.getenv("STRIPE_PRICE_ID", "").strip()
+    if price_id:
+        line_items = [{"price": price_id, "quantity": 1}]
+    else:
+        line_items = [{
+            "price_data": {
+                "currency": "usd",
+                "product_data": {
+                    "name": "ExtrovertNerd Tech Intelligence Pro",
+                    "description": "Unlimited interrogation, 1-tap PDF dossiers, bespoke signal pager, and VIP Master Wire."
+                },
+                "unit_amount": 2900,
+                "recurring": {"interval": "month"}
+            },
+            "quantity": 1
+        }]
+
+    acq_source = str(payload.get("acquisition_source") or "web").strip().lower()[:40]
+    metadata = {"email": email, "tier": "pro", "acquisition_source": acq_source}
+    if telegram_user_id is not None:
+        metadata["telegram_user_id"] = str(telegram_user_id)
+
+    try:
+        session = stripe.checkout.Session.create(
+            mode="subscription",
+            customer_email=email,
+            line_items=line_items,
+            success_url=success_url,
+            cancel_url=cancel_url,
+            client_reference_id=str(telegram_user_id) if telegram_user_id is not None else email,
+            metadata=metadata
+        )
+        return {
+            "status": "created",
+            "has_credentials": True,
+            "session_id": session.id,
+            "checkout_url": session.url
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe checkout error: {str(e)}")
+
+
+@app.post("/api/v1/billing/webhook", tags=["Billing & Subscriptions"])
+async def stripe_webhook(request: Request):
+    """Handles Stripe webhook events to activate or revoke Pro/VIP tier in user_subscriptions."""
+    raw_body = await request.body()
+    sig_header = request.headers.get("stripe-signature", "")
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+
+    if webhook_secret:
+        try:
+            event = stripe.Webhook.construct_event(raw_body, sig_header, webhook_secret)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Invalid Stripe webhook signature: {str(e)}")
+    else:
+        is_prod = os.getenv("ENV", "dev").lower() == "production"
+        has_stripe_key = bool(os.getenv("STRIPE_SECRET_KEY", "").strip())
+        if is_prod or has_stripe_key:
+            raise HTTPException(
+                status_code=500,
+                detail="STRIPE_WEBHOOK_SECRET must be configured when Stripe is active or in production."
+            )
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
+
+    event_type = event.get("type", "")
+    obj = (event.get("data") or {}).get("object") or {}
+
+    if event_type in ("checkout.session.completed", "invoice.paid", "customer.subscription.updated"):
+        metadata = obj.get("metadata") or {}
+        tg_raw = metadata.get("telegram_user_id") or obj.get("client_reference_id")
+        tg_uid = None
+        if tg_raw and str(tg_raw).isdigit():
+            tg_uid = int(tg_raw)
+
+        customer_details = obj.get("customer_details") or {}
+        email = (
+            metadata.get("email")
+            or obj.get("customer_email")
+            or customer_details.get("email")
+            or ""
+        )
+        customer_id = str(obj.get("customer") or "")
+        subscription_id = str(obj.get("subscription") or obj.get("id") or "")
+
+        if email or tg_uid:
+            acq_source = str(metadata.get("acquisition_source") or "direct")
+            sub = activate_stripe_subscription(
+                user_id=tg_uid,
+                email=email,
+                stripe_customer_id=customer_id,
+                stripe_subscription_id=subscription_id,
+                duration_days=30,
+                acquisition_source=acq_source
+            )
+            vip_info = {"provisioned": False}
+            if tg_uid and event_type == "checkout.session.completed":
+                vip_info = provision_vip_telegram_access(tg_uid)
+            return {
+                "status": "processed",
+                "event_type": event_type,
+                "tier": sub.get("tier"),
+                "user_id": sub.get("user_id"),
+                "vip_provisioned": vip_info.get("provisioned", False)
+            }
+
+    elif event_type == "customer.subscription.deleted":
+        customer_id = str(obj.get("customer") or "")
+        deactivated = deactivate_stripe_subscription(customer_id)
+        return {
+            "status": "processed",
+            "event_type": event_type,
+            "deactivated": deactivated
+        }
+
+    return {"status": "ignored", "event_type": event_type}
+
+
+@app.get("/api/v1/billing/status", tags=["Billing & Subscriptions"])
+def billing_status(
+    request: Request,
+    telegram_user_id: Optional[int] = Query(None),
+    email: Optional[str] = Query(None)
+):
+    """Returns active subscription tier for the authenticated subscriber or Admin caller."""
+    sess = _get_portal_session(request)
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    quota = get_key_quota_info(api_key) if api_key else None
+    is_admin = bool(quota and quota.get("tier") == "admin")
+
+    if not sess and not is_admin:
+        raise HTTPException(status_code=401, detail="Authenticated portal session or Admin API key required.")
+
+    if is_admin:
+        if telegram_user_id is not None:
+            return get_user_subscription(telegram_user_id)
+        if email:
+            sub = get_subscription_by_email_or_customer(email=email)
+            if sub:
+                return sub
+        raise HTTPException(status_code=400, detail="Provide telegram_user_id or email.")
+
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    return sub or {"tier": "free", "is_pro": False}
+
+
+@app.post("/api/v1/billing/portal", tags=["Billing & Subscriptions"])
+def create_billing_portal(request: Request, payload: Optional[Dict[str, Any]] = None):
+    """Creates a Stripe Customer Billing Portal session for the authenticated subscriber."""
+    _verify_csrf_origin(request)
+    body = payload or {}
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Authenticated portal session required.")
+    email = str(sess.get("email", "")).strip().lower()
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_key:
+        return {
+            "status": "sandbox_offline",
+            "has_credentials": False,
+            "portal_url": None,
+            "message": "Stripe credentials not configured (STRIPE_SECRET_KEY). Sandbox mode active."
+        }
+
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT stripe_customer_id FROM user_subscriptions WHERE LOWER(username) = ? AND stripe_customer_id IS NOT NULL AND stripe_customer_id != '' LIMIT 1",
+        (email,)
+    ).fetchone()
+    conn.close()
+
+    if not row or not row[0]:
+        raise HTTPException(status_code=404, detail="No Stripe customer record found for this subscriber.")
+
+    stripe.api_key = stripe_key
+    base_url = _resolve_public_base_url(request)
+    return_url = _validate_portal_redirect_url(body.get("return_url"), f"{base_url}/", request)
+    try:
+        portal = stripe.billing_portal.Session.create(
+            customer=row[0],
+            return_url=return_url
+        )
+        return {"status": "created", "has_credentials": True, "portal_url": portal.url}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe billing portal error: {str(e)}")
+
+
+# ============================================================
+#  6.7 SUBSCRIBER MAGIC-LINK AUTH & PORTAL SELF-SERVICE
+# ============================================================
+@app.post("/api/v1/auth/magic-link", tags=["Portal Auth & Self-Service"])
+def request_magic_link(payload: Dict[str, str], request: Request):
+    """Generates a 15-minute passwordless magic link for subscriber portal sign-in."""
+    email = str(payload.get("email", "")).strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email address is required.")
+
+    client_ip = request.client.host if request.client else "unknown"
+    _check_endpoint_rate_limit(f"magic:{client_ip}", max_calls=10, window_seconds=60)
+    _check_endpoint_rate_limit(f"magic_email:{email}", max_calls=5, window_seconds=300)
+
+    token = _sign_token({
+        "type": "magic",
+        "email": email,
+        "jti": secrets.token_hex(16),
+        "exp": int(time.time()) + 900
+    })
+    base_url = _resolve_public_base_url(request)
+    magic_url = f"{base_url}/api/v1/auth/verify?token={token}"
+
+    dispatched = False
+    try:
+        from platforms.newsletter.dispatcher import dispatch_newsletter_edition
+        nl_res = dispatch_newsletter_edition(
+            subject="ExtrovertNerd Portal Sign-In Link",
+            html_content=f"<p>Sign in to the ExtrovertNerd Tech Intelligence Portal:</p><p><a href='{magic_url}'>{magic_url}</a></p><p>Link expires in 15 minutes.</p>",
+            markdown_content=f"Sign in to ExtrovertNerd Tech Intelligence: {magic_url}",
+            recipients=[email]
+        )
+        dispatched = nl_res.get("status") in ("published", "published_webhook")
+    except Exception:
+        dispatched = False
+
+    resp: Dict[str, Any] = {
+        "status": "sent" if dispatched else "ready_offline",
+        "email": email,
+        "dispatched_email": dispatched
+    }
+    allow_dev_link = os.getenv("ALLOW_DEV_MAGIC_LINK", "false").lower() == "true"
+    if allow_dev_link and os.getenv("ENV", "dev").lower() != "production":
+        resp["magic_link"] = magic_url
+    return resp
+
+
+@app.get("/api/v1/auth/verify", tags=["Portal Auth & Self-Service"])
+def verify_magic_link(token: str, request: Request):
+    """Verifies a single-use magic-link token and sets an HttpOnly session cookie."""
+    data = _verify_token(token)
+    if not data or data.get("type") != "magic" or not data.get("email"):
+        raise HTTPException(status_code=401, detail="Invalid or expired magic link.")
+    if not _consume_magic_jti(str(data.get("jti", "")), int(data.get("exp", 0))):
+        raise HTTPException(status_code=401, detail="Magic link already used or expired.")
+
+    email = data["email"]
+    session_token = _sign_token({"type": "session", "email": email, "exp": int(time.time()) + 86400 * 7})
+    if "application/json" in request.headers.get("accept", ""):
+        res = JSONResponse({"status": "authenticated", "email": email})
+    else:
+        res = RedirectResponse(url="/?auth=ok", status_code=302)
+    res.set_cookie(
+        key="en_session",
+        value=session_token,
+        httponly=True,
+        secure=(request.url.scheme == "https" or os.getenv("ENV", "dev").lower() == "production"),
+        samesite="lax",
+        max_age=86400 * 7
+    )
+    return res
+
+
+@app.get("/api/v1/auth/me", tags=["Portal Auth & Self-Service"])
+def get_current_subscriber(request: Request):
+    """Returns current authenticated subscriber profile and tier."""
+    sess = _get_portal_session(request)
+    if not sess:
+        return {"authenticated": False, "tier": "free", "is_pro": False}
+    email = sess["email"]
+    sub = get_subscription_by_email_or_customer(email=email) or {"tier": "free", "is_pro": False}
+    return {
+        "authenticated": True,
+        "email": email,
+        "user_id": sub.get("user_id") or derive_web_user_id(email),
+        "tier": sub.get("tier", "free"),
+        "is_pro": bool(sub.get("is_pro", False)),
+        "expires_at": sub.get("expires_at")
+    }
+
+
+@app.post("/api/v1/auth/logout", tags=["Portal Auth & Self-Service"])
+def logout_subscriber(request: Request):
+    _verify_csrf_origin(request)
+    res = JSONResponse({"status": "logged_out"})
+    res.delete_cookie("en_session")
+    return res
+
+
+@app.get("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
+def get_portal_pager(request: Request):
+    """Returns Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    uid = int(sub["user_id"])
+    return get_user_pager_filters(uid)
+
+
+@app.post("/api/v1/portal/pager", tags=["Portal Auth & Self-Service"])
+def update_portal_pager(payload: Dict[str, Any], request: Request):
+    """Updates Bespoke Signal Pager thresholds for the signed-in Pro subscriber."""
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    uid = int(sub["user_id"])
+    init_pager_db()
+    min_deal = int(payload.get("min_deal_millions", payload.get("deal_floor_millions", 50)))
+    min_cvss = float(payload.get("min_cvss", payload.get("cvss_min", 9.0)))
+    frontier_ai = 1 if payload.get("frontier_ai_only", True) else 0
+    space_trials = 1 if payload.get("space_trials_only", True) else 0
+    pager_active = 1 if payload.get("pager_active", payload.get("enabled", True)) else 0
+    conn = get_db_connection()
+    conn.execute("""
+        INSERT INTO user_pager_filters (user_id, min_deal_millions, min_cvss, frontier_ai_only, space_trials_only, pager_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            min_deal_millions = excluded.min_deal_millions,
+            min_cvss = excluded.min_cvss,
+            frontier_ai_only = excluded.frontier_ai_only,
+            space_trials_only = excluded.space_trials_only,
+            pager_active = excluded.pager_active,
+            updated_at = excluded.updated_at
+    """, (uid, min_deal, min_cvss, frontier_ai, space_trials, pager_active, datetime.now(timezone.utc).isoformat()))
+    conn.commit()
+    conn.close()
+    return get_user_pager_filters(uid)
+
+
+@app.post("/api/v1/portal/api-key", tags=["Portal Auth & Self-Service"])
+def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]] = None):
+    """Retrieves or rotates a personal Pro API key for the signed-in Pro subscriber."""
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    rotate = bool((payload or {}).get("rotate", False))
+    return get_or_create_user_api_key(owner=sess["email"], tier="pro", rotate=rotate)
+
+
+@app.post("/api/v1/portal/telegram-link-code", tags=["Portal Auth & Self-Service"])
+def create_portal_telegram_link_code(request: Request):
+    """Generates a single-use 6-character code to securely link a Telegram account to this Pro email."""
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    if not sub or not sub.get("is_pro"):
+        raise HTTPException(status_code=403, detail="Active Pro subscription required.")
+    code = generate_telegram_link_code(sess["email"])
+    return {
+        "email": sess["email"],
+        "code": code,
+        "expires_in_seconds": 900,
+        "instruction": f"/link_email {sess['email']} {code}"
+    }
+
+
+def _ensure_bookmarks_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS user_bookmarks (
+            user_id INTEGER,
+            story_id TEXT,
+            saved_at TEXT,
+            PRIMARY KEY (user_id, story_id)
+        );
+    """)
+
+
+@app.get("/api/v1/portal/bookmarks", tags=["Portal Auth & Self-Service"])
+def get_portal_bookmarks(request: Request):
+    """Returns synced bookmarks for the signed-in subscriber (shared with Telegram)."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    rows = conn.execute("""
+        SELECT s.* FROM user_bookmarks b
+        JOIN stories s ON s.id LIKE (b.story_id || '%')
+        WHERE b.user_id = ?
+        ORDER BY b.saved_at DESC LIMIT 30
+    """, (uid,)).fetchall()
+    conn.close()
+    return {"count": len(rows), "bookmarks": [serialize_story_row(r) for r in rows]}
+
+
+@app.post("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
+def add_portal_bookmark(story_id: str, request: Request):
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    conn.execute(
+        "INSERT OR REPLACE INTO user_bookmarks (user_id, story_id, saved_at) VALUES (?, ?, ?)",
+        (uid, story_id[:12], datetime.now(timezone.utc).isoformat())
+    )
+    conn.commit()
+    conn.close()
+    return {"status": "saved", "story_id": story_id}
+
+
+@app.delete("/api/v1/portal/bookmarks/{story_id}", tags=["Portal Auth & Self-Service"])
+def remove_portal_bookmark(story_id: str, request: Request):
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_bookmarks_table(conn)
+    conn.execute("DELETE FROM user_bookmarks WHERE user_id = ? AND story_id = ?", (uid, story_id[:12]))
+    conn.commit()
+    conn.close()
+    return {"status": "removed", "story_id": story_id}
+
+
+# ============================================================
+#  6.8 ADMIN TELEMETRY & OBSERVABILITY
+# ============================================================
+@app.get("/api/v1/telemetry", tags=["Admin & Operations"])
+def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """(Admin Only) Unified telemetry from autonomous engine, syndication, and subscriptions."""
+    if auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
+
+    health_file = os.path.join(DATA_DIR, "health_status.json")
+    manifest_file = os.path.join(DATA_DIR, "exports", "syndication_manifest.json")
+
+    health_data: Dict[str, Any] = {}
+    if os.path.exists(health_file):
+        try:
+            with open(health_file, "r", encoding="utf-8") as f:
+                health_data = json.load(f)
+        except Exception:
+            pass
+
+    syndication_data: Dict[str, Any] = {}
+    if os.path.exists(manifest_file):
+        try:
+            with open(manifest_file, "r", encoding="utf-8") as f:
+                syndication_data = json.load(f)
+        except Exception:
+            pass
+
+    conn = get_db_connection()
+    total_users = conn.execute("SELECT COUNT(*) FROM user_subscriptions").fetchone()[0]
+    pro_active = conn.execute(
+        "SELECT COUNT(*) FROM user_subscriptions WHERE tier IN ('pro', 'vip', 'enterprise') AND status = 'active'"
+    ).fetchone()[0]
+    conn.close()
+
+    investor = get_investor_metrics()
+    pending_approvals = len(list_pending_approvals())
+
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "autonomous_health": health_data,
+        "syndication_manifest": syndication_data,
+        "subscriptions": {
+            "total_users": total_users,
+            "pro_active": pro_active,
+            "free_users": max(0, total_users - pro_active)
+        },
+        "investor_metrics": investor,
+        "pending_approvals": pending_approvals
+    }
+
+
+# ============================================================
+#  6.9 B2B AGENCY WORKSPACES & APPROVAL QUEUE
+# ============================================================
+@app.get("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
+def get_agency_workspaces(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    return {"workspaces": list_workspaces()}
+
+
+@app.post("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
+def upsert_agency_workspace(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    ws_id = str(payload.get("workspace_id", "")).strip()
+    brand_name = str(payload.get("brand_name", "")).strip()
+    if not ws_id or not brand_name:
+        raise HTTPException(status_code=400, detail="workspace_id and brand_name are required.")
+    return create_or_update_workspace(
+        workspace_id=ws_id,
+        brand_name=brand_name,
+        brand_tagline=str(payload.get("brand_tagline", "Institutional Tech Intelligence")),
+        footer_text=str(payload.get("footer_text", "")),
+        accent_color=str(payload.get("accent_color", "#38bdf8")),
+        custom_feeds=payload.get("custom_feeds") or [],
+        slack_webhook_url=str(payload.get("slack_webhook_url", "")),
+        require_approval=bool(payload.get("require_approval", True))
+    )
+
+
+@app.get("/api/v1/agency/approvals", tags=["Agency & White-Label"])
+def get_agency_approvals(
+    workspace_id: Optional[str] = Query(None),
+    item_status: str = Query("PENDING", alias="status"),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    return {"items": list_pending_approvals(workspace_id=workspace_id, status=item_status.upper())}
+
+
+@app.post("/api/v1/agency/approvals/{item_id}/review", tags=["Agency & White-Label"])
+def review_agency_approval(
+    item_id: int,
+    payload: Dict[str, str],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    if auth.get("tier") not in ("enterprise", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
+    decision = str(payload.get("decision", "")).strip().upper()
+    try:
+        updated = review_approval_item(item_id, decision, reviewer=str(auth.get("owner", "admin")))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Approval item not found.")
+    return updated
 
 
 # ============================================================
 #  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
 @app.get("/", response_class=HTMLResponse, tags=["Web Dashboard"])
-def web_dashboard():
-    """Renders the Live Searchable Tech Intelligence Terminal with Real-Time Metrics & Story Arcs."""
+def web_dashboard(request: Request):
+    """Renders the ExtrovertNerd Tech Intelligence Subscriber Portal."""
     stats = get_vault_stats()
-    trends = compute_trend_velocity()[:6]
+    raw_trends = compute_trend_velocity()[:6]
+    emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
+    trends = []
+    for t in raw_trends:
+        t_clean = dict(t)
+        t_clean["status"] = emoji_re.sub("", str(t_clean.get("status", ""))).strip() or "[SURGE]"
+        trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
 
     conn = get_db_connection()
@@ -474,385 +1586,92 @@ def web_dashboard():
     top_stories = [serialize_story_row(r) for r in cursor.fetchall()]
     conn.close()
 
-    # Pre-Viral Trends Pills
-    trends_html = "".join([
-        f"<span class='trend-pill'>{t['status']} <strong>{t['keyword']}</strong> "
-        f"<span class='velocity-tag'>{t['velocity_ratio']}x</span></span>"
-        for t in trends
-    ])
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "trends": trends,
+            "arcs": arcs,
+            "stories": top_stories
+        }
+    )
 
-    # Developing Story Arcs Section HTML
-    arcs_html = ""
-    for arc in arcs:
-        timeline_items = "".join([
-            f"<div class='timeline-node'><span class='node-date'>{ch.get('date', 'Recent')}</span> "
-            f"<strong>{ch.get('source', 'Wire')}</strong>: {ch.get('title', '')[:70]}...</div>"
-            for ch in arc.get("timeline", [])[-3:]
-        ])
-        arcs_html += f"""
-        <div class="arc-card">
-            <div class="arc-header">
-                <span class="badge arc-pill">⏳ {arc.get('chapter_count', 1)} Chapters</span>
-                <h4>{arc.get('arc_title', '')}</h4>
-            </div>
-            <div class="timeline-tree">{timeline_items}</div>
+
+@app.get("/story/{story_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
+def public_story_permalink(story_id: str):
+    """SEO-friendly shareable story permalink with OpenGraph metadata."""
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM stories WHERE id = ? LIMIT 1", (story_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Story not found.")
+    s = serialize_story_row(row)
+    title_esc = html_lib.escape(str(s.get("title", "ExtrovertNerd Intelligence")))
+    summary_esc = html_lib.escape(str(s.get("summary", "")))
+    why_esc = html_lib.escape(str(s.get("why_it_matters", "")))
+    cat_esc = html_lib.escape(str(s.get("category", "TECH")))
+    src_esc = html_lib.escape(str(s.get("source", "Verified")))
+    metrics_html = " | ".join(html_lib.escape(str(m)) for m in s.get("metrics", [])[:5])
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title_esc} | ExtrovertNerd Tech Intelligence</title>
+    <meta property="og:title" content="{title_esc}">
+    <meta property="og:description" content="{summary_esc[:200]}">
+    <meta property="og:type" content="article">
+    <style>
+        body {{ background:#0b0f19; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px; }}
+        .wrap {{ max-width:820px; margin:0 auto; background:#131b2e; border:1px solid #1e293b; border-radius:10px; padding:28px; }}
+        .meta {{ font-family:ui-monospace,monospace; font-size:0.82rem; color:#38bdf8; margin-bottom:12px; }}
+        h1 {{ margin:0 0 14px 0; font-size:1.6rem; color:#fff; }}
+        p {{ color:#cbd5e1; line-height:1.6; }}
+        .why {{ background:#082f49; border-left:3px solid #38bdf8; padding:12px 16px; border-radius:4px; margin:16px 0; }}
+        .actions {{ display:flex; gap:12px; flex-wrap:wrap; margin-top:22px; }}
+        a.btn {{ background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; padding:9px 14px; border-radius:6px; text-decoration:none; font-weight:600; font-size:0.85rem; }}
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="meta">[{cat_esc}] | SCORE: {s.get('virality_score', 0)}/100 | SOURCE: {src_esc}</div>
+        <h1>{title_esc}</h1>
+        <p>{summary_esc}</p>
+        {f'<p class="meta">[METRICS] {metrics_html}</p>' if metrics_html else ''}
+        {f'<div class="why"><strong>STRATEGIC IMPACT:</strong> {why_esc}</div>' if why_esc else ''}
+        <div class="actions">
+            <a class="btn" href="{s.get('link', '#')}" target="_blank" rel="noopener">[READ ORIGINAL SOURCE]</a>
+            <a class="btn" href="/api/v1/stories/sample/pdf">[PREVIEW SAMPLE PDF]</a>
+            <a class="btn" href="/">[BACK TO TERMINAL]</a>
         </div>
-        """
+    </div>
+</body>
+</html>"""
 
-    # Story Cards HTML
-    cards_html = ""
-    for s in top_stories:
-        why_box = f"<div class='why-box'>💡 <strong>Strategic Impact:</strong> {s['why_it_matters']}</div>" if s.get('why_it_matters') else ""
-        img_tag = f"<img src='{s['image_url']}' class='story-img' loading='lazy' onerror=\"this.style.display='none'\">" if s.get('image_url') else ""
 
-        metric_pills = ""
-        if s.get("metrics"):
-            metric_pills = f"<div class='metrics-row'>📊 " + " • ".join([f"<span class='m-pill'>{m}</span>" for m in s["metrics"][:3]]) + "</div>"
+@app.get("/terms", response_class=HTMLResponse, tags=["Web Dashboard"])
+def terms_of_service():
+    """Institutional Terms of Service & Source Attribution Policy."""
+    return """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Terms of Service | ExtrovertNerd</title>
+<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
+<body><h1>ExtrovertNerd Tech Intelligence - Terms of Service</h1>
+<p>ExtrovertNerd provides autonomous technology intelligence, synthesis, and quantitative metric extraction. All original reporting remains the property of its respective publishers and is linked directly for attribution.</p>
+<h2>Subscriptions &amp; Billing</h2>
+<p>Pro memberships ($29.00 USD/month via Stripe or 500 Telegram Stars) grant 30-day access to institutional capabilities and may be cancelled anytime via the Stripe Billing Portal.</p>
+<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
 
-        quote_box = ""
-        if s.get("key_quotes"):
-            quote_box = f"<blockquote class='quote-box'>💬 \"{s['key_quotes'][0]}\"</blockquote>"
 
-        arc_badge = f"<span class='badge arc-badge'>⏳ Chapter {len(s['arc_timeline'])}</span>" if s.get("arc_timeline") and len(s["arc_timeline"]) > 1 else ""
-
-        cards_html += f"""
-        <div class="card" data-category="{s.get('category', '').lower()}">
-            {img_tag}
-            <div class="card-content">
-                <div class="badge-row">
-                    <span class="badge category-badge">{s.get('category', 'TECH')}</span>
-                    <span class="badge score-badge">Score: {s.get('virality_score', 0)}/100</span>
-                    <span class="badge source-badge">{s.get('source', 'Verified')}</span>
-                    {arc_badge}
-                </div>
-                <h3>{s.get('title', '')}</h3>
-                <p class="summary-text">{s.get('summary', '')}</p>
-                {metric_pills}
-                {quote_box}
-                {why_box}
-                <a href="{s.get('link', '#')}" target="_blank" class="read-btn">Read Original Source →</a>
-            </div>
-        </div>
-        """
-
-    html = f"""
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>ExtrovertNerd Tech Intelligence Terminal</title>
-        <style>
-            :root {{
-                --bg: #0b0f19;
-                --card-bg: #131b2e;
-                --accent: #38bdf8;
-                --accent-dim: #0284c7;
-                --text: #f8fafc;
-                --muted: #94a3b8;
-                --border: #1e293b;
-            }}
-            body {{
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                background-color: var(--bg);
-                color: var(--text);
-                margin: 0;
-                padding: 0;
-            }}
-            .container {{ max-width: 1240px; margin: 0 auto; padding: 24px; }}
-            header {{
-                border-bottom: 1px solid var(--border);
-                padding-bottom: 20px;
-                margin-bottom: 24px;
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                flex-wrap: wrap;
-                gap: 16px;
-            }}
-            h1 {{ margin: 0; font-size: 1.8rem; color: #fff; display: flex; align-items: center; gap: 10px; }}
-            .stats-badge {{ background: #1e293b; padding: 6px 14px; border-radius: 20px; font-size: 0.85rem; color: var(--accent); }}
-            .search-box {{
-                width: 100%;
-                box-sizing: border-box;
-                padding: 14px 20px;
-                background: #111827;
-                border: 1px solid #374151;
-                border-radius: 10px;
-                color: #fff;
-                font-size: 1rem;
-                margin-bottom: 20px;
-                outline: none;
-            }}
-            .search-box:focus {{ border-color: var(--accent); }}
-            
-            /* Filter Tabs */
-            .tabs-row {{
-                display: flex;
-                gap: 8px;
-                overflow-x: auto;
-                padding-bottom: 12px;
-                margin-bottom: 20px;
-            }}
-            .tab-btn {{
-                background: #111827;
-                border: 1px solid var(--border);
-                color: var(--muted);
-                padding: 8px 16px;
-                border-radius: 20px;
-                cursor: pointer;
-                font-size: 0.85rem;
-                font-weight: 600;
-                white-space: nowrap;
-                transition: all 0.15s ease;
-            }}
-            .tab-btn.active, .tab-btn:hover {{
-                background: var(--accent-dim);
-                color: #fff;
-                border-color: var(--accent);
-            }}
-
-            .trends-section {{
-                background: #111827;
-                border: 1px solid var(--border);
-                padding: 12px 18px;
-                border-radius: 10px;
-                margin-bottom: 28px;
-                display: flex;
-                align-items: center;
-                gap: 12px;
-                flex-wrap: wrap;
-            }}
-            .trend-pill {{
-                background: #1f2937;
-                padding: 6px 12px;
-                border-radius: 6px;
-                font-size: 0.85rem;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-            }}
-            .velocity-tag {{ background: #0284c7; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; }}
-
-            /* Story Arcs Section */
-            .arcs-section {{
-                margin-bottom: 36px;
-            }}
-            .section-title {{
-                font-size: 1.25rem;
-                color: var(--accent);
-                margin: 0 0 14px 0;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-            }}
-            .arcs-grid {{
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-                gap: 16px;
-            }}
-            .arc-card {{
-                background: #0f172a;
-                border: 1px solid #334155;
-                border-radius: 10px;
-                padding: 16px;
-            }}
-            .arc-header {{ display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }}
-            .arc-header h4 {{ margin: 0; font-size: 1rem; color: #fff; }}
-            .arc-pill {{ background: #312e81; color: #c7d2fe; }}
-            .timeline-tree {{ font-size: 0.85rem; color: #94a3b8; border-left: 2px solid #334155; padding-left: 12px; margin-left: 6px; }}
-            .timeline-node {{ margin-bottom: 8px; line-height: 1.4; }}
-            .node-date {{ color: var(--accent); font-weight: 600; font-size: 0.78rem; }}
-
-            /* Grid & Cards */
-            .grid {{
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-                gap: 20px;
-            }}
-            .card {{
-                background: var(--card-bg);
-                border: 1px solid var(--border);
-                border-radius: 12px;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                transition: transform 0.15s ease, border-color 0.15s ease;
-            }}
-            .card:hover {{ transform: translateY(-3px); border-color: var(--accent); }}
-            .story-img {{ width: 100%; height: 180px; object-fit: cover; background: #1e293b; }}
-            .card-content {{ padding: 18px; display: flex; flex-direction: column; flex-grow: 1; }}
-            .badge-row {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }}
-            .badge {{ font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; font-weight: 600; text-transform: uppercase; }}
-            .category-badge {{ background: #0c4a6e; color: #7dd3fc; }}
-            .score-badge {{ background: #14532d; color: #86efac; }}
-            .source-badge {{ background: #374151; color: #e5e7eb; }}
-            .arc-badge {{ background: #312e81; color: #c7d2fe; }}
-            h3 {{ margin: 0 0 10px 0; font-size: 1.15rem; line-height: 1.4; color: #fff; }}
-            .summary-text {{ font-size: 0.92rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px; }}
-            .metrics-row {{ font-size: 0.85rem; color: #38bdf8; margin-bottom: 10px; font-weight: 500; }}
-            .m-pill {{ background: #082f49; padding: 2px 6px; border-radius: 4px; }}
-            .quote-box {{ border-left: 2px solid var(--accent); margin: 6px 0 12px 0; padding-left: 8px; font-style: italic; color: #94a3b8; font-size: 0.85rem; }}
-            .why-box {{
-                background: #082f49;
-                border-left: 3px solid var(--accent);
-                padding: 8px 12px;
-                border-radius: 4px;
-                font-size: 0.85rem;
-                color: #e0f2fe;
-                margin-bottom: 16px;
-            }}
-            .read-btn {{
-                margin-top: auto;
-                color: var(--accent);
-                text-decoration: none;
-                font-size: 0.9rem;
-                font-weight: 600;
-            }}
-            .read-btn:hover {{ text-decoration: underline; }}
-
-            /* Newsletter Box */
-            .newsletter-card {{
-                background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
-                border: 1px solid var(--accent);
-                border-radius: 16px;
-                padding: 32px;
-                margin: 40px 0;
-                text-align: center;
-            }}
-            .newsletter-card h3 {{ font-size: 1.5rem; margin: 0 0 8px 0; color: #fff; }}
-            .newsletter-card p {{ color: #cbd5e1; margin-bottom: 20px; font-size: 0.95rem; }}
-            .nl-form {{ display: flex; max-width: 500px; margin: 0 auto; gap: 8px; }}
-            .nl-input {{
-                flex-grow: 1;
-                padding: 12px 18px;
-                border-radius: 8px;
-                border: 1px solid #38bdf8;
-                background: #0b0f19;
-                color: #fff;
-                font-size: 1rem;
-                outline: none;
-            }}
-            .nl-btn {{
-                background: var(--accent);
-                color: #0b0f19;
-                border: none;
-                padding: 12px 24px;
-                border-radius: 8px;
-                font-weight: bold;
-                cursor: pointer;
-            }}
-            .nl-btn:hover {{ background: #7dd3fc; }}
-
-            footer {{ margin-top: 50px; text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px; }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <header>
-                <h1>⚡ ExtrovertNerd Tech Intelligence</h1>
-                <div class="stats-badge">
-                    🗄️ Vault: {stats['total_stories']} Stories Indexed | 🌐 API Docs: <a href="/docs" style="color:var(--accent)">/docs</a>
-                </div>
-            </header>
-
-            <input type="text" id="searchInput" class="search-box" placeholder="🔍 Search across AI models, security exploits, quantum research, startups..." onkeyup="filterCards()">
-
-            <div class="tabs-row">
-                <button class="tab-btn active" onclick="setCategoryFilter('all', this)">All Feeds</button>
-                <button class="tab-btn" onclick="setCategoryFilter('ai', this)">🤖 AI & Models</button>
-                <button class="tab-btn" onclick="setCategoryFilter('security', this)">🛡️ Cybersecurity</button>
-                <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">⚡ Silicon & Hardware</button>
-                <button class="tab-btn" onclick="setCategoryFilter('space', this)">🚀 Space & DeepTech</button>
-                <button class="tab-btn" onclick="setCategoryFilter('business', this)">💰 Startups & Funding</button>
-                <button class="tab-btn" onclick="setCategoryFilter('clean', this)">🔋 CleanTech</button>
-            </div>
-
-            <div class="trends-section">
-                <span style="font-size: 0.9rem; font-weight: bold; color: var(--accent);">PRE-VIRAL RADAR:</span>
-                {trends_html}
-            </div>
-
-            <!-- Active Developing Story Arcs -->
-            <div class="arcs-section">
-                <h3 class="section-title">⏳ ACTIVE DEVELOPING STORY ARCS (CHRONOLOGICAL SAGAS)</h3>
-                <div class="arcs-grid">
-                    {arcs_html}
-                </div>
-            </div>
-
-            <!-- Story Cards Grid -->
-            <div class="grid" id="storiesGrid">
-                {cards_html}
-            </div>
-
-            <!-- Newsletter Subscription Capture Box -->
-            <div class="newsletter-card">
-                <h3>⚡ Get The Daily Byte in Your Inbox</h3>
-                <p>Join 10,000+ engineers, founders, and executives receiving our autonomous daily tech & AI radar.</p>
-                <form class="nl-form" onsubmit="handleSubscribe(event)">
-                    <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
-                    <button type="submit" class="nl-btn">Subscribe</button>
-                </form>
-                <div id="nlMsg" style="margin-top: 10px; font-weight: 500;"></div>
-            </div>
-
-            <footer>
-                Powered autonomously by ExtrovertNerd Intelligence Vault. Zero manual curation. Contact: @extrovernerd
-            </footer>
-        </div>
-
-        <script>
-            let currentFilter = 'all';
-
-            function filterCards() {{
-                const input = document.getElementById('searchInput').value.toLowerCase();
-                const cards = document.querySelectorAll('.card');
-                cards.forEach(card => {{
-                    const text = card.innerText.toLowerCase();
-                    const cat = card.getAttribute('data-category') || '';
-                    const matchesCategory = (currentFilter === 'all') || cat.includes(currentFilter);
-                    const matchesText = text.includes(input);
-                    card.style.display = (matchesCategory && matchesText) ? '' : 'none';
-                }});
-            }}
-
-            function setCategoryFilter(cat, btn) {{
-                currentFilter = cat;
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                filterCards();
-            }}
-
-            async function handleSubscribe(e) {{
-                e.preventDefault();
-                const emailInput = document.getElementById('nlEmail');
-                const msg = document.getElementById('nlMsg');
-                try {{
-                    const res = await fetch('/api/v1/newsletter/subscribe', {{
-                        method: 'POST',
-                        headers: {{ 'Content-Type': 'application/json' }},
-                        body: JSON.stringify({{ email: emailInput.value }})
-                    }});
-                    const data = await res.json();
-                    if (res.ok) {{
-                        msg.style.color = '#86efac';
-                        msg.innerText = '✅ Subscribed successfully! Check your inbox soon.';
-                        emailInput.value = '';
-                    }} else {{
-                        msg.style.color = '#f87171';
-                        msg.innerText = data.detail || 'Subscription failed. Please try again.';
-                    }}
-                }} catch (err) {{
-                    msg.style.color = '#f87171';
-                    msg.innerText = 'Connection error. Please try again.';
-                }}
-            }}
-        </script>
-    </body>
-    </html>
-    """
-    return html
+@app.get("/privacy", response_class=HTMLResponse, tags=["Web Dashboard"])
+def privacy_policy():
+    """Privacy Policy for ExtrovertNerd Tech Intelligence."""
+    return """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Privacy Policy | ExtrovertNerd</title>
+<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
+<body><h1>ExtrovertNerd Tech Intelligence - Privacy Policy</h1>
+<p>We collect only the minimum subscriber data required to deliver briefings, process Stripe/Telegram Stars entitlements, and enforce API rate limits. Payment card details are handled exclusively by Stripe and Telegram.</p>
+<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
 
 
 if __name__ == "__main__":

@@ -40,8 +40,63 @@ def init_pager_db():
         PRIMARY KEY (user_id, story_id)
     );
     """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS user_watchlist (
+        user_id INTEGER NOT NULL,
+        keyword TEXT NOT NULL,
+        created_at TEXT,
+        PRIMARY KEY (user_id, keyword)
+    );
+    """)
     conn.commit()
     conn.close()
+
+
+def add_watch_keyword(user_id: int, keyword: str) -> bool:
+    clean = keyword.strip().lower()
+    if len(clean) < 2:
+        return False
+    init_pager_db()
+    conn = get_db_connection()
+    conn.execute(
+        "INSERT OR IGNORE INTO user_watchlist (user_id, keyword, created_at) VALUES (?, ?, ?)",
+        (user_id, clean, time.strftime("%Y-%m-%d %H:%M:%S"))
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def remove_watch_keyword(user_id: int, keyword: str) -> bool:
+    clean = keyword.strip().lower()
+    init_pager_db()
+    conn = get_db_connection()
+    cur = conn.execute("DELETE FROM user_watchlist WHERE user_id = ? AND keyword = ?", (user_id, clean))
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def list_watch_keywords(user_id: int) -> list:
+    init_pager_db()
+    conn = get_db_connection()
+    rows = conn.execute("SELECT keyword FROM user_watchlist WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()
+    conn.close()
+    return [r[0] for r in rows]
+
+
+def story_matches_watchlist(story: Dict[str, Any], user_id: int) -> bool:
+    keywords = list_watch_keywords(user_id)
+    if not keywords:
+        return False
+    blob = " ".join([
+        str(story.get("title", "")),
+        str(story.get("summary", "")),
+        str(story.get("primary_entity", "")),
+        str(story.get("why_it_matters", ""))
+    ]).lower()
+    return any(kw in blob for kw in keywords)
 
 
 init_pager_db()
@@ -293,7 +348,7 @@ def notify_pager_subscribers(story: Dict[str, Any]) -> int:
         if already_paged:
             continue
 
-        if story_matches_pager_filters(story, uid):
+        if story_matches_pager_filters(story, uid) or story_matches_watchlist(story, uid):
             alert_text = format_pager_alert_message(story, uid)
             kb = build_pager_alert_keyboard(story)
             img_path = story.get("image_path")

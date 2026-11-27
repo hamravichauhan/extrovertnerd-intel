@@ -5,6 +5,7 @@ venv/
 # Environment and Secrets (CRITICAL)
 .env
 .env.*
+!.env.example
 *.key
 *.vault_key
 **/.vault_key

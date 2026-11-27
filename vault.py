@@ -11,8 +11,14 @@ DB_PATH = os.path.join(DATA_DIR, "tech_vault.db")
 
 def get_db_connection():
     os.makedirs(DATA_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA busy_timeout=15000;")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -125,12 +131,97 @@ def init_vault():
         email TEXT PRIMARY KEY,
         subscribed_at TEXT NOT NULL,
         status TEXT DEFAULT 'ACTIVE',
-        tier TEXT DEFAULT 'FREE'
+        tier TEXT DEFAULT 'FREE',
+        cadence TEXT DEFAULT 'daily',
+        topics_json TEXT DEFAULT '["ALL"]'
     );
     """)
+    for col, col_def in [("cadence", "TEXT DEFAULT 'daily'"), ("topics_json", "TEXT DEFAULT '[\"ALL\"]'")]:
+        try:
+            cursor.execute(f"ALTER TABLE subscribers ADD COLUMN {col} {col_def};")
+        except sqlite3.OperationalError:
+            pass
+
+    # FTS5 Full-Text Search index for sub-millisecond search
+    try:
+        cursor.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS stories_fts USING fts5(
+            id UNINDEXED,
+            title,
+            summary,
+            why_it_matters,
+            primary_entity,
+            content='stories',
+            content_rowid='rowid'
+        );
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_ai AFTER INSERT ON stories BEGIN
+            INSERT INTO stories_fts(rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES (new.rowid, new.id, COALESCE(new.title, ''), COALESCE(new.summary, ''), COALESCE(new.why_it_matters, ''), COALESCE(new.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_ad AFTER DELETE ON stories BEGIN
+            INSERT INTO stories_fts(stories_fts, rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES ('delete', old.rowid, old.id, COALESCE(old.title, ''), COALESCE(old.summary, ''), COALESCE(old.why_it_matters, ''), COALESCE(old.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS stories_au AFTER UPDATE ON stories BEGIN
+            INSERT INTO stories_fts(stories_fts, rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES ('delete', old.rowid, old.id, COALESCE(old.title, ''), COALESCE(old.summary, ''), COALESCE(old.why_it_matters, ''), COALESCE(old.primary_entity, ''));
+            INSERT INTO stories_fts(rowid, id, title, summary, why_it_matters, primary_entity)
+            VALUES (new.rowid, new.id, COALESCE(new.title, ''), COALESCE(new.summary, ''), COALESCE(new.why_it_matters, ''), COALESCE(new.primary_entity, ''));
+        END;
+        """)
+        cursor.execute("SELECT COUNT(*) FROM stories;")
+        stories_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM stories_fts_docsize;")
+        fts_indexed_count = cursor.fetchone()[0]
+        if stories_count != fts_indexed_count:
+            cursor.execute("INSERT INTO stories_fts(stories_fts) VALUES('rebuild');")
+    except sqlite3.OperationalError:
+        pass
 
     conn.commit()
     conn.close()
+
+
+def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
+    """Executes BM25-ranked FTS5 search with safe LIKE fallback."""
+    init_vault()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    clean_q = query.strip()
+    tokens = [t.strip('"\'()*:') for t in clean_q.split() if t.strip('"\'()*:')]
+
+    rows = []
+    if tokens:
+        fts_expr = " AND ".join(f'"{t}"' for t in tokens)
+        try:
+            cursor.execute("""
+                SELECT s.* FROM stories s
+                JOIN stories_fts f ON s.rowid = f.rowid
+                WHERE stories_fts MATCH ?
+                ORDER BY bm25(stories_fts), s.virality_score DESC, s.harvested_at DESC
+                LIMIT ?
+            """, (fts_expr, limit))
+            rows = [dict(r) for r in cursor.fetchall()]
+        except sqlite3.OperationalError:
+            rows = []
+
+    if not rows:
+        term = f"%{clean_q}%"
+        cursor.execute("""
+            SELECT * FROM stories
+            WHERE title LIKE ? OR summary LIKE ? OR why_it_matters LIKE ? OR primary_entity LIKE ?
+            ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+        """, (term, term, term, term, limit))
+        rows = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return rows
 
 
 def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -417,20 +508,30 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
     return rows
 
 
-def save_subscriber(email: str, tier: str = "FREE") -> bool:
-    """Saves a new newsletter subscriber to the database."""
+def save_subscriber(
+    email: str,
+    tier: str = "FREE",
+    cadence: str = "daily",
+    topics: Optional[List[str]] = None
+) -> bool:
+    """Saves a new newsletter subscriber with cadence and vertical preferences."""
     if not email or "@" not in email:
         return False
     init_vault()
     conn = get_db_connection()
     cursor = conn.cursor()
     now_iso = datetime.now().isoformat()
+    clean_cadence = cadence.strip().lower() if cadence in ("daily", "weekly") else "daily"
+    topics_json = json.dumps(topics or ["ALL"])
     try:
         cursor.execute("""
-            INSERT INTO subscribers (email, subscribed_at, status, tier)
-            VALUES (?, ?, 'ACTIVE', ?)
-            ON CONFLICT(email) DO UPDATE SET status = 'ACTIVE'
-        """, (email.strip().lower(), now_iso, tier))
+            INSERT INTO subscribers (email, subscribed_at, status, tier, cadence, topics_json)
+            VALUES (?, ?, 'ACTIVE', ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                status = 'ACTIVE',
+                cadence = excluded.cadence,
+                topics_json = excluded.topics_json
+        """, (email.strip().lower(), now_iso, tier, clean_cadence, topics_json))
         conn.commit()
         return True
     except Exception:
