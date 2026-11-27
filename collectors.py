@@ -223,9 +223,20 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
         all_items.extend(hf_papers)
         all_items.extend(arxiv_papers)
 
-    filtered = [it for it in all_items if not is_consumer_noise(it.get("title", ""), it.get("summary", ""))]
-    dropped = len(all_items) - len(filtered)
-    print(f"✅ Total Raw Stories Harvested: {len(filtered)} (dropped {dropped} consumer/deal noise items)")
+    filtered = []
+    noise_items = []
+    for it in all_items:
+        if is_consumer_noise(it.get("title", ""), it.get("summary", "")):
+            noise_items.append(it)
+        else:
+            filtered.append(it)
+    try:
+        from source_manager import record_source_batch, discover_candidate_domains
+        record_source_batch(filtered, noise_items=noise_items)
+        discover_candidate_domains(filtered)
+    except Exception:
+        pass
+    print(f"✅ Total Raw Stories Harvested: {len(filtered)} (dropped {len(noise_items)} consumer/deal noise items)")
     return filtered
 
 

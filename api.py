@@ -1909,6 +1909,9 @@ def web_radar_page(request: Request):
     ).fetchall()
     conn.close()
 
+    from source_manager import get_source_telemetry
+    source_telemetry = get_source_telemetry(limit=12)
+
     return templates.TemplateResponse(
         request=request,
         name="radar.html",
@@ -1917,9 +1920,17 @@ def web_radar_page(request: Request):
             "trends": trends,
             "funding_stories": [serialize_story_row(r) for r in funding_rows],
             "security_stories": [serialize_story_row(r) for r in security_rows],
-            "channels": NICHE_CATALOG
+            "channels": NICHE_CATALOG,
+            "source_telemetry": source_telemetry,
         }
     )
+
+
+@app.get("/api/v1/sources/telemetry", tags=["Stories & Radar"])
+def api_source_telemetry(limit: int = Query(18, ge=1, le=50), auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """Returns adaptive source scores, learned UTC publish windows, and discovered candidate domains."""
+    from source_manager import get_source_telemetry
+    return get_source_telemetry(limit=limit)
 
 
 @app.get("/pricing", response_class=HTMLResponse, tags=["Web Dashboard"])
