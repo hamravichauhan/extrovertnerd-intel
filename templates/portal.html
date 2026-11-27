@@ -44,6 +44,32 @@
         <h3>Saved Intelligence</h3>
         <div id="bookmarksContainer" class="mono" style="font-size:12px; color:var(--muted);">Sign in to view your saved stories across Web and Telegram.</div>
     </section>
+
+    <section class="story-card" style="padding:24px; gap:14px;">
+        <div class="story-badges"><span class="tag accent-tag">CUSTOM WATCHLIST (PRO)</span></div>
+        <h3>Tracked Companies &amp; Tech</h3>
+        <form onsubmit="addPortalWatchlist(event)" style="display:flex; gap:8px;">
+            <input type="text" id="watchlistInput" style="flex:1; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px;" placeholder="e.g. Nvidia, Anthropic, Rust">
+            <button type="submit" class="button outline" style="min-height:34px; padding:0 12px;">Track</button>
+        </form>
+        <div id="watchlistContainer" class="mono" style="font-size:12px; color:var(--muted);">Sign in to manage your custom watchlist.</div>
+        <a href="/api/v1/reports/digest/pdf?scope=watchlist" onclick="return handlePdfClick(event, 'watchlist')" class="button primary" style="margin-top:auto;">Download Watchlist Briefing PDF</a>
+    </section>
+
+    <section class="story-card" style="padding:24px; gap:14px;">
+        <div class="story-badges"><span class="tag accent-tag">PRO RESEARCH PACKETS</span></div>
+        <h3>Institutional Reports &amp; Exports</h3>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+            <a href="/api/v1/reports/digest/pdf" onclick="return handlePdfClick(event, 'digest')" class="button outline" style="justify-content:flex-start;">Executive Intelligence Digest PDF</a>
+            <a href="/api/v1/reports/dealflow/pdf" onclick="return handlePdfClick(event, 'dealflow')" class="button outline" style="justify-content:flex-start;">Venture &amp; M&amp;A Deal Flow PDF</a>
+            <a href="/api/v1/reports/security/pdf" onclick="return handlePdfClick(event, 'security')" class="button outline" style="justify-content:flex-start;">CTO &amp; Security Threat Brief PDF</a>
+            <a href="/api/v1/reports/dealflow/export?format=csv" onclick="return handlePdfClick(event, 'dealflow_csv')" class="button ghost" style="justify-content:flex-start;">Export Deal Flow CSV</a>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:auto;">
+            <input type="text" id="battlecardEntity" value="Nvidia" style="flex:1; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px;" placeholder="Company (e.g. Nvidia)">
+            <button type="button" class="button dark" style="min-height:34px; padding:0 12px;" onclick="downloadBattlecardPdf(event)">Battlecard PDF</button>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
@@ -67,6 +93,7 @@
         `;
         await loadPortalBookmarks();
         await loadPortalPager();
+        await loadPortalWatchlist();
     };
 
     async function requestPortalMagicLink() {
@@ -171,6 +198,52 @@
     async function logoutSubscriber() {
         await fetch('/api/v1/auth/logout', { method: 'POST' });
         window.location.reload();
+    }
+
+    async function loadPortalWatchlist() {
+        const box = document.getElementById('watchlistContainer');
+        const res = await fetch('/api/v1/portal/watchlist');
+        if (!res.ok) return;
+        const data = await res.json();
+        const items = data.keywords || [];
+        box.innerHTML = items.length
+            ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">` + items.map(it =>
+                `<span class="tag" style="display:inline-flex; align-items:center; gap:6px;">${escapeHtml(it.keyword)} <button type="button" onclick="removePortalWatchlist('${escapeHtml(it.keyword)}')" aria-label="Remove" style="font-weight:700;">x</button></span>`
+              ).join('') + `</div>`
+            : 'No tracked keywords yet. Add a company or stack above.';
+    }
+
+    async function addPortalWatchlist(e) {
+        e.preventDefault();
+        const inp = document.getElementById('watchlistInput');
+        const kw = (inp.value || '').trim();
+        if (!kw) return;
+        const res = await fetch('/api/v1/portal/watchlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword: kw })
+        });
+        if (res.status === 401) {
+            document.getElementById('watchlistContainer').innerText = 'Sign in first to save watchlist keywords.';
+            return;
+        }
+        if (res.ok) {
+            inp.value = '';
+            await loadPortalWatchlist();
+        }
+    }
+
+    async function removePortalWatchlist(kw) {
+        const res = await fetch(`/api/v1/portal/watchlist/${encodeURIComponent(kw)}`, { method: 'DELETE' });
+        if (res.ok) await loadPortalWatchlist();
+    }
+
+    function downloadBattlecardPdf(e) {
+        if (!handlePdfClick(e, 'battlecard')) return false;
+        const entity = (document.getElementById('battlecardEntity').value || '').trim();
+        if (!entity) return false;
+        window.open(`/api/v1/reports/battlecard/${encodeURIComponent(entity)}/pdf`, '_blank', 'noopener');
+        return true;
     }
 </script>
 {% endblock %}

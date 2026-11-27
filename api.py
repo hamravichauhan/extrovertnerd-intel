@@ -38,6 +38,12 @@ from auth_manager import (
     get_or_create_user_api_key
 )
 from platforms.telegram_pro.pdf_dossier_generator import generate_story_pdf_dossier, DOSSIER_DIR
+from platforms.telegram_pro.pro_reports_pdf import (
+    generate_battlecard_pdf,
+    generate_dealflow_pdf,
+    generate_security_brief_pdf,
+    generate_executive_digest_pdf,
+)
 from platforms.telegram_pro.subscription_engine import (
     init_subscription_db,
     activate_stripe_subscription,
@@ -455,23 +461,25 @@ def download_sample_pdf():
     )
 
 
-@app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
-def download_story_pdf(story_id: str, request: Request):
-    """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""
-    authorized = False
+def _is_pro_request(request: Request) -> Optional[Dict[str, Any]]:
+    """Checks if the incoming request carries a Pro API key or an active Pro portal session."""
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if api_key:
         quota = get_key_quota_info(api_key)
         if quota and quota.get("tier") in ("pro", "enterprise", "admin"):
-            authorized = True
-    if not authorized:
-        sess = _get_portal_session(request)
-        if sess:
-            sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
-            if sub and sub.get("is_pro"):
-                authorized = True
+            return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None}
+    sess = _get_portal_session(request)
+    if sess:
+        sub = get_subscription_by_email_or_customer(email=sess.get("email", ""))
+        if sub and sub.get("is_pro"):
+            return {"mode": "session", "email": sess.get("email", ""), "user_id": int(sub["user_id"])}
+    return None
 
-    if not authorized:
+
+@app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
+def download_story_pdf(story_id: str, request: Request):
+    """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""
+    if not _is_pro_request(request):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Active ExtrovertNerd Pro subscription or Pro API key required to download PDF dossiers."
@@ -499,6 +507,81 @@ def download_story_pdf(story_id: str, request: Request):
         media_type="application/pdf",
         filename=os.path.basename(pdf_path)
     )
+
+
+@app.get("/api/v1/reports/battlecard/{entity}/pdf", tags=["Institutional Intelligence"])
+def download_battlecard_pdf(entity: str, request: Request, limit: int = Query(12, ge=1, le=25)):
+    """(Pro/Enterprise) Generates and returns a Company / Competitor Battlecard PDF."""
+    if not _is_pro_request(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    if not re.match(r"^[a-zA-Z0-9 ._-]{1,64}$", entity):
+        raise HTTPException(status_code=400, detail="Invalid entity format.")
+    pdf_path = generate_battlecard_pdf(entity, limit=limit)
+    return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
+
+
+@app.get("/api/v1/reports/dealflow/pdf", tags=["Institutional Intelligence"])
+def download_dealflow_pdf(request: Request, limit: int = Query(18, ge=1, le=40)):
+    """(Pro/Enterprise) Generates and returns the Venture & M&A Deal Flow PDF."""
+    if not _is_pro_request(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    pdf_path = generate_dealflow_pdf(limit=limit)
+    return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
+
+
+@app.get("/api/v1/reports/dealflow/export", tags=["Institutional Intelligence"])
+def export_dealflow_data(request: Request, format: str = Query("csv", pattern="^(csv|markdown|json)$"), limit: int = Query(25, ge=1, le=60)):
+    """(Pro/Enterprise) Exports structured Venture & M&A Deal Flow records as CSV, Markdown, or JSON."""
+    if not _is_pro_request(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT * FROM stories
+        WHERE category LIKE '%Business%' OR category LIKE '%Venture%'
+           OR title LIKE '%raises%' OR title LIKE '%funding%' OR title LIKE '%valuation%' OR metrics LIKE '%$%'
+        ORDER BY virality_score DESC, harvested_at DESC LIMIT ?
+    """, (limit * 2,)).fetchall()
+    conn.close()
+    items = [serialize_story_row(r) for r in rows][:limit]
+    if format == "csv":
+        return Response(content=_stories_to_csv(items), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=extrovertnerd_dealflow.csv"})
+    if format == "markdown":
+        return Response(content=_stories_to_markdown("ExtrovertNerd Deal Flow", items), media_type="text/markdown", headers={"Content-Disposition": "attachment; filename=extrovertnerd_dealflow.md"})
+    return {"count": len(items), "deals": items}
+
+
+@app.get("/api/v1/reports/security/pdf", tags=["Institutional Intelligence"])
+def download_security_brief_pdf(request: Request, limit: int = Query(15, ge=1, le=40)):
+    """(Pro/Enterprise) Generates and returns the CTO & Security Threat Advisory Brief PDF."""
+    if not _is_pro_request(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    pdf_path = generate_security_brief_pdf(limit=limit)
+    return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
+
+
+@app.get("/api/v1/reports/digest/pdf", tags=["Institutional Intelligence"])
+def download_executive_digest_pdf(
+    request: Request,
+    scope: str = Query("executive", pattern="^(executive|watchlist)$"),
+    limit: int = Query(12, ge=1, le=25),
+):
+    """(Pro/Enterprise) Generates an Executive Digest PDF or a Custom Watchlist Briefing PDF."""
+    pro_ctx = _is_pro_request(request)
+    if not pro_ctx:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    watchlist_keywords: Optional[List[str]] = None
+    if scope == "watchlist":
+        uid = pro_ctx.get("user_id")
+        if uid is None and pro_ctx.get("email"):
+            uid = derive_web_user_id(pro_ctx["email"])
+        if uid is not None:
+            conn = get_db_connection()
+            _ensure_watchlist_table(conn)
+            kw_rows = conn.execute("SELECT keyword FROM user_watchlist WHERE user_id = ? ORDER BY added_at DESC", (uid,)).fetchall()
+            conn.close()
+            watchlist_keywords = [r[0] for r in kw_rows]
+    pdf_path = generate_executive_digest_pdf(limit=limit, watchlist_keywords=watchlist_keywords)
+    return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
 
 
 @app.get("/api/v1/stories/{story_id}", tags=["Stories & Radar"])
@@ -1451,6 +1534,71 @@ def remove_portal_bookmark(story_id: str, request: Request):
     conn.commit()
     conn.close()
     return {"status": "removed", "story_id": story_id}
+
+
+def _ensure_watchlist_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS user_watchlist (
+            user_id INTEGER,
+            keyword TEXT,
+            added_at TEXT,
+            PRIMARY KEY (user_id, keyword)
+        );
+    """)
+
+
+@app.get("/api/v1/portal/watchlist", tags=["Portal Auth & Self-Service"])
+def get_portal_watchlist(request: Request):
+    """Returns tracked companies/keywords for the signed-in subscriber."""
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_watchlist_table(conn)
+    rows = conn.execute("SELECT keyword, added_at FROM user_watchlist WHERE user_id = ? ORDER BY added_at DESC", (uid,)).fetchall()
+    conn.close()
+    return {"count": len(rows), "keywords": [{"keyword": r[0], "added_at": r[1]} for r in rows]}
+
+
+@app.post("/api/v1/portal/watchlist", tags=["Portal Auth & Self-Service"])
+def add_portal_watchlist(request: Request, payload: Dict[str, Any]):
+    """Adds a company or technology keyword to the subscriber's custom watchlist."""
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    kw = str(payload.get("keyword", "")).strip()
+    if not kw or len(kw) > 48:
+        raise HTTPException(status_code=400, detail="Keyword must be 1-48 characters.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_watchlist_table(conn)
+    conn.execute(
+        "INSERT OR REPLACE INTO user_watchlist (user_id, keyword, added_at) VALUES (?, ?, ?)",
+        (uid, kw, datetime.now(timezone.utc).isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return {"status": "added", "keyword": kw}
+
+
+@app.delete("/api/v1/portal/watchlist/{keyword}", tags=["Portal Auth & Self-Service"])
+def remove_portal_watchlist(keyword: str, request: Request):
+    _verify_csrf_origin(request)
+    sess = _get_portal_session(request)
+    if not sess:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    sub = get_subscription_by_email_or_customer(email=sess["email"])
+    uid = int(sub["user_id"]) if sub else derive_web_user_id(sess["email"])
+    conn = get_db_connection()
+    _ensure_watchlist_table(conn)
+    conn.execute("DELETE FROM user_watchlist WHERE user_id = ? AND LOWER(keyword) = LOWER(?)", (uid, keyword.strip()))
+    conn.commit()
+    conn.close()
+    return {"status": "removed", "keyword": keyword}
 
 
 # ============================================================

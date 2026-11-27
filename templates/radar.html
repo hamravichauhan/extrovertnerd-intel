@@ -10,7 +10,7 @@
     <p>Live pre-viral keyword acceleration, venture capital rounds, critical CVE advisories, and the 6-channel Telegram wire.</p>
 </div>
 
-<section class="velocity-strip" aria-label="Pre-viral velocity" style="margin-bottom: 32px;">
+<section class="velocity-strip" aria-label="Pre-viral velocity" style="margin-bottom: 18px;">
     <div class="velocity-title"><i class="status-dot"></i> <span>PRE-VIRAL VELOCITY</span></div>
     <div class="velocity-items">
         {% for t in trends %}
@@ -20,6 +20,14 @@
         {% endfor %}
     </div>
 </section>
+
+<div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom: 28px;">
+    <span class="mono" style="font-size:11px; color:var(--muted);">PRO INTELLIGENCE PACKETS:</span>
+    <a href="/api/v1/reports/dealflow/pdf" onclick="return handlePdfClick(event, 'dealflow')" class="button outline" style="min-height:34px; padding:0 12px;">Deal Flow PDF</a>
+    <a href="/api/v1/reports/security/pdf" onclick="return handlePdfClick(event, 'security')" class="button outline" style="min-height:34px; padding:0 12px;">Security Threat Brief PDF</a>
+    <a href="/api/v1/reports/digest/pdf" onclick="return handlePdfClick(event, 'digest')" class="button outline" style="min-height:34px; padding:0 12px;">Executive Digest PDF</a>
+    <a href="/api/v1/reports/dealflow/export?format=csv" onclick="return handlePdfClick(event, 'dealflow_csv')" class="button ghost" style="min-height:34px; padding:0 10px;">Export Deal Flow CSV</a>
+</div>
 
 <div class="story-grid" style="margin-bottom: 48px;">
     <article class="story-card" style="padding:24px; gap:12px;">
