@@ -262,9 +262,10 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         if not title:
             continue
         summary = html.unescape(html.unescape(story.get("summary", "")))
-        from collectors import is_consumer_noise
+        from collectors import is_consumer_noise, finalize_complete_summary
         if is_consumer_noise(title, summary):
             continue
+        summary = finalize_complete_summary(summary, title=title)
 
         sid = str(story.get("id") or get_deterministic_id(link or title))
         source = story.get("source", "Verified Source")

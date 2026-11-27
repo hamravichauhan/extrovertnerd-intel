@@ -43,7 +43,42 @@ def is_consumer_noise(title: str, summary: str = "") -> bool:
     return False
 
 
-def clean_summary_text(raw_html: str, max_words: int = 35) -> str:
+def finalize_complete_summary(text: str, title: str = "", max_words: int = 45) -> str:
+    """Ensures summaries end on complete sentences without trailing '...' cutoffs."""
+    if not text or not isinstance(text, str):
+        return ""
+    cleaned = html.unescape(html.unescape(text)).strip()
+    cleaned = re.sub(r"(\[\s*\.{3}\s*\]|\.{3,}|…)+\s*$", "", cleaned).strip()
+    cleaned = re.sub(r"\b(read more|continue reading)\b.*$", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned:
+        return (title.strip().rstrip(".") + ".") if title else ""
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
+    complete = [s for s in sentences if s[-1] in ".!?"]
+    if complete:
+        kept: List[str] = []
+        wc = 0
+        for s in complete:
+            words = s.split()
+            if wc + len(words) <= max_words or not kept:
+                kept.append(s)
+                wc += len(words)
+            else:
+                break
+        return " ".join(kept).strip()
+
+    words = cleaned.split()
+    if len(words) < 6 and title:
+        return title.strip().rstrip(".") + "."
+    if len(words) > max_words:
+        words = words[:max_words]
+    out = " ".join(words).rstrip(",;:-")
+    if out and out[-1] not in ".!?":
+        out += "."
+    return out
+
+
+def clean_summary_text(raw_html: str, max_words: int = 45) -> str:
     if not raw_html or not isinstance(raw_html, str):
         return ""
     soup = BeautifulSoup(raw_html, "html.parser")
@@ -54,23 +89,7 @@ def clean_summary_text(raw_html: str, max_words: int = 35) -> str:
     # Strip marketing & sponsor noise
     text = re.sub(r"presented by [^.\n]+", "", text, flags=re.IGNORECASE)
     text = re.sub(r"sponsored by [^.\n]+", "", text, flags=re.IGNORECASE)
-
-    sentences = re.split(r'(?<=[.!?])\s+', text)
-    extracted = []
-    word_count = 0
-    for s in sentences:
-        s_clean = s.strip()
-        if not s_clean or len(s_clean) < 15:
-            continue
-        words = s_clean.split()
-        if word_count + len(words) <= max_words:
-            extracted.append(s_clean)
-            word_count += len(words)
-        else:
-            if not extracted:
-                extracted.append(" ".join(words[:max_words]) + "...")
-            break
-    return " ".join(extracted).strip()
+    return finalize_complete_summary(text, max_words=max_words)
 
 
 def fetch_hn_item(item_id: int) -> Dict[str, Any]:

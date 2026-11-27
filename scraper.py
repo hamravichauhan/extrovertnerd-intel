@@ -57,16 +57,8 @@ def clean_summary_text(raw_html: str, max_words: int = 35) -> str:
         if any(bad in s_clean.lower() for bad in ["read more", "continue reading", "photo by"]):
             continue
 
-        words = s_clean.split()
-        if word_count + len(words) <= max_words:
-            extracted.append(s_clean)
-            word_count += len(words)
-        else:
-            if not extracted:
-                extracted.append(" ".join(words[:max_words]) + "...")
-            break
-
-    brief = " ".join(extracted).strip()
+    from collectors import finalize_complete_summary
+    brief = finalize_complete_summary(" ".join(extracted).strip() or text, max_words=max_words)
     return brief
 
 
