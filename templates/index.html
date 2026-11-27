@@ -70,8 +70,8 @@
                 </div>
             </div>
             <div class="terminal-footer">
-                <span>AUTONOMOUS MULTI-CHANNEL TERMINAL</span>
-                <span>TELEGRAM + WEB + API</span>
+                <span>EARLY SIGNAL INTELLIGENCE</span>
+                <span>WEB + TELEGRAM + PDF</span>
             </div>
         </div>
     </div>
@@ -178,14 +178,13 @@
                     <img class="story-cover" src="{{ s.image_url }}" alt="{{ s.title }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">
                     {% endif %}
                     <div class="art-grid"></div>
-                    <span class="art-corner top-left">EN / {{ (s.category or 'SIGNAL')|upper }}</span>
+                    <span class="art-corner top-left">{{ (s.category or 'SIGNAL')|upper }}</span>
                     <svg class="art-drawing" viewBox="0 0 400 160" fill="none">
                         <path d="M40 80h320M200 15v130" stroke="currentColor" stroke-opacity=".14" />
                         <circle cx="200" cy="80" r="34" stroke="currentColor" stroke-opacity=".35" />
                         <circle cx="200" cy="80" r="56" stroke="currentColor" stroke-opacity=".18" stroke-dasharray="3 4" />
                         <circle cx="200" cy="80" r="6" fill="var(--accent)" />
                     </svg>
-                    <span class="art-corner bottom-right">EXTROVERTNERD / RESEARCH SYSTEMS</span>
                     <span class="art-cross">+</span>
                 </div>
             </a>

@@ -61,44 +61,8 @@
 
 <div class="section-heading">
     <div>
-        <span class="eyebrow"><span class="tiny-square"></span> ADAPTIVE SOURCE ENGINE</span>
-        <h2>Source Timing &amp; Signal Quality</h2>
-    </div>
-    <span class="mono muted" style="font-size:12px;">
-        {{ (source_telemetry.summary or {}).get('tier_1_fast_poll', 0) }} fast-poll · {{ (source_telemetry.summary or {}).get('candidate_domains', 0) }} discovered domains
-    </span>
-</div>
-<div class="story-grid" style="margin-bottom: 48px;">
-    {% for src in (source_telemetry.sources or [])[:6] %}
-    <article class="story-card" style="padding:20px; gap:10px;">
-        <div class="story-badges">
-            <span class="category-tag">{{ src.tier|upper }}</span>
-            <span class="tag accent-tag">POLL {{ src.recommended_interval_min }}M</span>
-        </div>
-        <h3 style="font-size:17px;">{{ src.source_name }}</h3>
-        <div class="mono" style="font-size:11.5px; color:var(--muted); display:flex; flex-direction:column; gap:4px;">
-            <span>Signals: <strong style="color:var(--ink);">{{ src.kept_count }}</strong> · First-mover wins: <strong style="color:var(--ink);">{{ src.first_mover_wins }}</strong></span>
-            <span>Peak UTC hours: <strong style="color:var(--ink);">{% if src.peak_hours_utc %}{{ src.peak_hours_utc|join(':00, ') }}:00{% else %}Learning{% endif %}</strong></span>
-        </div>
-    </article>
-    {% endfor %}
-</div>
-
-{% if source_telemetry and source_telemetry.candidates %}
-<div class="velocity-strip" style="margin-bottom: 48px;" aria-label="Discovered candidate domains">
-    <div class="velocity-title"><i class="status-dot"></i> <span>DISCOVERED CANDIDATES</span></div>
-    <div class="velocity-items">
-        {% for c in source_telemetry.candidates[:8] %}
-        <span class="velocity-item"><span>{{ c.domain }}</span><strong>{{ c.mention_count }}<small>x</small></strong></span>
-        {% endfor %}
-    </div>
-</div>
-{% endif %}
-
-<div class="section-heading">
-    <div>
         <span class="eyebrow"><span class="tiny-square"></span> TELEGRAM DISTRIBUTION</span>
-        <h2>6-Channel Intelligence Network</h2>
+        <h2>Telegram Intelligence Channels</h2>
     </div>
 </div>
 <div class="story-grid" style="margin-bottom: 64px;">
