@@ -135,8 +135,8 @@
         /* Filter Tabs */
         .tabs-row {
             display: flex;
+            flex-wrap: wrap;
             gap: 8px;
-            overflow-x: auto;
             padding-bottom: 12px;
             margin-bottom: 18px;
         }
@@ -714,8 +714,12 @@
 
     <script>
         let currentFilter = 'all';
+        let initialStoriesHtml = '';
 
-        (function initBanner() {
+        (function initPortalState() {
+            const grid = document.getElementById('storiesGrid');
+            if (grid) initialStoriesHtml = grid.innerHTML;
+
             const params = new URLSearchParams(window.location.search);
             const banner = document.getElementById('checkoutBanner');
             if (params.get('checkout') === 'success') {
@@ -726,6 +730,47 @@
                 banner.innerText = '[NOTICE] Stripe checkout was cancelled. No charges were made.';
             }
         })();
+
+        function renderDynamicStoryCard(s, extraBadgeHtml = '') {
+            const metricsHtml = (s.metrics && s.metrics.length)
+                ? `<div class="metrics-row">[METRICS] ${s.metrics.slice(0, 3).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ')}</div>`
+                : '';
+            const quoteHtml = (s.key_quotes && s.key_quotes.length)
+                ? `<blockquote class="quote-box">"${escapeHtml(s.key_quotes[0])}"</blockquote>`
+                : '';
+            const execImpact = s.executive_impact || {};
+            const baseWhy = s.why_it_matters || s.summary || '';
+            const whyHtml = baseWhy
+                ? `<div class="why-box" data-why="${escapeHtml(baseWhy)}" data-eng="${escapeHtml(execImpact.developer_engineer || '')}" data-inv="${escapeHtml(execImpact.business_investor || '')}"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(baseWhy)}</div>`
+                : '';
+            const sid = encodeURIComponent(s.id || '');
+            const sidAttr = escapeHtml(s.id || '');
+            return `
+            <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
+                <div class="card-content">
+                    <div class="badge-row">
+                        <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
+                        <span class="badge score-badge">SCORE: ${s.virality_score || 0}/100</span>
+                        <span class="badge source-badge">${escapeHtml(s.source || 'Verified')}</span>
+                        ${extraBadgeHtml}
+                    </div>
+                    <h3>${escapeHtml(s.title || '')}</h3>
+                    <p class="summary-text">${escapeHtml(s.summary || '')}</p>
+                    ${metricsHtml}
+                    ${quoteHtml}
+                    ${whyHtml}
+                    <div class="card-footer">
+                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="saveBookmark('${sidAttr}')">[BOOKMARK]</button>
+                            <a href="/story/${sid}" class="pdf-btn">[SHARE]</a>
+                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('${sidAttr}')">[INSPECT BRIEF]</button>
+                            <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="pdf-btn">[PDF DOSSIER]</a>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
 
         function filterCards() {
             const input = document.getElementById('searchInput').value.toLowerCase();
@@ -741,14 +786,24 @@
 
         function setCategoryFilter(cat, btn) {
             currentFilter = cat;
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
+            const grid = document.getElementById('storiesGrid');
+            if (grid && initialStoriesHtml && grid.getAttribute('data-mode') === 'dynamic') {
+                grid.innerHTML = initialStoriesHtml;
+                grid.removeAttribute('data-mode');
+            }
             filterCards();
         }
 
         async function searchVaultApi() {
             const q = document.getElementById('searchInput').value.trim();
+            const grid = document.getElementById('storiesGrid');
             if (q.length < 2) {
+                if (grid && initialStoriesHtml && grid.getAttribute('data-mode') === 'dynamic') {
+                    grid.innerHTML = initialStoriesHtml;
+                    grid.removeAttribute('data-mode');
+                }
                 filterCards();
                 return;
             }
@@ -756,41 +811,12 @@
                 const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=24`);
                 if (!res.ok) return;
                 const data = await res.json();
-                const grid = document.getElementById('storiesGrid');
+                grid.setAttribute('data-mode', 'dynamic');
                 if (!data.results || data.results.length === 0) {
                     grid.innerHTML = '<div class="card"><div class="card-content"><h3>No matching intelligence records found.</h3></div></div>';
                     return;
                 }
-                grid.innerHTML = data.results.map(s => {
-                    const metricsHtml = (s.metrics && s.metrics.length)
-                        ? `<div class="metrics-row">[METRICS] ${s.metrics.slice(0, 3).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ')}</div>`
-                        : '';
-                    const quoteHtml = (s.key_quotes && s.key_quotes.length)
-                        ? `<blockquote class="quote-box">"${escapeHtml(s.key_quotes[0])}"</blockquote>`
-                        : '';
-                    const whyHtml = s.why_it_matters
-                        ? `<div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters)}</div>`
-                        : '';
-                    return `
-                    <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
-                        <div class="card-content">
-                            <div class="badge-row">
-                                <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
-                                <span class="badge score-badge">SCORE: ${s.virality_score || 0}/100</span>
-                                <span class="badge source-badge">${escapeHtml(s.source || 'Verified')}</span>
-                            </div>
-                            <h3>${escapeHtml(s.title || '')}</h3>
-                            <p class="summary-text">${escapeHtml(s.summary || '')}</p>
-                            ${metricsHtml}
-                            ${quoteHtml}
-                            ${whyHtml}
-                            <div class="card-footer">
-                                <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
-                                <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" class="pdf-btn">[PDF DOSSIER]</a>
-                            </div>
-                        </div>
-                    </div>`;
-                }).join('');
+                grid.innerHTML = data.results.map(s => renderDynamicStoryCard(s)).join('');
             } catch (err) {
                 console.error(err);
             }
@@ -865,32 +891,23 @@
         }
 
         async function loadContrarianFeed(btn) {
-            document.querySelectorAll('.tabs-row:first-of-type .tab-btn').forEach(b => b.classList.remove('active'));
+            btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             try {
                 const res = await fetch('/api/v1/stories/contrarian?limit=12');
                 if (!res.ok) return;
                 const data = await res.json();
                 const grid = document.getElementById('storiesGrid');
-                grid.innerHTML = (data.stories || []).map(s => {
+                grid.setAttribute('data-mode', 'dynamic');
+                const stories = data.stories || [];
+                if (!stories.length) {
+                    grid.innerHTML = '<div class="card"><div class="card-content"><h3>No contrarian signals detected yet.</h3></div></div>';
+                    return;
+                }
+                grid.innerHTML = stories.map(s => {
                     const conv = s.conviction || {};
-                    return `
-                    <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
-                        <div class="card-content">
-                            <div class="badge-row">
-                                <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
-                                <span class="badge score-badge">VIRALITY: ${s.virality_score || 0}/100</span>
-                                <span class="badge arc-badge">OVERHYPE: ${conv.overhype_pct || 0}%</span>
-                            </div>
-                            <h3>${escapeHtml(s.title || '')}</h3>
-                            <p class="summary-text">${escapeHtml(s.summary || '')}</p>
-                            <div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters || '')}</div>
-                            <div class="card-footer">
-                                <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
-                                <a href="/story/${encodeURIComponent(s.id)}" class="pdf-btn">[SHARE]</a>
-                            </div>
-                        </div>
-                    </div>`;
+                    const extra = `<span class="badge arc-badge">OVERHYPE: ${conv.overhype_pct || 0}%</span>`;
+                    return renderDynamicStoryCard(s, extra);
                 }).join('');
             } catch (e) {}
         }
@@ -1122,7 +1139,7 @@
                     ${s.why_it_matters ? `<div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
                     <div style="display:flex; gap:12px; margin-top:16px;">
                         <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ ORIGINAL SOURCE]</a>
-                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" class="pdf-btn">[DOWNLOAD PDF DOSSIER]</a>
+                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="pdf-btn">[DOWNLOAD PDF DOSSIER]</a>
                     </div>
                 `;
             } catch (e) {
