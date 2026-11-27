@@ -188,6 +188,21 @@ def init_vault():
     conn.close()
 
 
+def _dedupe_story_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seen = set()
+    unique = []
+    for r in rows:
+        link_key = (r.get("link") or "").strip().lower()
+        title_key = html.unescape((r.get("title") or "").strip().lower())
+        key = link_key or title_key
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        unique.append(r)
+    return unique
+
+
 def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
     """Executes BM25-ranked FTS5 search with safe LIKE fallback."""
     init_vault()
@@ -221,7 +236,7 @@ def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
         rows = [dict(r) for r in cursor.fetchall()]
 
     conn.close()
-    return rows
+    return _dedupe_story_rows(rows)[:limit]
 
 
 def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -243,12 +258,12 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
     for story in stories:
         link = story.get("link", "")
         raw_title = story.get("title", "").strip()
-        title = html.unescape(raw_title)
+        title = html.unescape(html.unescape(raw_title))
         if not title:
             continue
 
         sid = str(story.get("id") or get_deterministic_id(link or title))
-        summary = html.unescape(story.get("summary", ""))
+        summary = html.unescape(html.unescape(story.get("summary", "")))
         source = story.get("source", "Verified Source")
         category = story.get("category", "Tech & Web Culture")
         score = int(story.get("virality_score", story.get("score", 0)))
@@ -270,10 +285,14 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         arc_timeline_json = json.dumps(story.get("arc_timeline", []), ensure_ascii=False) if story.get("arc_timeline") else None
         raw_json = json.dumps(story, ensure_ascii=False)
 
-        cursor.execute("SELECT id FROM stories WHERE id = ?", (sid,))
+        if link:
+            cursor.execute("SELECT id FROM stories WHERE id = ? OR link = ? LIMIT 1", (sid, link))
+        else:
+            cursor.execute("SELECT id FROM stories WHERE id = ? LIMIT 1", (sid,))
         existing = cursor.fetchone()
 
         if existing:
+            sid = existing["id"]
             cursor.execute("""
                 UPDATE stories
                 SET title = ?,
@@ -352,7 +371,7 @@ def get_stories_by_tier(tier: str = "TOP_10", hours: int = 24, limit: int = 10) 
 
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
-    return rows
+    return _dedupe_story_rows(rows)[:limit]
 
 
 def get_categorized_digest(hours: int = 24, per_category_limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
@@ -505,7 +524,7 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
 
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
-    return rows
+    return _dedupe_story_rows(rows)[:limit]
 
 
 def save_subscriber(
