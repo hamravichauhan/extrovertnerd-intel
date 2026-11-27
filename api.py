@@ -115,6 +115,20 @@ async def lifespan(_app: FastAPI):
     init_agency_tables()
     init_alpha_tables()
     init_webhooks_table()
+
+    # Self-healing check: if database is completely empty on startup, trigger initial background harvest
+    stats = get_vault_stats()
+    if stats.get("total_stories", 0) == 0:
+        import threading
+        def _seed_vault():
+            try:
+                from autonomous_engine import run_autonomous_cycle
+                print("[LIFESPAN] Database empty on startup. Triggering initial intelligence seed...")
+                run_autonomous_cycle(genre="ALL", dry_run=True)
+            except Exception as e:
+                print(f"[LIFESPAN] Seed error: {e}")
+        threading.Thread(target=_seed_vault, daemon=True).start()
+
     yield
 
 
