@@ -372,6 +372,10 @@ def api_health():
                 "status": "connected",
                 "indexed_stories": stats.get("total_stories", 0),
                 "categories": len(stats.get("categories", {}))
+            },
+            "telegram": {
+                "bot_token_configured": bool(os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_PRO_BOT_TOKEN")),
+                "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP"))
             }
         }
     except Exception as e:
