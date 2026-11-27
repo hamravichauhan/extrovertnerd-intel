@@ -1856,9 +1856,10 @@ def web_dashboard(request: Request):
     cursor.execute("""
         SELECT * FROM stories
         ORDER BY virality_score DESC, harvested_at DESC
-        LIMIT 24
+        LIMIT 36
     """)
-    top_stories = [serialize_story_row(r) for r in cursor.fetchall()]
+    from vault import _dedupe_story_rows
+    top_stories = [serialize_story_row(r) for r in _dedupe_story_rows([dict(x) for x in cursor.fetchall()])][:12]
     conn.close()
 
     return templates.TemplateResponse(

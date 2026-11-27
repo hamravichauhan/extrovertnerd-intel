@@ -78,6 +78,55 @@ def finalize_complete_summary(text: str, title: str = "", max_words: int = 45) -
     return out
 
 
+def fetch_article_full_summary(url: str, title: str = "", timeout: int = 5) -> str:
+    """Fetches the article page and extracts 2-3 complete factual sentences from <article>/<p> tags."""
+    if not url or not url.startswith(("http://", "https://")):
+        return ""
+    try:
+        res = requests.get(url, headers=REALISTIC_HEADERS, timeout=timeout)
+        if res.status_code != 200 or "text/html" not in res.headers.get("content-type", ""):
+            return ""
+        soup = BeautifulSoup(res.text[:150000], "html.parser")
+        for tag in soup(["script", "style", "nav", "header", "footer", "aside", "form", "iframe"]):
+            tag.decompose()
+        container = soup.find("article") or soup.find("main") or soup
+        paras = [
+            " ".join(p.get_text(" ").split())
+            for p in container.find_all("p")
+            if len(p.get_text(strip=True)) >= 45
+        ]
+        good = [
+            p for p in paras[:6]
+            if not any(bad in p.lower() for bad in ("subscribe", "sign up", "cookie", "javascript", "all rights reserved"))
+        ]
+        if good:
+            return finalize_complete_summary(" ".join(good[:3]), title=title, max_words=65)
+    except Exception:
+        pass
+    return ""
+
+
+def enrich_top_stories_context(stories: List[Dict[str, Any]], max_fetch: int = 12) -> List[Dict[str, Any]]:
+    """Enriches top-scored stories that only have short RSS blurbs with full-article factual sentences."""
+    candidates = [
+        s for s in stories
+        if len(str(s.get("summary") or "").split()) < 26
+        and str(s.get("link") or "").startswith(("http://", "https://"))
+        and "news.ycombinator.com" not in str(s.get("link") or "")
+    ][:max_fetch]
+    if not candidates:
+        return stories
+
+    def _enrich_one(s: Dict[str, Any]) -> None:
+        rich = fetch_article_full_summary(str(s.get("link", "")), title=str(s.get("title", "")))
+        if rich and len(rich.split()) > len(str(s.get("summary") or "").split()):
+            s["summary"] = rich
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(_enrich_one, candidates))
+    return stories
+
+
 def clean_summary_text(raw_html: str, max_words: int = 45) -> str:
     if not raw_html or not isinstance(raw_html, str):
         return ""
@@ -249,6 +298,10 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
             noise_items.append(it)
         else:
             filtered.append(it)
+    try:
+        enrich_top_stories_context(filtered, max_fetch=12)
+    except Exception:
+        pass
     try:
         from source_manager import record_source_batch, discover_candidate_domains
         record_source_batch(filtered, noise_items=noise_items)
