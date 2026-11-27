@@ -64,6 +64,12 @@ def finalize_complete_summary(text: str, title: str = "", max_words: int = 55) -
     if not cleaned:
         return (title.strip().rstrip(".") + ".") if title else ""
 
+    _BAD_END_WORDS = {
+        "a", "an", "the", "his", "her", "their", "its", "our", "my", "your",
+        "in", "on", "at", "to", "for", "of", "with", "by", "from", "and", "or",
+        "but", "that", "which", "who", "as", "into", "over", "under", "nov", "dec", "jan", "feb",
+        "unit",
+    }
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
     complete: List[str] = []
     for s in sentences:
@@ -71,6 +77,8 @@ def finalize_complete_summary(text: str, title: str = "", max_words: int = 55) -
             continue
         last_word = re.sub(r"[^a-zA-Z]", "", s.split()[-1]).lower() if s.split() else ""
         if last_word in _BAD_END_WORDS or len(s.split()) < 4:
+            continue
+        if re.search(r"\b(?:the|a|an)\s+[A-Z][a-z]{1,4}\.$", s):
             continue
         complete.append(s)
 
