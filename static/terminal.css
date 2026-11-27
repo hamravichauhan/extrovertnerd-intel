@@ -6075,3 +6075,106 @@ blockquote cite { font-size: 11px; }
   color: #fdfdfb;
   padding: 2px 6px;
 }
+
+/* Mobile-First Polish (<= 740px) */
+.mobile-nav {
+  display: none !important;
+}
+.mobile-nav.open {
+  display: flex !important;
+  flex-direction: column;
+}
+@media (max-width: 740px) {
+  .shell {
+    width: calc(100% - 28px);
+  }
+  .system-inner {
+    font-size: 10px;
+  }
+  .nav-inner {
+    gap: 8px;
+    min-height: 58px;
+  }
+  .brand {
+    gap: 8px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+  .brand > span:last-child {
+    font-size: 15px;
+    line-height: 1.1;
+  }
+  .brand small {
+    display: none;
+  }
+  .nav-actions {
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .signal-count {
+    display: none;
+  }
+  .nav-upgrade {
+    font-size: 11px !important;
+    min-height: 32px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .nav-upgrade .button-price {
+    display: none;
+  }
+  .mobile-menu-button {
+    display: inline-flex !important;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+  .velocity-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .velocity-items {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .velocity-link {
+    margin-left: 0;
+  }
+  .newsletter-fields {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    height: auto !important;
+  }
+  .newsletter-email,
+  .newsletter-fields select,
+  .newsletter-fields .button {
+    width: 100% !important;
+    min-height: 42px !important;
+    height: auto !important;
+  }
+  .story-article .story-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .story-article .story-tools {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 8px;
+  }
+  .story-article .story-tools .button,
+  .story-article .story-actions > .button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
