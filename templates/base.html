@@ -199,19 +199,40 @@
         }
 
         async function inspectArc(arcId) {
+            const modal = document.getElementById('storyModal');
+            const eyebrowEl = document.getElementById('modalEyebrow');
+            const titleEl = document.getElementById('modalTitle');
+            const bodyEl = document.getElementById('modalBody');
+            eyebrowEl.innerHTML = '<span class="tiny-square"></span> CHRONOLOGICAL SAGA';
+            titleEl.innerText = 'Loading story arc timeline...';
+            bodyEl.innerHTML = '';
+            modal.classList.add('open');
             try {
                 const res = await fetch(`/api/v1/arcs/${encodeURIComponent(arcId)}`);
-                if (!res.ok) return;
+                if (!res.ok) {
+                    bodyEl.innerText = 'Could not load story arc timeline.';
+                    return;
+                }
                 const arc = await res.json();
-                const card = document.getElementById(`arc-${arcId}`);
-                if (!card) return;
-                const tree = card.querySelector('.arc-chapters');
                 const timeline = arc.timeline || [];
-                tree.innerHTML = timeline.map(ch =>
-                    `<div class="arc-chapter"><span>${escapeHtml(ch.date || 'Recent')}</span><strong>${escapeHtml(ch.source || 'Wire')}</strong> — ${escapeHtml(ch.title || '')}</div>`
-                ).join('');
+                eyebrowEl.innerHTML = `<span class="tiny-square"></span> CHRONOLOGICAL SAGA · ${timeline.length} CHAPTERS`;
+                titleEl.innerText = arc.arc_title || 'Developing Story Arc';
+                bodyEl.innerHTML = timeline.length
+                    ? `<div style="display:flex; flex-direction:column; gap:12px; margin-bottom:18px;">` +
+                      timeline.map((ch, idx) => {
+                          const titleHtml = ch.story_id
+                              ? `<a href="/story/${encodeURIComponent(ch.story_id)}" style="text-decoration:underline; text-underline-offset:3px;">${escapeHtml(ch.title || '')}</a>`
+                              : escapeHtml(ch.title || '');
+                          return `<div style="border-left:2px solid ${idx === timeline.length - 1 ? 'var(--accent)' : 'var(--line)'}; padding-left:12px;">
+                              <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:3px;">CH ${idx + 1} · ${escapeHtml(ch.date || 'Recent')} · ${escapeHtml(ch.source || 'Wire')}</div>
+                              <div style="font-size:14px; color:var(--ink); font-weight:500;">${titleHtml}</div>
+                          </div>`;
+                      }).join('') +
+                      `</div><a href="/arcs" class="button outline">View all story arcs</a>`
+                    : '<p>No timeline chapters recorded yet.</p>';
             } catch (err) {
                 console.error(err);
+                bodyEl.innerText = 'Failed to load story arc timeline.';
             }
         }
 
