@@ -175,9 +175,11 @@ def init_vault():
             VALUES (new.rowid, new.id, COALESCE(new.title, ''), COALESCE(new.summary, ''), COALESCE(new.why_it_matters, ''), COALESCE(new.primary_entity, ''));
         END;
         """)
-        cursor.execute("SELECT COUNT(*) FROM stories_fts;")
-        fts_count = cursor.fetchone()[0]
-        if fts_count == 0:
+        cursor.execute("SELECT COUNT(*) FROM stories;")
+        stories_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM stories_fts_docsize;")
+        fts_indexed_count = cursor.fetchone()[0]
+        if stories_count != fts_indexed_count:
             cursor.execute("INSERT INTO stories_fts(stories_fts) VALUES('rebuild');")
     except sqlite3.OperationalError:
         pass
