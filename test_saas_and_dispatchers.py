@@ -84,7 +84,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.text
         self.assertIn("ExtrovertNerd Tech Intelligence", html)
-        self.assertIn("STORY ARC EXPLORER", html)
+        self.assertIn("Developing Story Arcs", html)
         self.assertIn("/api/v1/billing/checkout", html)
         self.assertIn(f"/api/v1/stories/{self.test_story_id}/pdf", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [], "Web portal HTML must contain zero emojis")
@@ -670,8 +670,8 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # Portal HTML includes Free vs Pro comparison, sample PDF CTA, and graceful modal handler
         html = self.client.get("/").text
-        self.assertIn("[FREE TIER // $0/MO]", html)
-        self.assertIn("[PRO / VIP TIER // $29/MO OR 500 STARS]", html)
+        self.assertIn("Free tier — $0/mo", html)
+        self.assertIn("Pro / VIP tier — $29/mo or 500 Stars", html)
         self.assertIn("/api/v1/stories/sample/pdf", html)
         self.assertIn("handlePdfClick", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])
@@ -739,8 +739,8 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # 3. Web portal contains Role Lens, Contrarian Radar, and Cadence/Topic selectors with zero emojis
         html = self.client.get("/").text
-        self.assertIn("[ROLE LENS]", html)
-        self.assertIn("[CONTRARIAN RADAR]", html)
+        self.assertIn("Role lens:", html)
+        self.assertIn("Contrarian radar", html)
         self.assertIn("nlCadence", html)
         self.assertIn("nlTopic", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])

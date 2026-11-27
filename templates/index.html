@@ -4,376 +4,779 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ExtrovertNerd Tech Intelligence | Subscriber Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        /* Hallmark + Impeccable Craft System | ExtrovertNerd SaaS Portal */
         :root {
-            --bg: #0b0f19;
-            --card-bg: #131b2e;
-            --panel-bg: #0f172a;
-            --accent: #38bdf8;
-            --accent-dim: #0284c7;
-            --text: #f8fafc;
-            --muted: #94a3b8;
+            --bg: #080c14;
+            --surface: #0e1422;
+            --surface-elevated: #141d31;
+            --surface-tint: #0c2238;
+            --surface-pro: #0a2540;
             --border: #1e293b;
+            --border-strong: #334155;
+            --text: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --text-on-tint: #bae6fd;
+            --accent: #38bdf8;
+            --accent-hover: #7dd3fc;
+            --accent-ink: #080c14;
             --success: #4ade80;
+            --success-bg: #052e16;
+            --success-border: #166534;
+            --warning: #fbbf24;
             --danger: #f87171;
+            --danger-bg: #2a1215;
+            --danger-border: #7f1d1d;
+            --badge-cat-bg: #0c4a6e;
+            --badge-cat-text: #bae6fd;
+            --badge-score-bg: #14532d;
+            --badge-score-text: #bbf7d0;
+            --badge-arc-bg: #312e81;
+            --badge-arc-text: #e0e7ff;
+            --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+            --radius-card: 14px;
+            --radius-control: 8px;
+            --radius-pill: 999px;
+            --measure: 66ch;
         }
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-            background-color: var(--bg);
-            color: var(--text);
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html, body {
+            overflow-x: clip;
             margin: 0;
             padding: 0;
-            line-height: 1.5;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: var(--font-sans);
+            font-size: 16px;
+            line-height: 1.55;
+            -webkit-font-smoothing: antialiased;
+            caret-color: var(--accent);
         }
-        .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
-        header {
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 18px;
-            margin-bottom: 24px;
+
+        ::selection {
+            background: var(--accent);
+            color: var(--accent-ink);
+        }
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-pill); }
+        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
+
+        .container {
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 0 24px 48px;
+        }
+
+        /* Top Navigation */
+        .top-nav {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 16px;
+            padding: 20px 0;
+            border-bottom: 1px solid var(--border);
         }
-        .brand-block h1 {
-            margin: 0;
-            font-size: 1.65rem;
-            letter-spacing: 0.02em;
-            color: #ffffff;
+
+        .brand-wordmark {
+            font-size: 1.125rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text);
+            text-decoration: none;
         }
-        .brand-tag {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.78rem;
-            color: var(--accent);
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            margin-top: 4px;
-        }
-        .header-actions {
+
+        .nav-actions {
             display: flex;
             align-items: center;
             gap: 12px;
             flex-wrap: wrap;
         }
-        .stats-badge {
-            background: #1e293b;
-            border: 1px solid #334155;
-            padding: 7px 14px;
-            border-radius: 6px;
-            font-size: 0.84rem;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+        .nav-meta {
+            font-family: var(--font-mono);
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
+            padding: 6px 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-control);
+        }
+
+        .nav-link {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 0.875rem;
+            font-weight: 500;
+            padding: 6px 10px;
+            border-radius: var(--radius-control);
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .nav-link:hover {
+            color: var(--text);
+            background: var(--surface);
+        }
+
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: var(--accent);
+            color: var(--accent-ink);
+            border: 1px solid var(--accent);
+            padding: 10px 18px;
+            border-radius: var(--radius-control);
+            font-family: var(--font-sans);
+            font-weight: 700;
+            font-size: 0.875rem;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-primary:hover {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: var(--surface-elevated);
+            color: var(--text);
+            border: 1px solid var(--border-strong);
+            padding: 10px 18px;
+            border-radius: var(--radius-control);
+            font-family: var(--font-sans);
+            font-weight: 600;
+            font-size: 0.875rem;
+            text-decoration: none;
+            cursor: pointer;
+            transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--accent);
             color: var(--accent);
         }
-        .stats-badge a { color: var(--accent); text-decoration: none; }
-        .stats-badge a:hover { text-decoration: underline; }
-        .pro-nav-btn {
-            background: var(--accent);
-            color: #0b0f19;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 6px;
-            font-weight: 700;
-            font-size: 0.84rem;
-            cursor: pointer;
-            text-decoration: none;
+
+        .btn-sm {
+            padding: 6px 12px;
+            font-size: 0.8125rem;
         }
-        .pro-nav-btn:hover { background: #7dd3fc; }
+
+        /* Hero Section (visible cleanly at 1280x800) */
+        .hero {
+            padding: 36px 0 28px;
+            display: grid;
+            grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+            gap: 28px;
+            align-items: end;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 900px) {
+            .hero { grid-template-columns: 1fr; padding: 28px 0 22px; }
+        }
+
+        .hero h1 {
+            margin: 0 0 12px 0;
+            font-size: clamp(2rem, 3.6vw, 2.9rem);
+            line-height: 1.1;
+            letter-spacing: -0.03em;
+            font-weight: 700;
+            color: var(--text);
+            max-width: 18ch;
+            overflow-wrap: break-word;
+            min-width: 0;
+        }
+
+        .hero-sub {
+            margin: 0 0 20px 0;
+            color: var(--text-secondary);
+            font-size: 1.0625rem;
+            max-width: 52ch;
+        }
+
+        .hero-cta-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Subscriber Portal Bar */
+        .portal-bar {
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-card);
+            padding: 16px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .portal-status {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .portal-inline-form {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .input-control {
+            padding: 9px 13px;
+            border-radius: var(--radius-control);
+            border: 1px solid var(--border-strong);
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--font-sans);
+            font-size: 0.875rem;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+
+        .input-control::placeholder { color: var(--text-muted); }
+        .input-control:focus { border-color: var(--accent); }
 
         .checkout-banner {
             display: none;
-            padding: 12px 18px;
-            border-radius: 8px;
+            padding: 12px 16px;
+            border-radius: var(--radius-control);
             margin-bottom: 20px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.9rem;
+            font-size: 0.875rem;
+            font-weight: 500;
         }
         .checkout-banner.success {
             display: block;
-            background: #052e16;
-            border: 1px solid #166534;
+            background: var(--success-bg);
+            border: 1px solid var(--success-border);
             color: var(--success);
         }
         .checkout-banner.cancelled {
             display: block;
-            background: #2a1215;
-            border: 1px solid #7f1d1d;
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
             color: var(--danger);
         }
 
-        /* Search Bar */
+        /* Search & Filters */
+        .controls-bar {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
         .search-row {
             display: flex;
             gap: 10px;
-            margin-bottom: 18px;
         }
-        .search-box {
-            flex-grow: 1;
-            padding: 13px 18px;
-            background: #111827;
-            border: 1px solid #374151;
-            border-radius: 8px;
-            color: #fff;
-            font-size: 0.98rem;
-            outline: none;
-        }
-        .search-box:focus { border-color: var(--accent); }
-        .search-btn {
-            background: #1e293b;
-            border: 1px solid var(--accent-dim);
-            color: var(--accent);
-            padding: 0 20px;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 0.85rem;
-            cursor: pointer;
-            white-space: nowrap;
-        }
-        .search-btn:hover { background: var(--accent-dim); color: #fff; }
 
-        /* Filter Tabs */
+        .search-box {
+            flex: 1;
+            min-width: 0;
+            padding: 12px 16px;
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-control);
+            color: var(--text);
+            font-family: var(--font-sans);
+            font-size: 0.95rem;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+        .search-box::placeholder { color: var(--text-muted); }
+        .search-box:focus { border-color: var(--accent); }
+
         .tabs-row {
             display: flex;
             flex-wrap: wrap;
+            align-items: center;
             gap: 8px;
-            padding-bottom: 12px;
-            margin-bottom: 18px;
         }
+
+        .lens-label {
+            font-size: 0.8125rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-right: 4px;
+        }
+
         .tab-btn {
-            background: #111827;
+            background: var(--surface);
             border: 1px solid var(--border);
-            color: var(--muted);
-            padding: 8px 14px;
-            border-radius: 6px;
+            color: var(--text-secondary);
+            padding: 7px 14px;
+            border-radius: var(--radius-control);
             cursor: pointer;
-            font-size: 0.82rem;
+            font-family: var(--font-sans);
+            font-size: 0.8125rem;
             font-weight: 600;
             white-space: nowrap;
-            transition: all 0.15s ease;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
         }
-        .tab-btn.active, .tab-btn:hover {
-            background: var(--accent-dim);
-            color: #fff;
+
+        .tab-btn:hover {
+            border-color: var(--border-strong);
+            color: var(--text);
+        }
+
+        .tab-btn.active {
+            background: var(--surface-tint);
+            color: var(--accent);
             border-color: var(--accent);
         }
 
-        /* Trends Bar */
+        /* Pre-Viral Radar Strip */
         .trends-section {
-            background: #111827;
+            background: var(--surface);
             border: 1px solid var(--border);
-            padding: 12px 18px;
-            border-radius: 8px;
-            margin-bottom: 28px;
+            padding: 12px 16px;
+            border-radius: var(--radius-card);
+            margin-bottom: 32px;
             display: flex;
             align-items: center;
             gap: 10px;
             flex-wrap: wrap;
         }
+
         .trends-label {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.84rem;
+            font-size: 0.8125rem;
             font-weight: 700;
-            color: var(--accent);
+            color: var(--text);
+            margin-right: 4px;
         }
+
         .trend-pill {
-            background: #1f2937;
-            padding: 5px 10px;
-            border-radius: 5px;
-            font-size: 0.82rem;
+            background: var(--surface-elevated);
+            border: 1px solid var(--border);
+            padding: 4px 10px;
+            border-radius: var(--radius-pill);
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
             display: inline-flex;
             align-items: center;
             gap: 6px;
         }
+
         .velocity-tag {
-            background: #0284c7;
-            color: #fff;
-            padding: 1px 6px;
-            border-radius: 4px;
-            font-size: 0.74rem;
-            font-weight: 700;
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            background: var(--badge-cat-bg);
+            color: var(--badge-cat-text);
+            padding: 1px 7px;
+            border-radius: var(--radius-pill);
+            font-size: 0.75rem;
+            font-weight: 600;
         }
 
-        /* Section Titles */
-        .section-title {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 1.05rem;
-            color: var(--accent);
-            margin: 0 0 14px 0;
-            letter-spacing: 0.04em;
+        /* Section Headings */
+        .section-heading {
+            font-size: 1.375rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text);
+            margin: 36px 0 16px 0;
+            overflow-wrap: break-word;
+            min-width: 0;
         }
 
         /* Story Arcs Explorer */
-        .arcs-section { margin-bottom: 36px; }
         .arcs-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
             gap: 16px;
         }
+
         .arc-card {
-            background: var(--panel-bg);
-            border: 1px solid #334155;
-            border-radius: 10px;
-            padding: 16px;
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-card);
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
         }
-        .arc-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-        .arc-header h4 { margin: 0; font-size: 0.98rem; color: #fff; }
-        .arc-pill { background: #312e81; color: #c7d2fe; }
+
+        .arc-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .arc-header h4 {
+            margin: 0;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text);
+            min-width: 0;
+            overflow-wrap: break-word;
+        }
+
         .timeline-tree {
             font-size: 0.84rem;
-            color: #94a3b8;
-            border-left: 2px solid #334155;
+            color: var(--text-secondary);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
             padding-left: 12px;
-            margin-left: 4px;
+            border-left: 1px solid var(--border-strong);
         }
-        .timeline-node { margin-bottom: 8px; }
-        .node-date { color: var(--accent); font-weight: 600; font-size: 0.78rem; }
-        .arc-inspect-btn {
-            margin-top: 8px;
-            background: transparent;
-            border: 1px solid #334155;
-            color: var(--accent);
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 0.78rem;
-            cursor: pointer;
-        }
-        .arc-inspect-btn:hover { border-color: var(--accent); }
 
-        /* Story Cards Grid */
+        .node-date {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            color: var(--accent);
+            font-weight: 600;
+            font-size: 0.75rem;
+            margin-right: 4px;
+        }
+
+        /* Intelligence Feed Grid */
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
             gap: 20px;
         }
+
         .card {
-            background: var(--card-bg);
+            background: var(--surface);
             border: 1px solid var(--border);
-            border-radius: 10px;
+            border-radius: var(--radius-card);
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            transition: transform 0.15s ease, border-color 0.15s ease;
+            min-width: 0;
+            transition: transform 0.18s ease, border-color 0.18s ease;
         }
-        .card:hover { transform: translateY(-2px); border-color: var(--accent); }
-        .story-img { width: 100%; height: 175px; object-fit: cover; background: #1e293b; }
-        .card-content { padding: 18px; display: flex; flex-direction: column; flex-grow: 1; }
-        .badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+
+        .card:hover {
+            transform: translateY(-2px);
+            border-color: var(--border-strong);
+        }
+
+        .story-img {
+            width: 100%;
+            height: 176px;
+            object-fit: cover;
+            background: var(--surface-elevated);
+            display: block;
+        }
+
+        .card-content {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .badge-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
         .badge {
-            font-size: 0.7rem;
-            padding: 3px 8px;
-            border-radius: 4px;
-            font-weight: 700;
-            text-transform: uppercase;
+            font-size: 0.75rem;
+            padding: 3px 9px;
+            border-radius: var(--radius-pill);
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
         }
-        .category-badge { background: #0c4a6e; color: #7dd3fc; }
-        .score-badge { background: #14532d; color: #86efac; }
-        .source-badge { background: #374151; color: #e5e7eb; }
-        .arc-badge { background: #312e81; color: #c7d2fe; }
-        .card h3 { margin: 0 0 10px 0; font-size: 1.08rem; line-height: 1.38; color: #fff; }
-        .summary-text { font-size: 0.9rem; color: #cbd5e1; margin: 0 0 12px 0; }
-        .metrics-row { font-size: 0.82rem; color: #38bdf8; margin-bottom: 10px; font-weight: 500; }
-        .m-pill { background: #082f49; padding: 2px 6px; border-radius: 4px; display: inline-block; margin: 2px 2px 2px 0; }
+
+        .category-badge { background: var(--badge-cat-bg); color: var(--badge-cat-text); }
+        .score-badge { font-family: var(--font-mono); background: var(--badge-score-bg); color: var(--badge-score-text); }
+        .source-badge { background: var(--surface-elevated); color: var(--text-secondary); }
+        .arc-badge { background: var(--badge-arc-bg); color: var(--badge-arc-text); }
+
+        .card h3 {
+            margin: 0 0 10px 0;
+            font-size: 1.0625rem;
+            line-height: 1.38;
+            font-weight: 600;
+            color: var(--text);
+            overflow-wrap: break-word;
+            min-width: 0;
+        }
+
+        .summary-text {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin: 0 0 14px 0;
+            max-width: var(--measure);
+        }
+
+        .metrics-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+
+        .m-pill {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            background: var(--surface-elevated);
+            border: 1px solid var(--border);
+            color: var(--accent);
+            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 6px;
+        }
+
         .quote-box {
-            border-left: 2px solid var(--accent);
-            margin: 6px 0 12px 0;
-            padding-left: 10px;
+            margin: 0 0 12px 0;
+            padding: 10px 12px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-control);
             font-style: italic;
-            color: #94a3b8;
+            color: var(--text-secondary);
             font-size: 0.84rem;
         }
+
         .why-box {
-            background: #082f49;
-            border-left: 3px solid var(--accent);
-            padding: 8px 12px;
-            border-radius: 4px;
+            background: var(--surface-tint);
+            border: 1px solid var(--badge-cat-bg);
+            padding: 10px 12px;
+            border-radius: var(--radius-control);
             font-size: 0.84rem;
-            color: #e0f2fe;
+            color: var(--text-on-tint);
             margin-bottom: 16px;
         }
+
         .card-footer {
             margin-top: auto;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 10px;
-            padding-top: 10px;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding-top: 12px;
             border-top: 1px solid var(--border);
         }
+
+        .card-actions {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
         .read-btn {
             color: var(--accent);
             text-decoration: none;
-            font-size: 0.84rem;
+            font-size: 0.8125rem;
             font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
         }
+
         .read-btn:hover { text-decoration: underline; }
+
         .pdf-btn {
-            background: #1e293b;
-            border: 1px solid #334155;
-            color: #e2e8f0;
+            background: var(--surface-elevated);
+            border: 1px solid var(--border-strong);
+            color: var(--text-secondary);
             padding: 5px 10px;
-            border-radius: 5px;
-            font-size: 0.76rem;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-family: var(--font-sans);
             text-decoration: none;
             font-weight: 600;
-        }
-        .pdf-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-        /* Subscriber Portal Bar & Modal */
-        .portal-bar {
-            background: #111827;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 12px 18px;
-            margin-bottom: 18px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-        }
-        .portal-inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-        .portal-mini-input {
-            padding: 7px 12px;
-            border-radius: 6px;
-            border: 1px solid #374151;
-            background: #0b0f19;
-            color: #fff;
-            font-size: 0.85rem;
-        }
-        .portal-mini-btn {
-            background: #1e293b;
-            border: 1px solid var(--accent-dim);
-            color: var(--accent);
-            padding: 7px 12px;
-            border-radius: 6px;
-            font-size: 0.78rem;
-            font-weight: 700;
             cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            transition: border-color 0.15s ease, color 0.15s ease;
         }
-        .portal-mini-btn:hover { background: var(--accent-dim); color: #fff; }
+
+        .pdf-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        /* Pricing & Pro Upgrade Section (flat, zero nested cards) */
+        .pro-section {
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-card);
+            padding: 32px;
+            margin: 44px 0 28px 0;
+        }
+
+        .tier-compare {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+            gap: 24px;
+            padding-bottom: 24px;
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .tier-col h4 {
+            margin: 0 0 10px 0;
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .tier-col.pro-col h4 { color: var(--accent); }
+
+        .pro-list {
+            margin: 0;
+            padding-left: 18px;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .pro-list li { margin-bottom: 6px; }
+
+        .pro-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 1fr;
+            gap: 24px;
+            align-items: center;
+        }
+
+        @media (max-width: 820px) {
+            .pro-grid { grid-template-columns: 1fr; }
+        }
+
+        .pro-section h3 {
+            margin: 0 0 6px 0;
+            font-size: 1.35rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text);
+        }
+
+        .pro-price {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 1rem;
+            color: var(--accent);
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .pro-form {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        /* Newsletter Section */
+        .newsletter-card {
+            background: var(--surface-pro);
+            border: 1px solid var(--badge-cat-bg);
+            border-radius: var(--radius-card);
+            padding: 32px 24px;
+            margin: 28px 0;
+            text-align: center;
+        }
+
+        .newsletter-card h3 {
+            font-size: 1.35rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            margin: 0 0 8px 0;
+            color: var(--text);
+        }
+
+        .newsletter-card p {
+            color: var(--text-on-tint);
+            margin: 0 auto 20px auto;
+            font-size: 0.95rem;
+            max-width: 56ch;
+        }
+
+        .nl-form {
+            display: flex;
+            max-width: 680px;
+            margin: 0 auto;
+            gap: 8px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .nl-input {
+            flex: 1 1 220px;
+            padding: 11px 14px;
+            border-radius: var(--radius-control);
+            border: 1px solid var(--border-strong);
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--font-sans);
+            font-size: 0.92rem;
+            outline: none;
+        }
+
+        .nl-input:focus { border-color: var(--accent); }
+
+        /* Modal */
         .modal-backdrop {
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(2, 6, 23, 0.82);
+            background: rgba(4, 7, 15, 0.84);
             z-index: 1000;
             justify-content: center;
             align-items: center;
             padding: 20px;
         }
+
         .modal-backdrop.open { display: flex; }
+
         .modal-box {
-            background: #0f172a;
-            border: 1px solid var(--accent-dim);
-            border-radius: 10px;
-            max-width: 720px;
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-card);
+            max-width: 700px;
             width: 100%;
             max-height: 85vh;
             overflow-y: auto;
             padding: 24px;
         }
+
         .modal-header {
             display: flex;
             justify-content: space-between;
@@ -381,228 +784,167 @@
             gap: 12px;
             margin-bottom: 14px;
         }
+
         .modal-close {
-            background: #1e293b;
-            border: 1px solid #334155;
-            color: #e2e8f0;
-            padding: 4px 10px;
-            border-radius: 5px;
+            background: var(--surface-elevated);
+            border: 1px solid var(--border-strong);
+            color: var(--text);
+            padding: 6px 12px;
+            border-radius: var(--radius-control);
             cursor: pointer;
-            font-family: ui-monospace, monospace;
+            font-family: var(--font-sans);
+            font-size: 0.8125rem;
+            font-weight: 600;
         }
 
-        /* Pro / Stripe Subscription Portal */
-        .pro-section {
-            background: linear-gradient(135deg, #0f172a 0%, #131b2e 100%);
-            border: 1px solid var(--accent-dim);
-            border-radius: 12px;
-            padding: 28px;
-            margin: 40px 0 28px 0;
-        }
-        .pro-grid {
-            display: grid;
-            grid-template-columns: 1.2fr 1fr;
-            gap: 24px;
-            align-items: center;
-        }
-        @media (max-width: 820px) {
-            .pro-grid { grid-template-columns: 1fr; }
-        }
-        .pro-section h3 { margin: 0 0 8px 0; font-size: 1.35rem; color: #fff; }
-        .pro-price {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 1.1rem;
-            color: var(--accent);
-            font-weight: 700;
-            margin-bottom: 12px;
-        }
-        .pro-list { margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 0.9rem; }
-        .pro-list li { margin-bottom: 6px; }
-        .pro-form {
-            background: #0b0f19;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 18px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .pro-input {
-            padding: 10px 14px;
-            border-radius: 6px;
-            border: 1px solid #334155;
-            background: #111827;
-            color: #fff;
-            font-size: 0.92rem;
-            outline: none;
-        }
-        .pro-input:focus { border-color: var(--accent); }
-        .pro-submit-btn {
-            background: var(--accent);
-            color: #0b0f19;
-            border: none;
-            padding: 12px 18px;
-            border-radius: 6px;
-            font-weight: 700;
-            font-size: 0.92rem;
-            cursor: pointer;
-        }
-        .pro-submit-btn:hover { background: #7dd3fc; }
-
-        /* Newsletter Box */
-        .newsletter-card {
-            background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
-            border: 1px solid var(--accent);
-            border-radius: 12px;
-            padding: 28px;
-            margin: 28px 0;
-            text-align: center;
-        }
-        .newsletter-card h3 { font-size: 1.35rem; margin: 0 0 8px 0; color: #fff; }
-        .newsletter-card p { color: #cbd5e1; margin-bottom: 18px; font-size: 0.94rem; }
-        .nl-form { display: flex; max-width: 520px; margin: 0 auto; gap: 8px; flex-wrap: wrap; }
-        .nl-input {
-            flex-grow: 1;
-            min-width: 220px;
-            padding: 12px 16px;
-            border-radius: 6px;
-            border: 1px solid #38bdf8;
-            background: #0b0f19;
-            color: #fff;
-            font-size: 0.95rem;
-            outline: none;
-        }
-        .nl-btn {
-            background: var(--accent);
-            color: #0b0f19;
-            border: none;
-            padding: 12px 24px;
-            border-radius: 6px;
-            font-weight: 700;
-            cursor: pointer;
-        }
-        .nl-btn:hover { background: #7dd3fc; }
+        .modal-close:hover { border-color: var(--accent); color: var(--accent); }
 
         footer {
             margin-top: 40px;
-            text-align: center;
-            color: var(--muted);
-            font-size: 0.84rem;
-            padding: 20px;
+            padding-top: 24px;
             border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            color: var(--text-muted);
+            font-size: 0.84rem;
         }
+
+        .footer-links {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .footer-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+        }
+
+        .footer-links a:hover { color: var(--accent); }
     </style>
 </head>
 <body>
     <div class="container">
-        <header>
-            <div class="brand-block">
-                <h1>ExtrovertNerd Tech Intelligence</h1>
-                <div class="brand-tag">[INSTITUTIONAL TERMINAL // AUTONOMOUS BRIEFING WIRE]</div>
+        <nav class="top-nav" aria-label="Primary">
+            <a href="/" class="brand-wordmark">ExtrovertNerd</a>
+            <div class="nav-actions">
+                <span class="nav-meta">{{ total_stories }} indexed signals</span>
+                <a href="/docs" class="nav-link">API docs</a>
+                <a href="#pro-upgrade" class="btn-primary btn-sm">Upgrade to Pro</a>
             </div>
-            <div class="header-actions">
-                <div class="stats-badge">
-                    VAULT: {{ total_stories }} STORIES | <a href="/docs">API DOCS</a>
+        </nav>
+
+        <section class="hero">
+            <div>
+                <h1>Signal-first tech intelligence, delivered autonomously.</h1>
+                <p class="hero-sub">Verified AI, cybersecurity, infrastructure, and venture briefings built for technical operators.</p>
+                <div class="hero-cta-row">
+                    <a href="#pro-upgrade" class="btn-primary">Start Pro membership ($29/mo)</a>
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="btn-secondary">Preview sample PDF</a>
                 </div>
-                <a href="#pro-upgrade" class="pro-nav-btn">UPGRADE TO PRO ($29/MO)</a>
             </div>
-        </header>
+
+            <div class="portal-bar" id="portalBar">
+                <div id="portalAuthStatus" class="portal-status">
+                    Sign in with your email for Pro PDF dossiers, API keys, and Pager configuration.
+                </div>
+                <div class="portal-inline-form" id="portalAuthControls">
+                    <input type="email" id="loginEmail" class="input-control" style="flex:1; min-width:180px;" placeholder="Subscriber email">
+                    <button type="button" class="btn-secondary btn-sm" onclick="requestMagicLink()">Send magic link</button>
+                </div>
+            </div>
+        </section>
 
         <div id="checkoutBanner" class="checkout-banner"></div>
 
-        <div class="portal-bar" id="portalBar">
-            <div id="portalAuthStatus" style="font-family: ui-monospace, monospace; font-size: 0.84rem; color: #cbd5e1;">
-                [SUBSCRIBER PORTAL] Sign in with your email for Pro PDF dossiers, API keys, and Pager config.
+        <div class="controls-bar">
+            <div class="search-row">
+                <input type="text" id="searchInput" class="search-box" placeholder="Search AI models, CVEs, funding rounds, silicon, or entities" onkeyup="filterCards()">
+                <button type="button" class="btn-secondary" onclick="searchVaultApi()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                    Search vault
+                </button>
             </div>
-            <div class="portal-inline-form" id="portalAuthControls">
-                <input type="email" id="loginEmail" class="portal-mini-input" placeholder="Subscriber email...">
-                <button type="button" class="portal-mini-btn" onclick="requestMagicLink()">[SEND MAGIC LINK]</button>
+
+            <div class="tabs-row" aria-label="Topic filters">
+                <button class="tab-btn active" onclick="setCategoryFilter('all', this)">All feeds</button>
+                <button class="tab-btn" onclick="setCategoryFilter('ai', this)">AI &amp; models</button>
+                <button class="tab-btn" onclick="setCategoryFilter('security', this)">Cybersecurity</button>
+                <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">Silicon &amp; hardware</button>
+                <button class="tab-btn" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
+                <button class="tab-btn" onclick="setCategoryFilter('business', this)">Startups &amp; venture</button>
+                <button class="tab-btn" onclick="setCategoryFilter('clean', this)">Cleantech</button>
+                <button class="tab-btn" onclick="loadContrarianFeed(this)">Contrarian radar</button>
             </div>
-        </div>
 
-        <div class="search-row">
-            <input type="text" id="searchInput" class="search-box" placeholder="[SEARCH] Filter by AI models, CVEs, funding rounds, silicon, or entities..." onkeyup="filterCards()">
-            <button type="button" class="search-btn" onclick="searchVaultApi()">[SEARCH VAULT]</button>
-        </div>
-
-        <div class="tabs-row">
-            <button class="tab-btn active" onclick="setCategoryFilter('all', this)">ALL FEEDS</button>
-            <button class="tab-btn" onclick="setCategoryFilter('ai', this)">AI &amp; MODELS</button>
-            <button class="tab-btn" onclick="setCategoryFilter('security', this)">CYBERSECURITY</button>
-            <button class="tab-btn" onclick="setCategoryFilter('hardware', this)">SILICON &amp; HARDWARE</button>
-            <button class="tab-btn" onclick="setCategoryFilter('space', this)">SPACE &amp; DEEPTECH</button>
-            <button class="tab-btn" onclick="setCategoryFilter('business', this)">STARTUPS &amp; VENTURE</button>
-            <button class="tab-btn" onclick="setCategoryFilter('clean', this)">CLEANTECH</button>
-            <button class="tab-btn" onclick="loadContrarianFeed(this)">[CONTRARIAN RADAR]</button>
-        </div>
-
-        <div class="tabs-row" style="margin-top:-10px;">
-            <span style="font-family:ui-monospace,monospace; font-size:0.8rem; color:var(--accent); align-self:center; margin-right:4px;">[ROLE LENS]</span>
-            <button class="tab-btn active" onclick="setRoleLens('general', this)">GENERAL</button>
-            <button class="tab-btn" onclick="setRoleLens('engineer', this)">ENGINEER</button>
-            <button class="tab-btn" onclick="setRoleLens('founder', this)">FOUNDER</button>
-            <button class="tab-btn" onclick="setRoleLens('investor', this)">INVESTOR</button>
+            <div class="tabs-row" aria-label="Role lens">
+                <span class="lens-label">Role lens:</span>
+                <button class="tab-btn active" onclick="setRoleLens('general', this)">General</button>
+                <button class="tab-btn" onclick="setRoleLens('engineer', this)">Engineer</button>
+                <button class="tab-btn" onclick="setRoleLens('founder', this)">Founder</button>
+                <button class="tab-btn" onclick="setRoleLens('investor', this)">Investor</button>
+            </div>
         </div>
 
         <div class="trends-section">
-            <span class="trends-label">[PRE-VIRAL RADAR]</span>
+            <span class="trends-label">Pre-viral velocity</span>
             {% for t in trends %}
             <span class="trend-pill">{{ t.status }} <strong>{{ t.keyword }}</strong> <span class="velocity-tag">{{ t.velocity_ratio }}x</span></span>
             {% else %}
-            <span class="trend-pill">Monitoring live velocity streams...</span>
+            <span class="trend-pill">Monitoring live velocity streams</span>
             {% endfor %}
         </div>
 
-        <!-- Active Developing Story Arcs -->
-        <div class="arcs-section">
-            <h3 class="section-title">[STORY ARC EXPLORER // CHRONOLOGICAL SAGAS]</h3>
-            <div class="arcs-grid">
-                {% for arc in arcs %}
-                <div class="arc-card" id="arc-{{ arc.arc_id }}">
-                    <div class="arc-header">
-                        <span class="badge arc-pill">{{ arc.chapter_count }} CHAPTERS</span>
-                        <h4>{{ arc.arc_title }}</h4>
-                    </div>
-                    <div class="timeline-tree">
-                        {% for ch in arc.timeline[-3:] %}
-                        <div class="timeline-node">
-                            <span class="node-date">{{ ch.date or 'Recent' }}</span>
-                            <strong>{{ ch.source or 'Wire' }}</strong>: {{ (ch.title or '')[:80] }}...
-                        </div>
-                        {% endfor %}
-                    </div>
-                    <button type="button" class="arc-inspect-btn" onclick="inspectArc('{{ arc.arc_id }}')">[VIEW FULL TIMELINE]</button>
+        <h2 class="section-heading">Developing Story Arcs</h2>
+        <div class="arcs-grid">
+            {% for arc in arcs %}
+            <div class="arc-card" id="arc-{{ arc.arc_id }}">
+                <div class="arc-header">
+                    <span class="badge arc-badge">{{ arc.chapter_count }} chapters</span>
+                    <h4>{{ arc.arc_title }}</h4>
                 </div>
-                {% else %}
-                <div class="arc-card">
-                    <div class="arc-header"><h4>No active multi-chapter story arcs indexed yet.</h4></div>
+                <div class="timeline-tree">
+                    {% for ch in arc.timeline[-3:] %}
+                    <div class="timeline-node">
+                        <span class="node-date">{{ ch.date or 'Recent' }}</span>
+                        <strong>{{ ch.source or 'Wire' }}</strong>: {{ (ch.title or '')[:80] }}
+                    </div>
+                    {% endfor %}
                 </div>
-                {% endfor %}
+                <div>
+                    <button type="button" class="pdf-btn" onclick="inspectArc('{{ arc.arc_id }}')">View full timeline</button>
+                </div>
             </div>
+            {% else %}
+            <div class="arc-card">
+                <div class="arc-header"><h4>No active multi-chapter story arcs indexed yet.</h4></div>
+            </div>
+            {% endfor %}
         </div>
 
-        <!-- Story Cards Grid -->
-        <h3 class="section-title">[INTELLIGENCE FEED // VERIFIED SIGNALS]</h3>
+        <h2 class="section-heading">Verified intelligence feed</h2>
         <div class="grid" id="storiesGrid">
             {% for s in stories %}
             <div class="card" data-category="{{ (s.category or '')|lower }}">
                 {% if s.image_url %}
-                <img src="{{ s.image_url }}" class="story-img" loading="lazy" onerror="this.style.display='none'">
+                <img src="{{ s.image_url }}" class="story-img" loading="lazy" alt="" onerror="this.style.display='none'">
                 {% endif %}
                 <div class="card-content">
                     <div class="badge-row">
-                        <span class="badge category-badge">{{ s.category or 'TECH' }}</span>
-                        <span class="badge score-badge">SCORE: {{ s.virality_score or 0 }}/100</span>
+                        <span class="badge category-badge">{{ s.category or 'Tech' }}</span>
+                        <span class="badge score-badge">Score {{ s.virality_score or 0 }}/100</span>
                         <span class="badge source-badge">{{ s.source or 'Verified' }}</span>
                         {% if s.arc_timeline and s.arc_timeline|length > 1 %}
-                        <span class="badge arc-badge">CHAPTER {{ s.arc_timeline|length }}</span>
+                        <span class="badge arc-badge">Chapter {{ s.arc_timeline|length }}</span>
                         {% endif %}
                     </div>
                     <h3>{{ s.title }}</h3>
                     <p class="summary-text">{{ s.summary }}</p>
                     {% if s.metrics %}
                     <div class="metrics-row">
-                        [METRICS]
                         {% for m in s.metrics[:3] %}
                         <span class="m-pill">{{ m }}</span>
                         {% endfor %}
@@ -616,16 +958,16 @@
                          data-why="{{ s.why_it_matters or s.summary or '' }}"
                          data-eng="{{ (s.executive_impact or {}).get('developer_engineer', '') }}"
                          data-inv="{{ (s.executive_impact or {}).get('business_investor', '') }}">
-                        <strong>STRATEGIC IMPACT:</strong> {{ s.why_it_matters or s.summary }}
+                        <strong>Strategic impact:</strong> {{ s.why_it_matters or s.summary }}
                     </div>
                     {% endif %}
                     <div class="card-footer">
-                        <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="saveBookmark('{{ s.id }}')">[BOOKMARK]</button>
-                            <a href="/story/{{ s.id }}" class="pdf-btn">[SHARE]</a>
-                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('{{ s.id }}')">[INSPECT BRIEF]</button>
-                            <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="pdf-btn">[PDF DOSSIER]</a>
+                        <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="read-btn">Read source</a>
+                        <div class="card-actions">
+                            <button type="button" class="pdf-btn" onclick="saveBookmark('{{ s.id }}')">Save</button>
+                            <a href="/story/{{ s.id }}" class="pdf-btn">Share</a>
+                            <button type="button" class="pdf-btn" onclick="openStoryModal('{{ s.id }}')">Inspect</button>
+                            <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="pdf-btn">PDF dossier</a>
                         </div>
                     </div>
                 </div>
@@ -633,82 +975,83 @@
             {% endfor %}
         </div>
 
-        <!-- Pro / VIP Stripe Checkout Section -->
-        <div class="pro-section" id="pro-upgrade">
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-bottom:24px; padding-bottom:20px; border-bottom:1px solid var(--border);">
-                <div style="background:#0b0f19; border:1px solid var(--border); border-radius:8px; padding:16px;">
-                    <div style="font-family:ui-monospace, monospace; color:#94a3b8; font-weight:700; margin-bottom:8px;">[FREE TIER // $0/MO]</div>
-                    <ul class="pro-list" style="margin:0;">
-                        <li>5 Public Niche Channels + Daily Digest</li>
-                        <li>3 /ask Interrogation Queries per Day</li>
-                        <li>Role Lens (/role) &amp; Contrarian Radar</li>
-                        <li>1-Click Sample PDF Dossier Preview</li>
+        <section class="pro-section" id="pro-upgrade">
+            <div class="tier-compare">
+                <div class="tier-col">
+                    <h4>Free tier — $0/mo</h4>
+                    <ul class="pro-list">
+                        <li>5 public niche channels and daily digest</li>
+                        <li>3 /ask interrogation queries per day</li>
+                        <li>Role lens (/role) and Contrarian radar</li>
+                        <li>Sample 2-page PDF dossier preview</li>
                     </ul>
                 </div>
-                <div style="background:#082f49; border:1px solid var(--accent); border-radius:8px; padding:16px;">
-                    <div style="font-family:ui-monospace, monospace; color:var(--accent); font-weight:700; margin-bottom:8px;">[PRO / VIP TIER // $29/MO OR 500 STARS]</div>
-                    <ul class="pro-list" style="margin:0;">
-                        <li>Unlimited /ask, /brief_me, /battlecard &amp; /team_brief</li>
-                        <li>Unlimited 2-Page Executive PDF Dossiers</li>
-                        <li>Real-Time Signal Pager &amp; /watch Entity Alerts</li>
-                        <li>VIP Master Wire + Personal MCP/API Key</li>
+                <div class="tier-col pro-col">
+                    <h4>Pro / VIP tier — $29/mo or 500 Stars</h4>
+                    <ul class="pro-list">
+                        <li>Unlimited /ask, /brief_me, /battlecard and /team_brief</li>
+                        <li>Unlimited 2-page executive PDF dossiers</li>
+                        <li>Real-time signal pager and /watch entity alerts</li>
+                        <li>VIP master wire and personal MCP/API key</li>
                     </ul>
                 </div>
             </div>
             <div class="pro-grid">
                 <div>
-                    <h3>ExtrovertNerd Pro &amp; VIP Intelligence Wire</h3>
-                    <div class="pro-price">$29.00 USD / MONTH (OR 500 TELEGRAM STARS)</div>
-                    <p style="color:#cbd5e1; font-size:0.9rem; margin-bottom:12px;">Inspect our institutional 2-page format before subscribing:</p>
-                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="pdf-btn" style="display:inline-block; padding:8px 14px;">[PREVIEW FREE SAMPLE PDF DOSSIER]</a>
+                    <h3>ExtrovertNerd Pro intelligence wire</h3>
+                    <div class="pro-price">$29.00 USD / month (or 500 Telegram Stars)</div>
+                    <p style="color:var(--text-secondary); font-size:0.9rem; margin:0 0 14px 0;">Inspect our 2-page executive format before subscribing.</p>
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="btn-secondary btn-sm">Preview sample PDF dossier</a>
                 </div>
                 <form class="pro-form" onsubmit="handleStripeCheckout(event)">
-                    <input type="email" id="proEmail" class="pro-input" placeholder="Subscriber email (required)..." required>
-                    <input type="number" id="proTelegramId" class="pro-input" placeholder="Telegram User ID (optional, for bot sync)">
-                    <button type="submit" class="pro-submit-btn">[ACTIVATE PRO VIA STRIPE - $29/MO]</button>
-                    <div id="proMsg" style="font-size: 0.84rem; font-family: ui-monospace, monospace;"></div>
+                    <input type="email" id="proEmail" class="input-control" placeholder="Subscriber email (required)" required>
+                    <input type="number" id="proTelegramId" class="input-control" placeholder="Telegram user ID (optional, for bot sync)">
+                    <button type="submit" class="btn-primary">Activate Pro via Stripe ($29/mo)</button>
+                    <div id="proMsg" style="font-size: 0.84rem; font-family: var(--font-mono);"></div>
                 </form>
             </div>
-        </div>
+        </section>
 
-        <!-- Newsletter Subscription Capture Box -->
-        <div class="newsletter-card">
-            <h3>Get The Daily Byte in Your Inbox</h3>
-            <p>Join engineers, founders, and executives receiving the autonomous ExtrovertNerd daily tech &amp; AI radar.</p>
+        <section class="newsletter-card">
+            <h3>Get The Daily Byte in your inbox</h3>
+            <p>Join engineers, founders, and executives receiving the autonomous ExtrovertNerd daily tech and AI radar.</p>
             <form class="nl-form" onsubmit="handleSubscribe(event)">
-                <input type="email" id="nlEmail" class="nl-input" placeholder="Enter your work email..." required>
-                <select id="nlCadence" class="portal-mini-input">
-                    <option value="daily">Daily Brief</option>
-                    <option value="weekly">Weekly Recap</option>
+                <input type="email" id="nlEmail" class="nl-input" placeholder="Work email" required>
+                <select id="nlCadence" class="input-control" aria-label="Newsletter cadence">
+                    <option value="daily">Daily brief</option>
+                    <option value="weekly">Weekly recap</option>
                 </select>
-                <select id="nlTopic" class="portal-mini-input">
-                    <option value="ALL">All Verticals</option>
-                    <option value="AI_RESEARCH">AI &amp; Models</option>
+                <select id="nlTopic" class="input-control" aria-label="Newsletter vertical">
+                    <option value="ALL">All verticals</option>
+                    <option value="AI_RESEARCH">AI &amp; models</option>
                     <option value="CYBER_SECURITY">Cybersecurity</option>
                     <option value="STARTUPS_VENTURE">Startups &amp; VC</option>
-                    <option value="DEV_INFRA">Dev &amp; Infra</option>
-                    <option value="DEEPTECH_SPACE">Space &amp; DeepTech</option>
+                    <option value="DEV_INFRA">Dev &amp; infra</option>
+                    <option value="DEEPTECH_SPACE">Space &amp; deeptech</option>
                 </select>
-                <button type="submit" class="nl-btn">[SUBSCRIBE]</button>
+                <button type="submit" class="btn-primary">Subscribe</button>
             </form>
-            <div id="nlMsg" style="margin-top: 10px; font-weight: 600; font-family: ui-monospace, monospace;"></div>
-        </div>
+            <div id="nlMsg" style="margin-top: 12px; font-weight: 600; font-family: var(--font-mono); font-size: 0.85rem;"></div>
+        </section>
 
         <footer>
-            ExtrovertNerd Tech Intelligence Platform | Autonomous Vault &amp; Syndication Engine |
-            <a href="/terms" style="color:var(--accent);">Terms</a> |
-            <a href="/privacy" style="color:var(--accent);">Privacy</a> |
-            @extrovernerd
+            <span>ExtrovertNerd Tech Intelligence</span>
+            <div class="footer-links">
+                <a href="/docs">API docs</a>
+                <a href="/terms">Terms</a>
+                <a href="/privacy">Privacy</a>
+                <span>@extrovernerd</span>
+            </div>
         </footer>
     </div>
 
     <div class="modal-backdrop" id="storyModal" onclick="if(event.target===this) closeStoryModal()">
         <div class="modal-box">
             <div class="modal-header">
-                <h3 id="modalTitle" style="margin:0; color:#fff;">Intelligence Brief</h3>
-                <button type="button" class="modal-close" onclick="closeStoryModal()">[CLOSE]</button>
+                <h3 id="modalTitle" style="margin:0; color:var(--text);">Intelligence brief</h3>
+                <button type="button" class="modal-close" onclick="closeStoryModal()">Close</button>
             </div>
-            <div id="modalBody" style="font-size:0.92rem; color:#cbd5e1;"></div>
+            <div id="modalBody" style="font-size:0.92rem; color:var(--text-secondary);"></div>
         </div>
     </div>
 
@@ -724,16 +1067,16 @@
             const banner = document.getElementById('checkoutBanner');
             if (params.get('checkout') === 'success') {
                 banner.className = 'checkout-banner success';
-                banner.innerText = '[OK] Stripe checkout completed. Your ExtrovertNerd Pro tier is now active.';
+                banner.innerText = 'Stripe checkout completed. Your ExtrovertNerd Pro tier is now active.';
             } else if (params.get('checkout') === 'cancelled') {
                 banner.className = 'checkout-banner cancelled';
-                banner.innerText = '[NOTICE] Stripe checkout was cancelled. No charges were made.';
+                banner.innerText = 'Stripe checkout was cancelled. No charges were made.';
             }
         })();
 
         function renderDynamicStoryCard(s, extraBadgeHtml = '') {
             const metricsHtml = (s.metrics && s.metrics.length)
-                ? `<div class="metrics-row">[METRICS] ${s.metrics.slice(0, 3).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ')}</div>`
+                ? `<div class="metrics-row">${s.metrics.slice(0, 3).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join('')}</div>`
                 : '';
             const quoteHtml = (s.key_quotes && s.key_quotes.length)
                 ? `<blockquote class="quote-box">"${escapeHtml(s.key_quotes[0])}"</blockquote>`
@@ -741,7 +1084,7 @@
             const execImpact = s.executive_impact || {};
             const baseWhy = s.why_it_matters || s.summary || '';
             const whyHtml = baseWhy
-                ? `<div class="why-box" data-why="${escapeHtml(baseWhy)}" data-eng="${escapeHtml(execImpact.developer_engineer || '')}" data-inv="${escapeHtml(execImpact.business_investor || '')}"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(baseWhy)}</div>`
+                ? `<div class="why-box" data-why="${escapeHtml(baseWhy)}" data-eng="${escapeHtml(execImpact.developer_engineer || '')}" data-inv="${escapeHtml(execImpact.business_investor || '')}"><strong>Strategic impact:</strong> ${escapeHtml(baseWhy)}</div>`
                 : '';
             const sid = encodeURIComponent(s.id || '');
             const sidAttr = escapeHtml(s.id || '');
@@ -749,8 +1092,8 @@
             <div class="card" data-category="${escapeHtml((s.category || '').toLowerCase())}">
                 <div class="card-content">
                     <div class="badge-row">
-                        <span class="badge category-badge">${escapeHtml(s.category || 'TECH')}</span>
-                        <span class="badge score-badge">SCORE: ${s.virality_score || 0}/100</span>
+                        <span class="badge category-badge">${escapeHtml(s.category || 'Tech')}</span>
+                        <span class="badge score-badge">Score ${s.virality_score || 0}/100</span>
                         <span class="badge source-badge">${escapeHtml(s.source || 'Verified')}</span>
                         ${extraBadgeHtml}
                     </div>
@@ -760,12 +1103,12 @@
                     ${quoteHtml}
                     ${whyHtml}
                     <div class="card-footer">
-                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ SOURCE]</a>
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="saveBookmark('${sidAttr}')">[BOOKMARK]</button>
-                            <a href="/story/${sid}" class="pdf-btn">[SHARE]</a>
-                            <button type="button" class="pdf-btn" style="cursor:pointer;" onclick="openStoryModal('${sidAttr}')">[INSPECT BRIEF]</button>
-                            <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="pdf-btn">[PDF DOSSIER]</a>
+                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">Read source</a>
+                        <div class="card-actions">
+                            <button type="button" class="pdf-btn" onclick="saveBookmark('${sidAttr}')">Save</button>
+                            <a href="/story/${sid}" class="pdf-btn">Share</a>
+                            <button type="button" class="pdf-btn" onclick="openStoryModal('${sidAttr}')">Inspect</button>
+                            <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="pdf-btn">PDF dossier</a>
                         </div>
                     </div>
                 </div>
@@ -845,7 +1188,7 @@
             const tgIdRaw = document.getElementById('proTelegramId').value.trim();
             const msg = document.getElementById('proMsg');
             msg.style.color = '#38bdf8';
-            msg.innerText = '[PROCESSING] Initializing Stripe checkout session...';
+            msg.innerText = 'Initializing Stripe checkout session...';
 
             const payload = { email };
             if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
@@ -861,14 +1204,14 @@
                     window.location.href = data.checkout_url;
                 } else if (res.ok && data.status === 'sandbox_offline') {
                     msg.style.color = '#fbbf24';
-                    msg.innerText = '[SANDBOX] ' + (data.message || 'Stripe keys not configured.');
+                    msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
                 } else {
                     msg.style.color = '#f87171';
-                    msg.innerText = '[ERROR] ' + (data.detail || 'Checkout initialization failed.');
+                    msg.innerText = 'Error: ' + (data.detail || 'Checkout initialization failed.');
                 }
             } catch (err) {
                 msg.style.color = '#f87171';
-                msg.innerText = '[ERROR] Connection error during checkout.';
+                msg.innerText = 'Error: Connection error during checkout.';
             }
         }
 
@@ -880,12 +1223,12 @@
                 const eng = box.getAttribute('data-eng') || '';
                 const inv = box.getAttribute('data-inv') || '';
                 if (role === 'engineer' && eng) {
-                    box.innerHTML = `<strong>[ENGINEER LENS]</strong> ${escapeHtml(eng)}`;
+                    box.innerHTML = `<strong>Engineer lens:</strong> ${escapeHtml(eng)}`;
                 } else if ((role === 'investor' || role === 'founder') && inv) {
-                    const label = role === 'investor' ? '[INVESTOR LENS]' : '[FOUNDER LENS]';
+                    const label = role === 'investor' ? 'Investor lens:' : 'Founder lens:';
                     box.innerHTML = `<strong>${label}</strong> ${escapeHtml(inv)}`;
                 } else {
-                    box.innerHTML = `<strong>STRATEGIC IMPACT:</strong> ${escapeHtml(base)}`;
+                    box.innerHTML = `<strong>Strategic impact:</strong> ${escapeHtml(base)}`;
                 }
             });
         }
@@ -906,7 +1249,7 @@
                 }
                 grid.innerHTML = stories.map(s => {
                     const conv = s.conviction || {};
-                    const extra = `<span class="badge arc-badge">OVERHYPE: ${conv.overhype_pct || 0}%</span>`;
+                    const extra = `<span class="badge arc-badge">Overhype ${conv.overhype_pct || 0}%</span>`;
                     return renderDynamicStoryCard(s, extra);
                 }).join('');
             } catch (e) {}
@@ -927,15 +1270,15 @@
                 const data = await res.json();
                 if (res.ok) {
                     msg.style.color = '#4ade80';
-                    msg.innerText = `[OK] Subscribed (${cadence.toUpperCase()} / ${topic}). Check your inbox soon.`;
+                    msg.innerText = `Subscribed (${cadence} / ${topic}). Check your inbox soon.`;
                     emailInput.value = '';
                 } else {
                     msg.style.color = '#f87171';
-                    msg.innerText = '[ERROR] ' + (data.detail || 'Subscription failed.');
+                    msg.innerText = 'Error: ' + (data.detail || 'Subscription failed.');
                 }
             } catch (err) {
                 msg.style.color = '#f87171';
-                msg.innerText = '[ERROR] Connection error. Please try again.';
+                msg.innerText = 'Error: Connection error. Please try again.';
             }
         }
 
@@ -959,14 +1302,14 @@
                 if (data.authenticated) {
                     const statusEl = document.getElementById('portalAuthStatus');
                     const ctrlEl = document.getElementById('portalAuthControls');
-                    statusEl.innerHTML = `[SIGNED IN] <strong>${escapeHtml(data.email)}</strong> | TIER: <span style="color:#38bdf8;">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
+                    statusEl.innerHTML = `Signed in as <strong>${escapeHtml(data.email)}</strong> — Tier: <span style="color:var(--accent);">${escapeHtml(String(data.tier).toUpperCase())}</span>`;
                     ctrlEl.innerHTML = `
-                        <button type="button" class="portal-mini-btn" onclick="openBookmarksModal()">[SAVED]</button>
-                        <button type="button" class="portal-mini-btn" onclick="openPagerConfigModal()">[PAGER CONFIG]</button>
-                        <button type="button" class="portal-mini-btn" onclick="openBillingPortal()">[MANAGE BILLING]</button>
-                        <button type="button" class="portal-mini-btn" onclick="fetchPersonalApiKey()">[MY API KEY]</button>
-                        <button type="button" class="portal-mini-btn" onclick="generateTelegramCode()">[LINK TELEGRAM]</button>
-                        <button type="button" class="portal-mini-btn" onclick="logoutSubscriber()">[SIGN OUT]</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="openBookmarksModal()">Saved</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="openPagerConfigModal()">Pager</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="openBillingPortal()">Billing</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="fetchPersonalApiKey()">API key</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="generateTelegramCode()">Link Telegram</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="logoutSubscriber()">Sign out</button>
                     `;
                 }
             } catch (e) {}
@@ -976,13 +1319,13 @@
             if (isProSubscriber) return true;
             e.preventDefault();
             const modal = document.getElementById('storyModal');
-            document.getElementById('modalTitle').innerText = '[PRO FEATURE] 2-Page Executive PDF Dossier';
+            document.getElementById('modalTitle').innerText = '2-Page Executive PDF Dossier (Pro)';
             document.getElementById('modalBody').innerHTML = `
                 <p>Full 2-page institutional PDF memorandums are included with <strong>ExtrovertNerd Pro ($29/mo)</strong>.</p>
                 <p>Preview our layout with a free sample dossier or upgrade below to unlock unlimited downloads.</p>
                 <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:16px;">
-                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="pdf-btn" style="padding:10px 14px;">[PREVIEW FREE SAMPLE PDF]</a>
-                    <a href="#pro-upgrade" onclick="closeStoryModal()" class="pro-nav-btn">[UPGRADE TO PRO - $29/MO]</a>
+                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="btn-secondary btn-sm">Preview sample PDF</a>
+                    <a href="#pro-upgrade" onclick="closeStoryModal()" class="btn-primary btn-sm">Upgrade to Pro ($29/mo)</a>
                 </div>
             `;
             modal.classList.add('open');
@@ -993,7 +1336,7 @@
             const res = await fetch('/api/v1/portal/telegram-link-code', { method: 'POST' });
             const data = await res.json();
             if (res.ok && data.instruction) {
-                document.getElementById('portalAuthStatus').innerHTML = `[TELEGRAM SYNC] Send in bot: <code>${escapeHtml(data.instruction)}</code>`;
+                document.getElementById('portalAuthStatus').innerHTML = `Telegram sync — send in bot: <code>${escapeHtml(data.instruction)}</code>`;
             } else {
                 alert(data.detail || 'Pro subscription required to link Telegram.');
             }
@@ -1006,7 +1349,7 @@
                 return;
             }
             if (res.ok) {
-                document.getElementById('portalAuthStatus').innerText = '[OK] Story saved to your synced bookmarks.';
+                document.getElementById('portalAuthStatus').innerText = 'Story saved to your synced bookmarks.';
             }
         }
 
@@ -1014,10 +1357,10 @@
             const res = await fetch('/api/v1/portal/bookmarks');
             if (!res.ok) return;
             const data = await res.json();
-            document.getElementById('modalTitle').innerText = '[SAVED BOOKMARKS // SYNCED WITH TELEGRAM]';
+            document.getElementById('modalTitle').innerText = 'Saved bookmarks';
             const items = data.bookmarks || [];
             document.getElementById('modalBody').innerHTML = items.length
-                ? items.map(b => `<div style="padding:8px 0; border-bottom:1px solid #1e293b;"><strong>${escapeHtml(b.title)}</strong> <a href="/story/${encodeURIComponent(b.id)}" style="color:#38bdf8;">[OPEN]</a></div>`).join('')
+                ? items.map(b => `<div style="padding:8px 0; border-bottom:1px solid var(--border);"><strong>${escapeHtml(b.title)}</strong> <a href="/story/${encodeURIComponent(b.id)}" style="color:var(--accent);">Open</a></div>`).join('')
                 : '<p>No saved bookmarks yet.</p>';
             document.getElementById('storyModal').classList.add('open');
         }
@@ -1029,20 +1372,20 @@
                 alert(data.detail || 'Pro subscription required to configure Signal Pager.');
                 return;
             }
-            document.getElementById('modalTitle').innerText = '[PRO] Bespoke Signal Pager Settings';
+            document.getElementById('modalTitle').innerText = 'Signal Pager thresholds';
             document.getElementById('modalBody').innerHTML = `
                 <form onsubmit="savePagerConfig(event)" style="display:flex; flex-direction:column; gap:10px;">
                     <label>Minimum Deal Floor ($ Millions):
-                        <input type="number" id="cfgDeal" class="pro-input" value="${data.min_deal_millions || 50}" style="width:100%; margin-top:4px;">
+                        <input type="number" id="cfgDeal" class="input-control" value="${data.min_deal_millions || 50}" style="width:100%; margin-top:4px;">
                     </label>
                     <label>Minimum CVSS Severity (0.0 - 10.0):
-                        <input type="number" step="0.1" id="cfgCvss" class="pro-input" value="${data.min_cvss || 9.0}" style="width:100%; margin-top:4px;">
+                        <input type="number" step="0.1" id="cfgCvss" class="input-control" value="${data.min_cvss || 9.0}" style="width:100%; margin-top:4px;">
                     </label>
                     <label style="display:flex; align-items:center; gap:8px;">
                         <input type="checkbox" id="cfgActive" ${data.pager_active ? 'checked' : ''}> Enable Real-Time Signal Pager
                     </label>
-                    <button type="submit" class="pro-submit-btn">[SAVE PAGER THRESHOLDS]</button>
-                    <div id="cfgMsg" style="font-family:ui-monospace,monospace; font-size:0.84rem;"></div>
+                    <button type="submit" class="btn-primary">Save Pager thresholds</button>
+                    <div id="cfgMsg" style="font-family:var(--font-mono); font-size:0.84rem;"></div>
                 </form>
             `;
             document.getElementById('storyModal').classList.add('open');
@@ -1063,10 +1406,10 @@
             const msg = document.getElementById('cfgMsg');
             if (res.ok) {
                 msg.style.color = '#4ade80';
-                msg.innerText = '[OK] Signal Pager thresholds saved.';
+                msg.innerText = 'Signal Pager thresholds saved.';
             } else {
                 msg.style.color = '#f87171';
-                msg.innerText = '[ERROR] Failed to save thresholds.';
+                msg.innerText = 'Error: Failed to save thresholds.';
             }
         }
 
@@ -1081,11 +1424,11 @@
             });
             const data = await res.json();
             if (res.ok && data.magic_link) {
-                statusEl.innerHTML = `[MAGIC LINK READY] <a href="${escapeHtml(data.magic_link)}" style="color:#4ade80;">[CLICK TO SIGN IN]</a>`;
+                statusEl.innerHTML = `Magic link ready: <a href="${escapeHtml(data.magic_link)}" style="color:var(--success);">Click to sign in</a>`;
             } else if (res.ok) {
-                statusEl.innerText = `[OK] Sign-in link dispatched to ${email}.`;
+                statusEl.innerText = `Sign-in link dispatched to ${email}.`;
             } else {
-                statusEl.innerText = `[ERROR] ${data.detail || 'Unable to send magic link.'}`;
+                statusEl.innerText = `Error: ${data.detail || 'Unable to send magic link.'}`;
             }
         }
 
@@ -1103,7 +1446,7 @@
             const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             const data = await res.json();
             if (res.ok && data.api_key) {
-                document.getElementById('portalAuthStatus').innerHTML = `[PRO API KEY] <code>${escapeHtml(data.api_key)}</code>`;
+                document.getElementById('portalAuthStatus').innerHTML = `Pro API key: <code>${escapeHtml(data.api_key)}</code>`;
             } else {
                 alert(data.detail || 'Pro subscription required for personal API keys.');
             }
@@ -1118,32 +1461,32 @@
             const modal = document.getElementById('storyModal');
             const titleEl = document.getElementById('modalTitle');
             const bodyEl = document.getElementById('modalBody');
-            titleEl.innerText = 'Loading Intelligence Brief...';
+            titleEl.innerText = 'Loading intelligence brief...';
             bodyEl.innerHTML = '';
             modal.classList.add('open');
             try {
                 const res = await fetch(`/api/v1/stories/${encodeURIComponent(storyId)}`);
                 if (!res.ok) {
-                    bodyEl.innerText = '[ERROR] Could not load story details.';
+                    bodyEl.innerText = 'Could not load story details.';
                     return;
                 }
                 const s = await res.json();
-                titleEl.innerText = s.title || 'Intelligence Brief';
-                const metrics = (s.metrics || []).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join(' ');
+                titleEl.innerText = s.title || 'Intelligence brief';
+                const metrics = (s.metrics || []).map(m => `<span class="m-pill">${escapeHtml(m)}</span>`).join('');
                 const quotes = (s.key_quotes || []).map(q => `<blockquote class="quote-box">"${escapeHtml(q)}"</blockquote>`).join('');
                 bodyEl.innerHTML = `
-                    <p><strong>CATEGORY:</strong> ${escapeHtml(s.category || 'TECH')} | <strong>SCORE:</strong> ${s.virality_score || 0}/100 | <strong>SOURCE:</strong> ${escapeHtml(s.source || 'Verified')}</p>
+                    <p style="color:var(--text-muted); font-size:0.84rem;">${escapeHtml(s.category || 'Tech')} · Score ${s.virality_score || 0}/100 · ${escapeHtml(s.source || 'Verified')}</p>
                     <p>${escapeHtml(s.summary || '')}</p>
-                    ${metrics ? `<div class="metrics-row">[METRICS] ${metrics}</div>` : ''}
+                    ${metrics ? `<div class="metrics-row">${metrics}</div>` : ''}
                     ${quotes}
-                    ${s.why_it_matters ? `<div class="why-box"><strong>STRATEGIC IMPACT:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
-                    <div style="display:flex; gap:12px; margin-top:16px;">
-                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">[READ ORIGINAL SOURCE]</a>
-                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="pdf-btn">[DOWNLOAD PDF DOSSIER]</a>
+                    ${s.why_it_matters ? `<div class="why-box"><strong>Strategic impact:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
+                    <div style="display:flex; gap:12px; margin-top:16px; flex-wrap:wrap;">
+                        <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="read-btn">Read original source</a>
+                        <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="pdf-btn">Download PDF dossier</a>
                     </div>
                 `;
             } catch (e) {
-                bodyEl.innerText = '[ERROR] Connection failed.';
+                bodyEl.innerText = 'Connection failed.';
             }
         }
 
