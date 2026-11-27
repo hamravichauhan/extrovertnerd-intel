@@ -127,7 +127,7 @@ class TestAdvancedBriefingSharing(unittest.TestCase):
         pulse = generate_morning_pulse_digest([self.sample_story])
         self.assertIn("EXTROVERTNERD MORNING PULSE", pulse)
         self.assertIn("MACRO TECH TELEMETRY", pulse)
-        self.assertIn("THE BIG STORIES YOU MUST KNOW TODAY", pulse)
+        self.assertIn("TOP EXECUTIVE INTELLIGENCE", pulse)
         self.assertNotIn(FORBIDDEN_KEYWORD, pulse.lower())
 
 

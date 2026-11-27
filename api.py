@@ -369,6 +369,13 @@ def api_health():
     """System heartbeat and database health check."""
     try:
         stats = get_vault_stats()
+        bot_state = {}
+        try:
+            from bot_service import get_bot_runtime_state
+            bot_state = get_bot_runtime_state()
+        except Exception:
+            pass
+
         return {
             "status": "healthy",
             "service": "ExtrovertNerd Intelligence API",
@@ -384,7 +391,8 @@ def api_health():
                     or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
                     or os.getenv("ELEGRAM_BOT_TOKEN")
                 ),
-                "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP"))
+                "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP")),
+                "bot_service_status": bot_state
             }
         }
     except Exception as e:
@@ -1299,11 +1307,44 @@ async def telegram_webhook(request: Request):
     """Receives and processes incoming Telegram user actions (button taps, slash commands, callbacks)."""
     try:
         payload = await request.json()
-        from platforms.telegram_pro.bot_gateway import process_webhook_update
-        process_webhook_update(payload)
+        from bot_service import process_telegram_update
+        process_telegram_update(payload)
         return {"ok": True}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+@app.get("/api/v1/telegram/bot-info", tags=["Telegram Bot"])
+def telegram_bot_info():
+    """Returns live diagnostic telemetry from Telegram Bot API (getMe, getWebhookInfo, runtime state)."""
+    from bot_service import get_bot_token, get_api_base, get_bot_runtime_state
+    token = get_bot_token()
+    if not token:
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN is not configured in environment."}
+
+    get_me = {}
+    webhook_info = {}
+    try:
+        r_me = requests.get(f"{get_api_base()}/getMe", timeout=6)
+        if r_me.status_code == 200:
+            get_me = r_me.json().get("result", {})
+    except Exception as e:
+        get_me = {"error": str(e)}
+
+    try:
+        r_wh = requests.get(f"{get_api_base()}/getWebhookInfo", timeout=6)
+        if r_wh.status_code == 200:
+            webhook_info = r_wh.json().get("result", {})
+    except Exception as e:
+        webhook_info = {"error": str(e)}
+
+    return {
+        "ok": True,
+        "token_configured": bool(token),
+        "bot_details": get_me,
+        "webhook_details": webhook_info,
+        "runtime_state": get_bot_runtime_state()
+    }
 
 
 @app.post("/api/v1/billing/webhook", tags=["Billing & Subscriptions"])
