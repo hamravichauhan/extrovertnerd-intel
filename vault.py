@@ -261,9 +261,12 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         title = html.unescape(html.unescape(raw_title))
         if not title:
             continue
+        summary = html.unescape(html.unescape(story.get("summary", "")))
+        from collectors import is_consumer_noise
+        if is_consumer_noise(title, summary):
+            continue
 
         sid = str(story.get("id") or get_deterministic_id(link or title))
-        summary = html.unescape(html.unescape(story.get("summary", "")))
         source = story.get("source", "Verified Source")
         category = story.get("category", "Tech & Web Culture")
         score = int(story.get("virality_score", story.get("score", 0)))

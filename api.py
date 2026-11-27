@@ -289,6 +289,42 @@ def serialize_story_row(r: Any) -> Dict[str, Any]:
     d["executive_impact"] = safe_json_loads(d.get("executive_impact"), {})
     d["key_developments"] = safe_json_loads(d.get("key_developments"), [])
     d["arc_timeline"] = safe_json_loads(d.get("arc_timeline"), [])
+
+    src = str(d.get("source") or "Verified").strip()
+    src_low = src.lower()
+    sid_low = str(d.get("id") or "").lower()
+    cat_low = str(d.get("category") or "").lower()
+    title_low = str(d.get("title") or "").lower()
+
+    if "arxiv" in src_low or "hugging face" in src_low or sid_low.startswith(("hf_", "arxiv_")):
+        d["signal_origin"] = "EARLY RESEARCH"
+    elif "hacker news" in src_low or "reddit" in src_low or sid_low.startswith(("hn_", "reddit_")):
+        d["signal_origin"] = "EARLY DEV SIGNAL"
+    elif "cve-" in title_low or "security" in cat_low or "cyber" in cat_low:
+        d["signal_origin"] = "THREAT ADVISORY"
+    else:
+        d["signal_origin"] = "VERIFIED WIRE"
+
+    sources_seen = []
+    for s_name in [src] + [str(ch.get("source") or "").strip() for ch in d["arc_timeline"] if isinstance(ch, dict)]:
+        if s_name and s_name not in sources_seen:
+            sources_seen.append(s_name)
+    d["convergence_sources"] = sources_seen
+    d["convergence_count"] = len(sources_seen)
+
+    exec_imp = d["executive_impact"] if isinstance(d["executive_impact"], dict) else {}
+    metrics_list = d["metrics"] if isinstance(d["metrics"], list) else []
+    evidence_parts = []
+    if metrics_list:
+        evidence_parts.append("Verified figures: " + ", ".join(str(m) for m in metrics_list[:3]))
+    if exec_imp.get("developer_engineer"):
+        evidence_parts.append(str(exec_imp["developer_engineer"]))
+    elif d.get("why_it_matters"):
+        evidence_parts.append(str(d["why_it_matters"]))
+    d["signal_vs_reality"] = {
+        "claim": d.get("title") or "",
+        "evidence": " | ".join(evidence_parts) if evidence_parts else "Tracked across independent wire telemetry.",
+    }
     return d
 
 

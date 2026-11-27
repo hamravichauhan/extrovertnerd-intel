@@ -20,7 +20,7 @@
 
     <div class="eyebrow" style="margin-bottom: 10px;">
         <span class="tiny-square"></span>
-        {{ (story.category or 'TECH')|upper }} · {{ (story.source or 'VERIFIED')|upper }}{% if story.harvested_at %} · {{ story.harvested_at[:10] }}{% endif %}
+        {{ story.signal_origin or 'VERIFIED SIGNAL' }} · {{ (story.category or 'TECH')|upper }} · {{ (story.source or 'VERIFIED')|upper }}{% if story.harvested_at %} · {{ story.harvested_at[:10] }}{% endif %}
     </div>
 
     <h1 style="font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -0.025em; margin-bottom: 16px;">{{ story.title }}</h1>
@@ -59,6 +59,17 @@
         <div class="strategic-impact">
             <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
             <p>{{ story.why_it_matters }}</p>
+        </div>
+        {% endif %}
+
+        {% if story.signal_vs_reality %}
+        <div style="border:1px solid var(--line); background:var(--paper); padding:14px;">
+            <div class="eyebrow" style="margin-bottom:8px;"><span class="tiny-square"></span> SIGNAL VS. REALITY</div>
+            <p style="font-size:13.5px; line-height:1.55; margin-bottom:6px;"><strong>Headline Claim:</strong> {{ story.signal_vs_reality.claim }}</p>
+            <p style="font-size:13.5px; line-height:1.55; color:var(--muted);"><strong>Verified Evidence:</strong> {{ story.signal_vs_reality.evidence }}</p>
+            {% if story.convergence_sources %}
+            <p class="mono" style="font-size:11px; color:var(--muted); margin-top:8px;"><strong>Sources Covering ({{ story.convergence_count }}):</strong> {{ story.convergence_sources|join(', ') }}</p>
+            {% endif %}
         </div>
         {% endif %}
 

@@ -17,6 +17,32 @@ REALISTIC_HEADERS = {
 }
 
 
+NOISE_KEYWORDS = (
+    "black friday",
+    "cyber monday",
+    "record-low price",
+    "best price",
+    "gift guide",
+    "buying guide",
+    "coupon code",
+    "promo code",
+    "walmart",
+    "best buy",
+    "amazon deals",
+)
+_NOISE_REGEX = re.compile(r"\b(save \$\d+|\d+% off|deals? of the day|on sale for \$\d+)\b", re.IGNORECASE)
+
+
+def is_consumer_noise(title: str, summary: str = "") -> bool:
+    """Returns True for retail deals, shopping promos, and consumer lifestyle fluff."""
+    hay = f"{title or ''} {summary or ''}".lower()
+    if any(k in hay for k in NOISE_KEYWORDS):
+        return True
+    if _NOISE_REGEX.search(hay):
+        return True
+    return False
+
+
 def clean_summary_text(raw_html: str, max_words: int = 35) -> str:
     if not raw_html or not isinstance(raw_html, str):
         return ""
@@ -197,8 +223,10 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
         all_items.extend(hf_papers)
         all_items.extend(arxiv_papers)
 
-    print(f"✅ Total Raw Stories Harvested: {len(all_items)} (100% asset readiness)")
-    return all_items
+    filtered = [it for it in all_items if not is_consumer_noise(it.get("title", ""), it.get("summary", ""))]
+    dropped = len(all_items) - len(filtered)
+    print(f"✅ Total Raw Stories Harvested: {len(filtered)} (dropped {dropped} consumer/deal noise items)")
+    return filtered
 
 
 if __name__ == "__main__":
