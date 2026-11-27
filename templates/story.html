@@ -44,8 +44,7 @@
         <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button outline">Read original source</a>
         <div class="story-tools" style="gap:10px;">
             <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
-            <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier</a>
-            <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button ghost">Sample PDF</a>
+            <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier (1/day free)</a>
             <a href="/" class="button ghost">Back to feed</a>
         </div>
     </div>

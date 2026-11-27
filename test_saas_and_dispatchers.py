@@ -91,11 +91,22 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertNotIn(FORBIDDEN_KEYWORD, html.lower())
 
     def test_02_direct_pdf_dossier_download(self):
-        # Unauthenticated request must be gated (403)
-        res_unauth = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
-        self.assertEqual(res_unauth.status_code, 403)
+        from vault import get_db_connection
+        conn = get_db_connection()
+        conn.execute("DROP TABLE IF EXISTS free_pdf_daily_usage")
+        conn.commit()
+        conn.close()
 
-        # Pro API Key unlocks direct PDF download
+        # First unauthenticated PDF request of the day succeeds (1 free PDF/day)
+        res_free_1 = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
+        self.assertEqual(res_free_1.status_code, 200)
+        self.assertEqual(res_free_1.headers.get("content-type"), "application/pdf")
+
+        # Second unauthenticated PDF request on the same day must be gated (403)
+        res_free_2 = self.client.get(f"/api/v1/stories/{self.test_story_id}/pdf")
+        self.assertEqual(res_free_2.status_code, 403)
+
+        # Pro API Key unlocks unlimited direct PDF downloads
         res = self.client.get(
             f"/api/v1/stories/{self.test_story_id}/pdf",
             headers={"X-API-Key": "agy_pro_live_778"}
@@ -662,17 +673,15 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             self.assertTrue(is_telegram_admin(111222333))
 
     def test_18_conversion_ux_sample_pdf_and_comparison(self):
-        # Public sample PDF endpoint works without auth
+        # Public sample PDF endpoint is disabled (403 without Pro)
         res_sample = self.client.get("/api/v1/stories/sample/pdf")
-        self.assertEqual(res_sample.status_code, 200)
-        self.assertEqual(res_sample.headers.get("content-type"), "application/pdf")
-        self.assertTrue(res_sample.content.startswith(b"%PDF"))
+        self.assertEqual(res_sample.status_code, 403)
 
-        # Portal HTML includes Free vs Pro comparison, sample PDF CTA, and graceful modal handler
+        # Portal HTML includes Free vs Pro comparison, 1 free PDF/day, and graceful modal handler
         html = self.client.get("/").text
         self.assertIn("Free tier — $0/mo", html)
         self.assertIn("Pro / VIP tier — $29/mo or 500 Stars", html)
-        self.assertIn("/api/v1/stories/sample/pdf", html)
+        self.assertNotIn("/api/v1/stories/sample/pdf", html)
         self.assertIn("handlePdfClick", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])
 

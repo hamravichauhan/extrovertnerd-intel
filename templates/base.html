@@ -171,18 +171,36 @@
         function handlePdfClick(e, storyId) {
             if (isProSubscriber) return true;
             e.preventDefault();
-            const modal = document.getElementById('storyModal');
-            document.getElementById('modalEyebrow').innerHTML = '<span class="tiny-square"></span> PRO ACCESS REQUIRED';
-            document.getElementById('modalTitle').innerText = '2-Page Executive PDF Dossier';
-            document.getElementById('modalBody').innerHTML = `
-                <p style="margin-bottom: 14px;">Full 2-page institutional PDF memorandums are included with <strong>ExtrovertNerd Pro ($29/mo)</strong>.</p>
-                <p style="margin-bottom: 18px;">Preview our layout with a free sample dossier or upgrade to unlock unlimited downloads.</p>
-                <div style="display:flex; gap:12px; flex-wrap:wrap;">
-                    <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button outline">Preview sample PDF</a>
-                    <a href="/pricing" class="button primary">Upgrade to Pro ($29/mo)</a>
-                </div>
-            `;
-            modal.classList.add('open');
+            const targetUrl = (e.currentTarget && e.currentTarget.getAttribute('href')) || `/api/v1/stories/${encodeURIComponent(storyId)}/pdf`;
+            fetch(targetUrl).then(async (res) => {
+                if (res.ok) {
+                    const blob = await res.blob();
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = `ExtrovertNerd_${storyId || 'Dossier'}.pdf`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+                    return;
+                }
+                let detail = 'Free users get 1 story PDF dossier per day. Upgrade to ExtrovertNerd Pro ($29/mo) for unlimited PDF dossiers, Battlecards, and Deal Flow reports.';
+                try {
+                    const data = await res.json();
+                    if (data && data.detail) detail = data.detail;
+                } catch (_) {}
+                const modal = document.getElementById('storyModal');
+                document.getElementById('modalEyebrow').innerHTML = '<span class="tiny-square"></span> PRO ACCESS REQUIRED';
+                document.getElementById('modalTitle').innerText = '2-Page Executive PDF Dossier';
+                document.getElementById('modalBody').innerHTML = `
+                    <p style="margin-bottom: 18px;">${escapeHtml(detail)}</p>
+                    <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                        <a href="/pricing" class="button primary">Upgrade to Pro ($29/mo)</a>
+                    </div>
+                `;
+                modal.classList.add('open');
+            });
             return false;
         }
 

@@ -439,26 +439,22 @@ def get_contrarian_feed(limit: int = Query(10, ge=1, le=25)):
 
 
 @app.get("/api/v1/stories/sample/pdf", tags=["Stories & Radar"])
-def download_sample_pdf():
-    """Publicly serves a 2-page sample institutional PDF dossier for the top-ranked story."""
+def download_sample_pdf(request: Request):
+    """Sample PDF endpoint removed for public users; free visitors get 1 full PDF dossier per day."""
+    if not _is_pro_request(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public sample PDF is disabled. Free users get 1 full story PDF dossier per day; upgrade to Pro for unlimited access."
+        )
     conn = get_db_connection()
     row = conn.execute("SELECT id FROM stories ORDER BY virality_score DESC, harvested_at DESC LIMIT 1").fetchone()
     conn.close()
     if not row:
-        raise HTTPException(status_code=404, detail="No stories available for sample dossier.")
-
+        raise HTTPException(status_code=404, detail="No stories available.")
     sid = str(row[0])
     cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{sid[:14]}.pdf")
-    if os.path.exists(cached_pdf):
-        pdf_path = cached_pdf
-    else:
-        pdf_path = generate_story_pdf_dossier(sid)
-
-    return FileResponse(
-        path=pdf_path,
-        media_type="application/pdf",
-        filename="ExtrovertNerd_Sample_Dossier.pdf"
-    )
+    pdf_path = cached_pdf if os.path.exists(cached_pdf) else generate_story_pdf_dossier(sid)
+    return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
 
 
 def _is_pro_request(request: Request) -> Optional[Dict[str, Any]]:
@@ -476,18 +472,47 @@ def _is_pro_request(request: Request) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _check_and_consume_free_daily_pdf(request: Request) -> bool:
+    """Allows 1 free story PDF download per IP per UTC day. Returns True if allowed, False if limit reached."""
+    client_ip = request.client.host if request.client else "unknown"
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS free_pdf_daily_usage (
+            client_ip TEXT,
+            usage_date TEXT,
+            count INTEGER DEFAULT 0,
+            PRIMARY KEY (client_ip, usage_date)
+        );
+    """)
+    row = conn.execute(
+        "SELECT count FROM free_pdf_daily_usage WHERE client_ip = ? AND usage_date = ?",
+        (client_ip, today_str),
+    ).fetchone()
+    used = int(row[0]) if row else 0
+    if used >= 1:
+        conn.close()
+        return False
+    conn.execute(
+        """
+        INSERT INTO free_pdf_daily_usage (client_ip, usage_date, count)
+        VALUES (?, ?, 1)
+        ON CONFLICT(client_ip, usage_date) DO UPDATE SET count = count + 1
+        """,
+        (client_ip, today_str),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
 @app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
 def download_story_pdf(story_id: str, request: Request):
-    """Generates and returns the 2-page institutional PDF memorandum for a story (Pro/API-Key gated)."""
-    if not _is_pro_request(request):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Active ExtrovertNerd Pro subscription or Pro API key required to download PDF dossiers."
-        )
-
+    """Generates and returns the 2-page institutional PDF memorandum (1/day free, unlimited for Pro)."""
     if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
         raise HTTPException(status_code=400, detail="Invalid story ID format.")
 
+    is_pro = bool(_is_pro_request(request))
     cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{story_id[:14]}.pdf")
     if os.path.exists(cached_pdf):
         pdf_path = cached_pdf
@@ -501,6 +526,12 @@ def download_story_pdf(story_id: str, request: Request):
 
     if not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="PDF dossier file not found.")
+
+    if not is_pro and not _check_and_consume_free_daily_pdf(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Free daily limit reached (1 PDF dossier per day). Upgrade to ExtrovertNerd Pro ($29/mo) for unlimited PDF dossiers."
+        )
 
     return FileResponse(
         path=pdf_path,
