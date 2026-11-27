@@ -10,43 +10,104 @@
 {% endblock %}
 
 {% block content %}
-<div class="page-heading">
-    <div class="eyebrow"><span class="tiny-square"></span> {{ story.category or 'TECH' }} / SCORE {{ story.virality_score or 0 }}/100 / {{ story.source or 'VERIFIED' }}</div>
-    <h1>{{ story.title }}</h1>
-    <p>{{ story.summary }}</p>
-</div>
-
-<article class="story-card" style="max-width:860px; padding:28px; margin-bottom:64px;">
-    {% if story.image_url and (story.image_url.startswith('http://') or story.image_url.startswith('https://') or story.image_url.startswith('/')) %}
-    <img src="{{ story.image_url }}" alt="{{ story.title }}" referrerpolicy="no-referrer" style="width:100%; max-height:380px; object-fit:cover; border:1px solid var(--line); margin-bottom:20px;" onerror="this.remove()">
-    {% endif %}
-
-    {% if story.metrics %}
-    <div class="metrics" style="margin-bottom:16px;">
-        {% for m in story.metrics[:6] %}
-        <div class="metric"><strong>{{ m }}</strong><span>METRIC</span></div>
-        {% endfor %}
+<div style="max-width: 860px; margin: 32px auto 64px;">
+    <div style="margin-bottom: 18px;">
+        <a href="/" class="text-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
+            Back to Intelligence Feed
+        </a>
     </div>
-    {% endif %}
 
-    {% if story.key_quotes %}
-    <blockquote style="margin-bottom:16px;"><p>"{{ story.key_quotes[0] }}"</p></blockquote>
-    {% endif %}
-
-    {% if story.why_it_matters %}
-    <div class="strategic-impact" style="margin-bottom:20px;">
-        <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
-        <p>{{ story.why_it_matters }}</p>
+    <div class="eyebrow" style="margin-bottom: 10px;">
+        <span class="tiny-square"></span>
+        {{ (story.category or 'TECH')|upper }} · {{ (story.source or 'VERIFIED')|upper }}{% if story.harvested_at %} · {{ story.harvested_at[:10] }}{% endif %}
     </div>
-    {% endif %}
 
-    <div class="story-actions">
-        <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button outline">Read original source</a>
-        <div class="story-tools" style="gap:10px;">
-            <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
-            <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier (1/day free)</a>
-            <a href="/" class="button ghost">Back to feed</a>
+    <h1 style="font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -0.025em; margin-bottom: 16px;">{{ story.title }}</h1>
+
+    <p style="font-size: 16px; line-height: 1.65; color: var(--muted); margin-bottom: 24px;">{{ story.summary }}</p>
+
+    <article class="story-card story-article" style="padding: 28px; gap: 18px; margin-bottom: 36px;">
+        {% if story.image_url and (story.image_url.startswith('http://') or story.image_url.startswith('https://') or story.image_url.startswith('/')) %}
+        <img src="{{ story.image_url }}" alt="{{ story.title }}" referrerpolicy="no-referrer" style="width:100%; max-height:380px; object-fit:cover; border:1px solid var(--line);" onerror="this.remove()">
+        {% endif %}
+
+        {% if story.metrics %}
+        <div class="metrics">
+            {% for m in story.metrics[:6] %}
+            <div class="metric"><strong>{{ m }}</strong><span>EXTRACTED FIGURE</span></div>
+            {% endfor %}
         </div>
-    </div>
-</article>
+        {% endif %}
+
+        {% if story.key_developments %}
+        <div>
+            <div class="eyebrow" style="margin-bottom: 8px;"><span class="tiny-square"></span> KEY DEVELOPMENTS</div>
+            <ul style="display:flex; flex-direction:column; gap:8px; padding-left:18px; list-style:disc; color:var(--ink);">
+                {% for dev in story.key_developments[:5] %}
+                <li style="font-size:15px; line-height:1.6;">{{ dev }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% if story.key_quotes %}
+        <blockquote><p>"{{ story.key_quotes[0] }}"</p></blockquote>
+        {% endif %}
+
+        {% if story.why_it_matters %}
+        <div class="strategic-impact">
+            <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
+            <p>{{ story.why_it_matters }}</p>
+        </div>
+        {% endif %}
+
+        {% if story.key_people or story.tech_tags %}
+        <div class="mono" style="font-size:11.5px; color:var(--muted); display:flex; flex-wrap:wrap; gap:14px;">
+            {% if story.key_people %}<span><strong>People:</strong> {{ story.key_people[:5]|join(', ') }}</span>{% endif %}
+            {% if story.tech_tags %}<span><strong>Tags:</strong> {{ story.tech_tags[:6]|join(', ') }}</span>{% endif %}
+        </div>
+        {% endif %}
+
+        {% if story.arc_timeline and story.arc_timeline|length > 1 %}
+        <div style="border-top:1px solid var(--line); padding-top:16px;">
+            <div class="eyebrow" style="margin-bottom:10px;"><span class="tiny-square"></span> STORY TIMELINE ({{ story.arc_timeline|length }} CHAPTERS)</div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                {% for ch in story.arc_timeline %}
+                <div style="font-size:13px; border-left:2px solid {% if loop.last %}var(--accent){% else %}var(--line){% endif %}; padding-left:10px;">
+                    <span class="mono" style="font-size:11px; color:var(--muted);">{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}</span> — {{ ch.title or '' }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="story-actions" style="border-top:1px solid var(--line); padding-top:16px; margin-top:6px;">
+            <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button dark">Read full article at {{ story.source or 'source' }}</a>
+            <div class="story-tools" style="gap:10px;">
+                <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
+                <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier (1/day free)</a>
+            </div>
+        </div>
+    </article>
+
+    {% if related_stories %}
+    <section aria-label="Related follow-up coverage">
+        <div class="section-heading" style="margin-bottom:14px;">
+            <div>
+                <span class="eyebrow"><span class="tiny-square"></span> FOLLOW-UP COVERAGE</span>
+                <h2>Related signals in the vault</h2>
+            </div>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:14px;">
+            {% for rel in related_stories %}
+            <a href="/story/{{ rel.id }}" class="story-card" style="padding:18px; gap:8px; display:flex; flex-direction:column;">
+                <span class="mono" style="font-size:11px; color:var(--muted);">{{ rel.source or 'Verified' }} · {{ (rel.harvested_at or '')[:10] }}</span>
+                <strong style="font-size:15px; line-height:1.4; color:var(--ink);">{{ rel.title }}</strong>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+</div>
 {% endblock %}

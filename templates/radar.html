@@ -36,7 +36,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
             {% for s in funding_stories %}
             <div style="font-size:13px; border-left:2px solid var(--line); padding-left:10px;">
-                <span class="mono" style="font-size:11px; color:var(--accent);">{{ s.virality_score or 0 }}/100</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
+                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Wire' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
             </div>
             {% else %}
             <p class="story-summary">No recent funding rounds indexed yet.</p>
@@ -50,7 +50,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
             {% for s in security_stories %}
             <div style="font-size:13px; border-left:2px solid var(--line); padding-left:10px;">
-                <span class="mono" style="font-size:11px; color:var(--accent);">{{ s.virality_score or 0 }}/100</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
+                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Advisory' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
             </div>
             {% else %}
             <p class="story-summary">No critical security advisories indexed yet.</p>

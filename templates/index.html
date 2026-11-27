@@ -192,13 +192,9 @@
             <div class="story-card-content">
                 <div class="story-badges">
                     <span class="category-tag">{{ s.category or 'Tech' }}</span>
-                    <span class="score"><i></i>{{ s.virality_score or 0 }}<small>/100</small></span>
                 </div>
                 <div class="story-byline">
                     <span>{{ s.source or 'Verified' }}</span>
-                    {% if s.arc_timeline and s.arc_timeline|length > 1 %}
-                    <span>CH {{ s.arc_timeline|length }}</span>
-                    {% endif %}
                 </div>
                 <h3><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
                 <p class="story-summary">{{ s.summary }}</p>
@@ -391,7 +387,6 @@
             <div class="story-card-content">
                 <div class="story-badges">
                     <span class="category-tag">${escapeHtml(cat)}</span>
-                    <span class="score"><i></i>${s.virality_score || 0}<small>/100</small></span>
                     ${extraBadgeHtml}
                 </div>
                 <div class="story-byline"><span>${escapeHtml(s.source || 'Verified')}</span></div>

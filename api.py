@@ -1910,20 +1910,41 @@ def web_portal_page(request: Request):
 
 @app.get("/story/{story_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
 def public_story_permalink(story_id: str, request: Request):
-    """SEO-friendly shareable story permalink with OpenGraph metadata."""
+    """SEO-friendly shareable story permalink with OpenGraph metadata and related follow-up coverage."""
     stats = get_vault_stats()
     conn = get_db_connection()
     row = conn.execute("SELECT * FROM stories WHERE id = ? LIMIT 1", (story_id,)).fetchone()
-    conn.close()
     if not row:
+        conn.close()
         raise HTTPException(status_code=404, detail="Story not found.")
     s = serialize_story_row(row)
+
+    entity = str(s.get("primary_entity") or "").strip()
+    cat = str(s.get("category") or "").strip()
+    rel_rows = []
+    if entity and entity.lower() != "technology ecosystem":
+        rel_rows = conn.execute(
+            "SELECT * FROM stories WHERE id != ? AND (primary_entity LIKE ? OR title LIKE ?) ORDER BY harvested_at DESC LIMIT 8",
+            (story_id, f"%{entity}%", f"%{entity}%"),
+        ).fetchall()
+    if len(rel_rows) < 4 and cat:
+        extra = conn.execute(
+            "SELECT * FROM stories WHERE id != ? AND category = ? ORDER BY harvested_at DESC LIMIT 8",
+            (story_id, cat),
+        ).fetchall()
+        rel_rows = list(rel_rows) + list(extra)
+    conn.close()
+
+    from vault import _dedupe_story_rows
+    related = [serialize_story_row(r) for r in _dedupe_story_rows([dict(x) for x in rel_rows]) if r["id"] != story_id][:4]
+
     return templates.TemplateResponse(
         request=request,
         name="story.html",
         context={
             "total_stories": stats.get("total_stories", 0),
-            "story": s
+            "story": s,
+            "related_stories": related,
         }
     )
 

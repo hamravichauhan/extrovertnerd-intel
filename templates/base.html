@@ -273,7 +273,7 @@
                 const metrics = (s.metrics || []).map(m => `<span class="tag accent-tag">${escapeHtml(m)}</span>`).join(' ');
                 const quotes = (s.key_quotes || []).map(q => `<blockquote style="border-left:2px solid var(--accent); padding-left:12px; margin:12px 0; font-style:italic;">"${escapeHtml(q)}"</blockquote>`).join('');
                 bodyEl.innerHTML = `
-                    <p class="mono" style="font-size:11px; color:var(--muted); margin-bottom:12px;">${escapeHtml(s.category || 'Tech')} · Score ${s.virality_score || 0}/100 · ${escapeHtml(s.source || 'Verified')}</p>
+                    <p class="mono" style="font-size:11px; color:var(--muted); margin-bottom:12px;">${escapeHtml(s.category || 'Tech')} · ${escapeHtml(s.source || 'Verified')}</p>
                     <p style="margin-bottom:14px;">${escapeHtml(s.summary || '')}</p>
                     ${metrics ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">${metrics}</div>` : ''}
                     ${quotes}
