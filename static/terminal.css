@@ -6047,11 +6047,13 @@ blockquote cite { font-size: 11px; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
+  max-width: 100%;
 }
 .pro-mini-compare {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  max-width: 100%;
 }
 @media (max-width: 960px) {
   .pricing-grid,
