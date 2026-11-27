@@ -1598,80 +1598,145 @@ def web_dashboard(request: Request):
     )
 
 
+@app.get("/arcs", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_arcs_page(request: Request):
+    """Dedicated Story Arcs chronological saga explorer page."""
+    stats = get_vault_stats()
+    arcs = list_recent_arcs(limit=24)
+    return templates.TemplateResponse(
+        request=request,
+        name="arcs.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "arcs": arcs
+        }
+    )
+
+
+@app.get("/radar", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_radar_page(request: Request):
+    """Dedicated Pre-Viral Velocity, Venture, Security, and Telegram Channel directory page."""
+    from platforms.telegram_pro.config import NICHE_CATALOG
+    stats = get_vault_stats()
+    emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
+    trends = []
+    for t in compute_trend_velocity()[:10]:
+        t_clean = dict(t)
+        t_clean["status"] = emoji_re.sub("", str(t_clean.get("status", ""))).strip() or "[SURGE]"
+        trends.append(t_clean)
+
+    conn = get_db_connection()
+    funding_rows = conn.execute(
+        "SELECT * FROM stories WHERE LOWER(category) LIKE '%venture%' OR LOWER(category) LIKE '%startup%' OR LOWER(category) LIKE '%business%' ORDER BY virality_score DESC, harvested_at DESC LIMIT 8"
+    ).fetchall()
+    security_rows = conn.execute(
+        "SELECT * FROM stories WHERE LOWER(category) LIKE '%security%' OR LOWER(category) LIKE '%cyber%' ORDER BY virality_score DESC, harvested_at DESC LIMIT 8"
+    ).fetchall()
+    conn.close()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="radar.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "trends": trends,
+            "funding_stories": [serialize_story_row(r) for r in funding_rows],
+            "security_stories": [serialize_story_row(r) for r in security_rows],
+            "channels": NICHE_CATALOG
+        }
+    )
+
+
+@app.get("/pricing", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_pricing_page(request: Request):
+    """Dedicated Free vs. Pro membership and Stripe/Telegram Stars checkout page."""
+    stats = get_vault_stats()
+    return templates.TemplateResponse(
+        request=request,
+        name="pricing.html",
+        context={"total_stories": stats.get("total_stories", 0)}
+    )
+
+
+@app.get("/portal", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_portal_page(request: Request):
+    """Dedicated Subscriber Portal for magic-link login, bookmarks, Signal Pager, and API keys."""
+    stats = get_vault_stats()
+    return templates.TemplateResponse(
+        request=request,
+        name="portal.html",
+        context={"total_stories": stats.get("total_stories", 0)}
+    )
+
+
 @app.get("/story/{story_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
-def public_story_permalink(story_id: str):
+def public_story_permalink(story_id: str, request: Request):
     """SEO-friendly shareable story permalink with OpenGraph metadata."""
+    stats = get_vault_stats()
     conn = get_db_connection()
     row = conn.execute("SELECT * FROM stories WHERE id = ? LIMIT 1", (story_id,)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="Story not found.")
     s = serialize_story_row(row)
-    title_esc = html_lib.escape(str(s.get("title", "ExtrovertNerd Intelligence")))
-    summary_esc = html_lib.escape(str(s.get("summary", "")))
-    why_esc = html_lib.escape(str(s.get("why_it_matters", "")))
-    cat_esc = html_lib.escape(str(s.get("category", "TECH")))
-    src_esc = html_lib.escape(str(s.get("source", "Verified")))
-    metrics_html = " | ".join(html_lib.escape(str(m)) for m in s.get("metrics", [])[:5])
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{title_esc} | ExtrovertNerd Tech Intelligence</title>
-    <meta property="og:title" content="{title_esc}">
-    <meta property="og:description" content="{summary_esc[:200]}">
-    <meta property="og:type" content="article">
-    <style>
-        body {{ background:#0b0f19; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px; }}
-        .wrap {{ max-width:820px; margin:0 auto; background:#131b2e; border:1px solid #1e293b; border-radius:10px; padding:28px; }}
-        .meta {{ font-family:ui-monospace,monospace; font-size:0.82rem; color:#38bdf8; margin-bottom:12px; }}
-        h1 {{ margin:0 0 14px 0; font-size:1.6rem; color:#fff; }}
-        p {{ color:#cbd5e1; line-height:1.6; }}
-        .why {{ background:#082f49; border-left:3px solid #38bdf8; padding:12px 16px; border-radius:4px; margin:16px 0; }}
-        .actions {{ display:flex; gap:12px; flex-wrap:wrap; margin-top:22px; }}
-        a.btn {{ background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; padding:9px 14px; border-radius:6px; text-decoration:none; font-weight:600; font-size:0.85rem; }}
-    </style>
-</head>
-<body>
-    <div class="wrap">
-        <div class="meta">[{cat_esc}] | SCORE: {s.get('virality_score', 0)}/100 | SOURCE: {src_esc}</div>
-        <h1>{title_esc}</h1>
-        <p>{summary_esc}</p>
-        {f'<p class="meta">[METRICS] {metrics_html}</p>' if metrics_html else ''}
-        {f'<div class="why"><strong>STRATEGIC IMPACT:</strong> {why_esc}</div>' if why_esc else ''}
-        <div class="actions">
-            <a class="btn" href="{s.get('link', '#')}" target="_blank" rel="noopener">[READ ORIGINAL SOURCE]</a>
-            <a class="btn" href="/api/v1/stories/sample/pdf">[PREVIEW SAMPLE PDF]</a>
-            <a class="btn" href="/">[BACK TO TERMINAL]</a>
-        </div>
-    </div>
-</body>
-</html>"""
+    return templates.TemplateResponse(
+        request=request,
+        name="story.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "story": s
+        }
+    )
 
 
 @app.get("/terms", response_class=HTMLResponse, tags=["Web Dashboard"])
-def terms_of_service():
+def terms_of_service(request: Request):
     """Institutional Terms of Service & Source Attribution Policy."""
-    return """<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>Terms of Service | ExtrovertNerd</title>
-<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
-<body><h1>ExtrovertNerd Tech Intelligence - Terms of Service</h1>
-<p>ExtrovertNerd provides autonomous technology intelligence, synthesis, and quantitative metric extraction. All original reporting remains the property of its respective publishers and is linked directly for attribution.</p>
-<h2>Subscriptions &amp; Billing</h2>
-<p>Pro memberships ($29.00 USD/month via Stripe or 500 Telegram Stars) grant 30-day access to institutional capabilities and may be cancelled anytime via the Stripe Billing Portal.</p>
-<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
+    stats = get_vault_stats()
+    return templates.TemplateResponse(
+        request=request,
+        name="legal.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "page_title": "Terms of Service",
+            "page_subtitle": "Source attribution, institutional usage, and Pro billing terms for ExtrovertNerd Tech Intelligence.",
+            "sections": [
+                {
+                    "heading": "Intelligence & Attribution",
+                    "body": "ExtrovertNerd provides autonomous technology intelligence, synthesis, and quantitative metric extraction. All original reporting remains the property of its respective publishers and is linked directly for attribution."
+                },
+                {
+                    "heading": "Subscriptions & Billing",
+                    "body": "Pro memberships ($29.00 USD/month via Stripe or 500 Telegram Stars) grant 30-day access to institutional capabilities and may be cancelled anytime via the Stripe Billing Portal."
+                }
+            ]
+        }
+    )
 
 
 @app.get("/privacy", response_class=HTMLResponse, tags=["Web Dashboard"])
-def privacy_policy():
+def privacy_policy(request: Request):
     """Privacy Policy for ExtrovertNerd Tech Intelligence."""
-    return """<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>Privacy Policy | ExtrovertNerd</title>
-<style>body{background:#0b0f19;color:#e2e8f0;font-family:sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;}h1,h2{color:#38bdf8;}</style></head>
-<body><h1>ExtrovertNerd Tech Intelligence - Privacy Policy</h1>
-<p>We collect only the minimum subscriber data required to deliver briefings, process Stripe/Telegram Stars entitlements, and enforce API rate limits. Payment card details are handled exclusively by Stripe and Telegram.</p>
-<p><a href="/" style="color:#38bdf8;">[RETURN TO PORTAL]</a></p></body></html>"""
+    stats = get_vault_stats()
+    return templates.TemplateResponse(
+        request=request,
+        name="legal.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "page_title": "Privacy Policy",
+            "page_subtitle": "Minimal data collection and payment isolation for ExtrovertNerd subscribers.",
+            "sections": [
+                {
+                    "heading": "Data Collection",
+                    "body": "We collect only the minimum subscriber data required to deliver briefings, process Stripe and Telegram Stars entitlements, store synced bookmarks, and enforce API rate limits."
+                },
+                {
+                    "heading": "Payment Security",
+                    "body": "Payment card details are handled exclusively by Stripe and Telegram. ExtrovertNerd never stores raw payment card numbers."
+                }
+            ]
+        }
+    )
 
 
 if __name__ == "__main__":

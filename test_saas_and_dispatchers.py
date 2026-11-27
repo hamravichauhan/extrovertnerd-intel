@@ -939,6 +939,27 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_home = self.client.get("/")
         self.assertEqual(res_home.headers.get("Content-Security-Policy"), "frame-ancestors 'none'")
 
+    def test_22_multipage_navigation_and_zero_emojis(self):
+        """Verify all multi-page SaaS routes render 200 OK with shared navigation and zero emojis."""
+        for route, expected_text in [
+            ("/", "ExtrovertNerd"),
+            ("/arcs", "Developing Story Arcs"),
+            ("/radar", "Radar &amp; Telemetry"),
+            ("/pricing", "Membership &amp; Pro Access"),
+            ("/portal", "Subscriber Portal"),
+            ("/terms", "Terms of Service"),
+            ("/privacy", "Privacy Policy")
+        ]:
+            res = self.client.get(route)
+            self.assertEqual(res.status_code, 200, f"Route {route} failed")
+            self.assertIn(expected_text, res.text)
+            self.assertIn('href="/arcs"', res.text)
+            self.assertIn('href="/radar"', res.text)
+            self.assertIn('href="/pricing"', res.text)
+            self.assertIn('href="/portal"', res.text)
+            self.assertEqual(EMOJI_PATTERN.findall(res.text), [], f"Emoji found on {route}")
+            self.assertNotIn(FORBIDDEN_KEYWORD, res.text.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

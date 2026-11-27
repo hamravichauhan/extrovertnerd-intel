@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% set active_nav = 'radar' %}
+
+{% block title %}Radar &amp; Telemetry | ExtrovertNerd{% endblock %}
+
+{% block extra_css %}
+<style>
+    .radar-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        gap: 20px;
+        margin-bottom: 32px;
+    }
+    .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-card);
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .panel h3 {
+        margin: 0;
+        font-size: 1.0625rem;
+        color: var(--text);
+        font-weight: 700;
+    }
+    .vel-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .vel-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 12px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        font-size: 0.875rem;
+    }
+    .vel-ratio {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+        font-weight: 600;
+    }
+    .channel-desc {
+        margin: 0;
+        font-size: 0.875rem;
+        color: var(--text-secondary);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Radar &amp; Telemetry</h1>
+    <p>Live pre-viral keyword acceleration, venture capital rounds, critical CVE advisories, and the 6-channel Telegram wire.</p>
+</div>
+
+<div class="radar-grid">
+    <section class="panel">
+        <h3>Pre-viral keyword velocity</h3>
+        <div class="vel-list">
+            {% for t in trends %}
+            <div class="vel-row">
+                <span><strong>{{ t.keyword }}</strong> <span style="color:var(--text-muted); font-size:0.8rem;">{{ t.status }}</span></span>
+                <span class="vel-ratio">{{ t.velocity_ratio }}x</span>
+            </div>
+            {% else %}
+            <p class="channel-desc">Monitoring live keyword acceleration across all feeds.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="panel">
+        <h3>Recent venture &amp; funding signals</h3>
+        <div class="vel-list">
+            {% for s in funding_stories %}
+            <div class="vel-row">
+                <a href="/story/{{ s.id }}" class="read-btn" style="flex:1; min-width:0;">{{ s.title[:72] }}</a>
+                <span class="vel-ratio">{{ s.virality_score or 0 }}/100</span>
+            </div>
+            {% else %}
+            <p class="channel-desc">No recent funding rounds indexed yet.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="panel">
+        <h3>Critical cybersecurity &amp; CVE radar</h3>
+        <div class="vel-list">
+            {% for s in security_stories %}
+            <div class="vel-row">
+                <a href="/story/{{ s.id }}" class="read-btn" style="flex:1; min-width:0;">{{ s.title[:72] }}</a>
+                <span class="vel-ratio">{{ s.virality_score or 0 }}/100</span>
+            </div>
+            {% else %}
+            <p class="channel-desc">No critical security advisories indexed yet.</p>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+
+<h2 class="section-heading">6-Channel Telegram Intelligence Network</h2>
+<div class="grid">
+    {% for key, ch in channels.items() %}
+    <div class="card">
+        <div class="card-content">
+            <div class="badge-row">
+                <span class="badge category-badge">{{ key }}</span>
+                <span class="badge score-badge">${{ ch.price_usd }}/mo or {{ ch.stars }} Stars</span>
+            </div>
+            <h3>{{ ch.title }}</h3>
+            <p class="summary-text">{{ ch.description }}</p>
+            <div class="card-footer">
+                {% if ch.invite_link %}
+                <a href="{{ ch.invite_link }}" target="_blank" rel="noopener" class="read-btn">Open Telegram channel</a>
+                {% else %}
+                <a href="/pricing" class="read-btn">View access options</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

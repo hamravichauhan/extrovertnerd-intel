@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% set active_nav = 'arcs' %}
+
+{% block title %}Developing Story Arcs | ExtrovertNerd{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Developing Story Arcs</h1>
+    <p>Multi-chapter chronological sagas linking breaking updates to historical context across AI, security, infrastructure, and venture.</p>
+</div>
+
+<div class="arcs-grid">
+    {% for arc in arcs %}
+    <div class="arc-card" id="arc-{{ arc.arc_id }}">
+        <div class="arc-header">
+            <span class="badge arc-badge">{{ arc.chapter_count }} chapters</span>
+            <h4>{{ arc.arc_title }}</h4>
+        </div>
+        <div class="timeline-tree">
+            {% for ch in arc.timeline %}
+            <div class="timeline-node">
+                <span class="node-date">{{ ch.date or 'Recent' }}</span>
+                <strong>{{ ch.source or 'Wire' }}</strong>: {{ ch.title or '' }}
+            </div>
+            {% endfor %}
+        </div>
+        <div>
+            <button type="button" class="pdf-btn" onclick="inspectArc('{{ arc.arc_id }}')">Refresh timeline</button>
+        </div>
+    </div>
+    {% else %}
+    <div class="arc-card">
+        <div class="arc-header"><h4>No active multi-chapter story arcs indexed yet.</h4></div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}
