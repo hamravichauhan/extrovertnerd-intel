@@ -17,27 +17,32 @@
 </div>
 
 <article class="story-card" style="max-width:860px; padding:28px; margin-bottom:64px;">
+    {% if story.image_url and (story.image_url.startswith('http://') or story.image_url.startswith('https://') or story.image_url.startswith('/')) %}
+    <img src="{{ story.image_url }}" alt="{{ story.title }}" referrerpolicy="no-referrer" style="width:100%; max-height:380px; object-fit:cover; border:1px solid var(--line); margin-bottom:20px;" onerror="this.remove()">
+    {% endif %}
+
     {% if story.metrics %}
-    <div class="story-metrics" style="margin-bottom:16px;">
+    <div class="metrics" style="margin-bottom:16px;">
         {% for m in story.metrics[:6] %}
-        <span>{{ m }}</span>
+        <div class="metric"><strong>{{ m }}</strong><span>METRIC</span></div>
         {% endfor %}
     </div>
     {% endif %}
 
     {% if story.key_quotes %}
-    <blockquote class="story-quote" style="margin-bottom:16px;">"{{ story.key_quotes[0] }}"</blockquote>
+    <blockquote style="margin-bottom:16px;"><p>"{{ story.key_quotes[0] }}"</p></blockquote>
     {% endif %}
 
     {% if story.why_it_matters %}
-    <div class="why-box" style="margin-bottom:20px;">
-        <strong>Strategic impact:</strong> {{ story.why_it_matters }}
+    <div class="strategic-impact" style="margin-bottom:20px;">
+        <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
+        <p>{{ story.why_it_matters }}</p>
     </div>
     {% endif %}
 
     <div class="story-actions">
         <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button outline">Read original source</a>
-        <div class="story-action-icons" style="gap:10px;">
+        <div class="story-tools" style="gap:10px;">
             <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
             <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier</a>
             <a href="/api/v1/stories/sample/pdf" target="_blank" rel="noopener" class="button ghost">Sample PDF</a>

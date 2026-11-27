@@ -184,7 +184,11 @@
         {% set art_type = 'models' if 'ai' in cat_low else ('security' if 'security' in cat_low or 'cyber' in cat_low else ('space' if 'space' in cat_low or 'deep' in cat_low else ('venture' if 'venture' in cat_low or 'startup' in cat_low or 'business' in cat_low else ('silicon' if 'hardware' in cat_low or 'silicon' in cat_low else 'infra')))) %}
         <article class="story-card" data-category="{{ cat_low }}">
             <a href="/story/{{ s.id }}" class="art-link" aria-label="Read {{ s.title }}">
-                <div class="technical-art art-{{ art_type }}" aria-hidden="true">
+                {% set has_img = s.image_url and (s.image_url.startswith('http://') or s.image_url.startswith('https://') or s.image_url.startswith('/')) %}
+                <div class="technical-art art-{{ art_type }}{% if has_img %} has-cover{% endif %}" aria-hidden="true">
+                    {% if has_img %}
+                    <img class="story-cover" src="{{ s.image_url }}" alt="{{ s.title }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">
+                    {% endif %}
                     <div class="art-grid"></div>
                     <span class="art-corner top-left">EN / {{ (s.category or 'SIGNAL')|upper }}</span>
                     <svg class="art-drawing" viewBox="0 0 400 160" fill="none">
@@ -358,10 +362,16 @@
             : '';
         const sid = encodeURIComponent(s.id || '');
         const sidAttr = escapeHtml(s.id || '');
+        const imgUrl = (s.image_url || '').trim();
+        const hasImg = imgUrl.startsWith('http://') || imgUrl.startsWith('https://') || imgUrl.startsWith('/');
+        const coverHtml = hasImg
+            ? `<img class="story-cover" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(s.title || '')}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">`
+            : '';
         return `
         <article class="story-card" data-category="${escapeHtml(catLow)}">
             <a href="/story/${sid}" class="art-link" aria-label="Read ${escapeHtml(s.title || '')}">
-                <div class="technical-art art-${artType}" aria-hidden="true">
+                <div class="technical-art art-${artType}${hasImg ? ' has-cover' : ''}" aria-hidden="true">
+                    ${coverHtml}
                     <div class="art-grid"></div>
                     <span class="art-corner top-left">EN / ${escapeHtml(cat.toUpperCase())}</span>
                     <svg class="art-drawing" viewBox="0 0 400 160" fill="none">
