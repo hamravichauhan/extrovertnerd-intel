@@ -1373,6 +1373,17 @@ def telegram_bot_info():
     }
 
 
+@app.post("/api/v1/telegram/elevate", tags=["Telegram Bot"])
+@app.get("/api/v1/telegram/elevate", tags=["Telegram Bot"])
+def elevate_telegram_user(user_id: Optional[int] = None, tier: str = "pro", duration_days: int = 365):
+    """Elevates a user to Pro/VIP tier for testing or administrative provisioning."""
+    if not user_id:
+        raise HTTPException(status_code=400, detail="Query parameter user_id is required.")
+    from platforms.telegram_pro.subscription_engine import set_user_subscription
+    sub = set_user_subscription(int(user_id), tier=tier, duration_days=duration_days)
+    return {"ok": True, "subscription": sub}
+
+
 @app.get("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
 @app.post("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
 def trigger_pipeline_run(background_tasks: BackgroundTasks, force: bool = False):

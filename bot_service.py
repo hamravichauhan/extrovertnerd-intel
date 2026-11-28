@@ -1315,6 +1315,54 @@ def handle_search(chat_id: Any, query: str):
     send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
 
 
+def activate_test_pro(chat_id: Any, first_name: str = "", username: str = "") -> None:
+    """Elevates a user to Pro tier for 365 days and issues VIP channel access for testing."""
+    sub = set_user_subscription(int(chat_id), tier="pro", duration_days=365, username=username)
+    vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
+    invite_link = NICHE_CATALOG["ALL_ACCESS"].get("invite_link", "https://t.me/+iVNY5Qu7BDpjNmQ9")
+    try:
+        res = requests.post(f"{get_api_base()}/createChatInviteLink", json={
+            "chat_id": vip_ch,
+            "name": f"VIP: {(first_name or 'Test')[:15]}",
+            "member_limit": 1
+        }, timeout=8)
+        if res.status_code == 200:
+            invite_link = res.json().get("result", {}).get("invite_link", invite_link)
+    except Exception:
+        pass
+
+    clean_name = html.escape(first_name or "Nerd")
+    pro_card = (
+        f"<b>[EXTROVERTNERD PRO ACTIVATED]</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Welcome, <b>{clean_name}</b>.\n"
+        f"Your terminal account (ID: <code>{chat_id}</code>) is now elevated to <b>PRO / VIP</b> (365 days).\n\n"
+        f"<b>UNLOCKED PRO CAPABILITIES FOR TESTING:</b>\n"
+        f"• <b>Bespoke Signal Pager:</b> Enabled (/pager)\n"
+        f"• <b>Executive PDF Memorandums:</b> Unlimited (/pdf)\n"
+        f"• <b>Intelligence Interrogation:</b> Unlimited (/ask)\n"
+        f"• <b>30-Day Macro VC Flows:</b> Unlocked (/analyze &lt;sector&gt; month)\n"
+        f"• <b>Cross-Story Research Briefs:</b> Unlocked (/brief_me)\n"
+        f"• <b>Competitor Battlecards:</b> Unlocked (/battlecard)\n"
+        f"• <b>Personalized Audio Briefing:</b> Unlocked (/my_briefing)\n\n"
+        f"Single-use VIP Master Channel Invite:\n"
+        f"<a href='{invite_link}'>Join Private VIP Master Channel</a>\n\n"
+        f"<i>ExtrovertNerd Institutional Access Granted</i>"
+    )
+    kb = {
+        "inline_keyboard": [
+            [
+                {"text": "[Bespoke Signal Pager]", "callback_data": "pgr_menu"},
+                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}
+            ],
+            [
+                {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+            ]
+        ]
+    }
+    send_tg_message(chat_id, pro_card, reply_markup=kb)
+
+
 def handle_account_status(chat_id: Any):
     """Displays subscriber tier, daily /ask quota, pager status, and Stripe web-sync instructions."""
     sub = get_user_subscription(chat_id)
@@ -1333,16 +1381,34 @@ def handle_account_status(chat_id: Any):
         f"<b>Expires At:</b> <code>{exp}</code>\n"
         f"<b>Daily /ask Quota:</b> {quota_str}\n"
         f"<b>Watchlist Keywords:</b> {', '.join(watch_kws) if watch_kws else 'None'}\n\n"
-        f"<b>WEB / STRIPE SYNC:</b>\n"
-        f"If you subscribed on the web portal via Stripe, run:\n"
-        f"<code>/link_email your@email.com</code>\n"
-        f"or enter Telegram ID <code>{chat_id}</code> at checkout."
     )
-    kb = {"inline_keyboard": [
-        [{"text": "[Upgrade to Pro / VIP]", "callback_data": "buy_vip"}],
-        [{"text": "[Back to Main Menu]", "callback_data": "menu_main"}]
-    ]}
-    send_tg_message(chat_id, msg, reply_markup=kb)
+    if is_pro:
+        msg += (
+            "<b>ACTIVE PRO PRIVILEGES:</b>\n"
+            "• Signal Threshold Pager: /pager\n"
+            "• Executive PDF Memorandums: /pdf\n"
+            "• Context Interrogation: Unlimited /ask\n"
+            "• 30-Day Macro Trajectories: /analyze &lt;sector&gt; month\n"
+            "• VIP Master Channel Access"
+        )
+        buttons = [
+            [{"text": "[Bespoke Signal Pager]", "callback_data": "pgr_menu"}],
+            [{"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}, {"text": "[Back to Main Menu]", "callback_data": "menu_main"}]
+        ]
+    else:
+        msg += (
+            "<b>WEB / STRIPE SYNC:</b>\n"
+            "If you subscribed on the web portal via Stripe, run:\n"
+            "<code>/link_email your@email.com CODE</code>\n\n"
+            "<i>Testing ExtrovertNerd? Tap below to activate Pro test mode instantly:</i>"
+        )
+        buttons = [
+            [{"text": "[Activate Pro Test Mode]", "callback_data": "test_activate_pro"}],
+            [{"text": "[Upgrade to Pro / VIP (Stars)]", "callback_data": "buy_vip"}],
+            [{"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}, {"text": "[Back to Main Menu]", "callback_data": "menu_main"}]
+        ]
+
+    send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
 
 
 def is_telegram_admin(user_id: int) -> bool:
@@ -1874,6 +1940,10 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                     ans_text = answer_interrogation_vector(story_obj, vec_k)
                     send_tg_message(sender_id, ans_text, reply_markup=build_interrogation_keyboard(sid_token))
 
+        elif cb_data == "test_activate_pro":
+            activate_test_pro(sender_id, cb["from"].get("first_name", "Nerd"), cb["from"].get("username", ""))
+            return
+
         elif cb_data.startswith("pgr_"):
             access = check_feature_access(sender_id, "pager")
             if not access["granted"]:
@@ -1881,7 +1951,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 send_tg_message(sender_id, paywall_text, reply_markup=build_paywall_keyboard(sender_id))
             else:
                 setting_k = cb_data[4:]
-                toggle_pager_filter(sender_id, setting_k)
+                if setting_k and setting_k != "menu":
+                    toggle_pager_filter(sender_id, setting_k)
                 p_menu = format_pager_menu(sender_id)
                 p_kb = build_pager_keyboard(sender_id)
                 if msg_id and not is_channel_click:
@@ -2027,6 +2098,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 send_tg_message(chat_id, f"<b>[ACCESS GRANTED]</b> User <code>{target_u}</code> elevated to <b>{t_tier.upper()}</b> (30 days).")
             else:
                 send_tg_message(chat_id, "Usage: <code>/grant &lt;user_id&gt; [pro|vip]</code>")
+        elif text.startswith("/test_pro") or text.startswith("/claim_pro") or text.startswith("/pro_me"):
+            activate_test_pro(chat_id, user_first, username)
         elif text.startswith("/upgrade") or text.startswith("/pro"):
             paywall_text = format_paywall_card("ExtrovertNerd Pro Intelligence Membership", chat_id)
             send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
