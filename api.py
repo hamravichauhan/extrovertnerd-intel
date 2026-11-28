@@ -147,6 +147,32 @@ async def lifespan(_app: FastAPI):
                 print(f"[LIFESPAN] Telegram Bot service notice: {e}")
         threading.Thread(target=_start_bot, daemon=True).start()
 
+    # Start Autonomous 24/7 Intelligence Scheduler in background daemon thread
+    if os.getenv("ENABLE_AUTONOMOUS_DAEMON", "true").lower() in ("true", "1"):
+        import threading
+        def _start_autonomous_daemon():
+            time.sleep(5)  # Brief warmup to allow uvicorn worker to begin serving
+            try:
+                from autonomous_engine import AutonomousIntelligenceDaemon, check_and_dispatch_scheduled_editions
+                print("[LIFESPAN] Checking pending scheduled editions on startup...")
+                try:
+                    check_and_dispatch_scheduled_editions(dry_run=False)
+                except Exception as ex_init:
+                    print(f"[LIFESPAN] Initial scheduled edition check notice: {ex_init}")
+
+                interval_mins = int(os.getenv("AUTONOMOUS_INTERVAL", "60"))
+                print(f"[LIFESPAN] Starting ExtrovertNerd 24/7 Autonomous Intelligence Daemon (every {interval_mins}m)...")
+                daemon = AutonomousIntelligenceDaemon(
+                    interval_minutes=interval_mins,
+                    genre="ALL",
+                    min_score=50,
+                    max_per_channel=3
+                )
+                daemon.start(run_immediately=False)
+            except Exception as e:
+                print(f"[LIFESPAN] Autonomous Daemon notice: {e}")
+        threading.Thread(target=_start_autonomous_daemon, daemon=True).start()
+
     yield
 
 
@@ -1344,6 +1370,28 @@ def telegram_bot_info():
         "bot_details": get_me,
         "webhook_details": webhook_info,
         "runtime_state": get_bot_runtime_state()
+    }
+
+
+@app.get("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
+@app.post("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
+def trigger_pipeline_run(background_tasks: BackgroundTasks, force: bool = False):
+    """Triggers an immediate autonomous intelligence ingestion, refinement, and Telegram dispatch cycle."""
+    def _run_job():
+        try:
+            from autonomous_engine import run_autonomous_cycle, check_and_dispatch_scheduled_editions
+            print("[PIPELINE TRIGGER] Executing requested autonomous cycle...")
+            run_autonomous_cycle(genre="ALL", dry_run=False)
+            print("[PIPELINE TRIGGER] Checking scheduled edition dispatches...")
+            check_and_dispatch_scheduled_editions(dry_run=False, force=force)
+        except Exception as e:
+            print(f"[PIPELINE TRIGGER ERROR] {e}")
+
+    background_tasks.add_task(_run_job)
+    return {
+        "status": "triggered",
+        "message": "Autonomous intelligence pipeline and scheduled edition check initiated in background.",
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
 

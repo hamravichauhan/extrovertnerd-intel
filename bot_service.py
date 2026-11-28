@@ -1855,6 +1855,14 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             handle_start(chat_id, user_first, payload_arg=arg)
         elif text.startswith("/today") or text.startswith("/briefing") or text.startswith("/morning_pulse"):
             handle_daily_briefing(chat_id)
+        elif text.startswith("/pulse") or text.startswith("/dispatch"):
+            send_tg_message(chat_id, "<b>[TRIGGERING BROADCAST DISPATCH]</b>\n<i>Compiling verified milestones, audio podcast, and PDF dossier for the channel...</i>")
+            try:
+                from autonomous_engine import check_and_dispatch_scheduled_editions
+                res = check_and_dispatch_scheduled_editions(dry_run=False, force=True)
+                send_tg_message(chat_id, f"<b>[DISPATCH COMPLETE]</b> Dispatched scheduled edition: <code>{', '.join(res) if res else 'Executed'}</code> to VIP Master Channel.", reply_markup=get_back_button())
+            except Exception as e:
+                send_tg_message(chat_id, f"<b>[DISPATCH NOTICE]</b> {html.escape(str(e))}", reply_markup=get_back_button())
         elif text.startswith("/voice") or text.startswith("/podcast"):
             handle_voice_podcast(chat_id)
         elif text.startswith("/saved") or text.startswith("/bookmarks"):

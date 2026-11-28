@@ -95,6 +95,12 @@ jobs:
             python autonomous_engine.py --once
           fi
 
+      - name: Trigger Render Cloud Intelligence Synchronization
+        if: always()
+        run: |
+          echo "Pinging live Render cloud pipeline trigger..."
+          curl -s -X POST "https://news-data-ebkz.onrender.com/api/v1/pipeline/trigger?force=true" || true
+
       - name: Run System Post-Flight Health Audit
         if: always()
         run: |
