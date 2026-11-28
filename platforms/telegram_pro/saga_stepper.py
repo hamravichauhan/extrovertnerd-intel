@@ -116,6 +116,10 @@ def build_saga_keyboard(story_id: str, chapter_idx: int = 0) -> Dict[str, Any]:
         [
             {"text": "[Back to Story Briefing]", "callback_data": f"persp_executive_30s_{story_id}_ALL_ACCESS"},
             {"text": "[Download Full PDF Dossier]", "url": f"https://t.me/extrovertNerd_news_bot?start=pdf_{story_id}"}
+        ],
+        [
+            {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+            {"text": "[Main Menu]", "callback_data": "menu_main"}
         ]
     ]
     return {"inline_keyboard": buttons}

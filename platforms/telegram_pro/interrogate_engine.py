@@ -155,6 +155,10 @@ def build_interrogation_keyboard(story_id: str) -> Dict[str, Any]:
         [
             {"text": "[Download PDF Dossier]", "url": f"https://t.me/extrovertNerd_news_bot?start=pdf_{sid}"},
             {"text": "[Back to Story]", "callback_data": f"persp_executive_30s_{sid}_ALL_ACCESS"}
+        ],
+        [
+            {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+            {"text": "[Main Menu]", "callback_data": "menu_main"}
         ]
     ]
     return {"inline_keyboard": buttons}

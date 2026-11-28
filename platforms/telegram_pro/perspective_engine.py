@@ -184,6 +184,10 @@ def build_perspective_keyboard(story: Dict[str, Any], current_perspective: str =
         [
             {"text": "[1-Tap Share]", "url": share_deep_link},
             {"text": "[Source Wire]", "url": story.get("link") or bot_base}
+        ],
+        [
+            {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+            {"text": "[Main Menu]", "callback_data": "menu_main"}
         ]
     ]
 

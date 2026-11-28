@@ -226,17 +226,20 @@ def send_tg_photo(chat_id: Any, photo_path: str, caption: str = "", reply_markup
         return False
 
 
-def send_tg_document(chat_id: Any, doc_path: str, caption: str = "") -> bool:
-    """Sends a PDF or file document with HTML caption to Telegram."""
+def send_tg_document(chat_id: Any, doc_path: str, caption: str = "", reply_markup: Optional[Dict[str, Any]] = None) -> bool:
+    """Sends a PDF or file document with HTML caption and optional inline keyboard to Telegram."""
     token = get_bot_token()
     if not token or not os.path.exists(doc_path):
         return False
     url = f"{get_api_base()}/sendDocument"
     try:
+        data_payload = {"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"}
+        if reply_markup:
+            data_payload["reply_markup"] = json.dumps(reply_markup)
         with open(doc_path, "rb") as f:
             r = requests.post(
                 url,
-                data={"chat_id": chat_id, "caption": caption[:1020], "parse_mode": "HTML"},
+                data=data_payload,
                 files={"document": f},
                 timeout=25
             )
@@ -285,7 +288,17 @@ def answer_callback_query(callback_query_id: str, text: str = "", show_alert: bo
         pass
 
 
-def get_back_button(target: str = "menu_main") -> Dict[str, Any]:
+def get_back_button(target: str = "menu_main", include_deck: bool = True) -> Dict[str, Any]:
+    """Generates back button with optional 1-tap deck navigation."""
+    if include_deck and target == "menu_main":
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                    {"text": "[Back to Main Menu]", "callback_data": target}
+                ]
+            ]
+        }
     return {"inline_keyboard": [[{"text": "[Back to Main Menu]", "callback_data": target}]]}
 
 
@@ -418,50 +431,82 @@ def handle_on_demand_analysis(
 def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
     """Sends the welcome terminal card or routes deep links."""
     if payload_arg:
-        if payload_arg.startswith("story_"):
-            story_token = payload_arg[6:].strip()
+        p_arg = payload_arg.strip()
+        if p_arg == "deck":
+            handle_paged_top(chat_id, page=0, perspective="scan")
+            return
+        elif p_arg in ("upgrade", "vip", "pro"):
+            paywall_text = format_paywall_card("ExtrovertNerd Pro Intelligence Membership", chat_id)
+            send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+            return
+        elif p_arg in ("today", "pulse", "briefing", "morning_pulse"):
+            handle_daily_briefing(chat_id)
+            return
+        elif p_arg in ("podcast", "voice"):
+            handle_voice_podcast(chat_id)
+            return
+        elif p_arg in ("channels", "catalog"):
+            handle_channels_directory(chat_id)
+            return
+        elif p_arg.startswith("link_") or p_arg.startswith("sync_"):
+            code = p_arg.split("_", 1)[1].strip()
+            msg = (
+                f"<b>[WEB ACCOUNT SYNC CODE: <code>{html.escape(code)}</code>]</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"To bind your Telegram terminal with your web subscription, reply with:\n\n"
+                f"<code>/link_email your@email.com {html.escape(code)}</code>"
+            )
+            send_tg_message(chat_id, msg, reply_markup=get_back_button())
+            return
+        elif p_arg.startswith("story_"):
+            story_token = p_arg[6:].strip()
             handle_story_deep_dive(chat_id, story_token)
             return
-        elif payload_arg.startswith("audio_"):
-            story_token = payload_arg[6:].strip()
+        elif p_arg.startswith("audio_"):
+            story_token = p_arg[6:].strip()
             handle_audio_briefing(chat_id, story_token)
             return
-        elif payload_arg.startswith("req_day_"):
-            parts = payload_arg[8:].split("_")
+        elif p_arg.startswith("req_day_"):
+            parts = p_arg[8:].split("_")
             genre = parts[0]
             date_code = parts[1] if len(parts) > 1 else ""
             handle_on_demand_analysis(chat_id, genre, timeframe="day", date_target=date_code)
             return
-        elif payload_arg.startswith("req_month_"):
-            parts = payload_arg[10:].split("_")
+        elif p_arg.startswith("req_month_"):
+            parts = p_arg[10:].split("_")
             genre = parts[0]
             date_code = parts[1] if len(parts) > 1 else ""
+            access = check_feature_access(chat_id, "month_analysis")
+            if not access["granted"]:
+                paywall_text = format_paywall_card("30-Day Macro Sector & VC Flow Analysis", chat_id)
+                send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+                return
             handle_on_demand_analysis(chat_id, genre, timeframe="month", date_target=date_code)
             return
-        elif payload_arg.startswith("ask_"):
-            story_token = payload_arg[4:].strip()
+        elif p_arg.startswith("ask_"):
+            story_token = p_arg[4:].strip()
             story_obj = get_story_by_id(story_token)
             if story_obj:
                 menu_text = format_interrogation_menu(story_obj)
                 send_tg_message(chat_id, menu_text, reply_markup=build_interrogation_keyboard(story_token))
             return
-        elif payload_arg.startswith("pdf_"):
-            story_token = payload_arg[4:].strip()
+        elif p_arg.startswith("pdf_"):
+            story_token = p_arg[4:].strip()
             handle_story_pdf_delivery(chat_id, story_token)
             return
-        elif payload_arg.startswith("saga_"):
-            story_token = payload_arg[5:].strip()
+        elif p_arg.startswith("saga_"):
+            story_token = p_arg[5:].strip()
             saga_text = format_saga_chapter_post(story_token, chapter_idx=0)
             send_tg_message(chat_id, saga_text, reply_markup=build_saga_keyboard(story_token, chapter_idx=0))
             return
-        elif payload_arg.startswith("persp_"):
-            story_token = payload_arg[6:].strip()
+        elif p_arg.startswith("persp_"):
+            story_token = p_arg[6:].strip()
             story_obj = get_story_by_id(story_token)
             if story_obj:
                 p_text = format_perspective_post(story_obj, perspective="executive_30s")
                 send_tg_message(chat_id, p_text, reply_markup=build_perspective_keyboard(story_obj, current_perspective="executive_30s"))
             return
-        elif payload_arg == "pager" or payload_arg.startswith("pgr"):
+        elif p_arg == "pager" or p_arg.startswith("pgr"):
             access = check_feature_access(chat_id, "pager")
             if not access["granted"]:
                 paywall_text = format_paywall_card("Bespoke Signal Pager", chat_id)
@@ -503,24 +548,23 @@ def handle_story_pdf_delivery(chat_id: Any, story_token: str):
                 f"Reference ID: EN-{story_token[:12].upper()}\n"
                 "Proprietary B2B Dossier compiled autonomously by ExtrovertNerd Research Engine."
             )
-            send_tg_document(chat_id, pdf_path, caption=caption)
+            nav_kb = {
+                "inline_keyboard": [
+                    [
+                        {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                        {"text": "[Interrogate Q&A]", "callback_data": f"deep_{story_token[:12]}"}
+                    ],
+                    [
+                        {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+                    ]
+                ]
+            }
+            send_tg_document(chat_id, pdf_path, caption=caption, reply_markup=nav_kb)
+            return
         else:
-            send_tg_message(chat_id, "[-] Error: Failed to compile story PDF memorandum.")
+            send_tg_message(chat_id, "[-] Error: Failed to compile story PDF memorandum.", reply_markup=get_back_button())
     except Exception as e:
-        send_tg_message(chat_id, f"[-] Error generating PDF dossier: {e}")
-
-    stats = get_vault_stats()
-    welcome_text = (
-        f"<b>[EXTROVERTNERD TECH INTELLIGENCE TERMINAL]</b>\n\n"
-        f"Welcome, <b>{html.escape(user_first_name)}</b>.\n\n"
-        f"Autonomously indexing <b>{stats.get('total_stories', 0)} verified signals</b> across "
-        f"AI research, zero-day exploits, silicon compute, and venture capital.\n\n"
-        f"<b>[QUICK START: 3 STEPS]</b>\n"
-        f"1. Pick your lens: <code>/role engineer|founder|investor</code>\n"
-        f"2. Read today's top signal: <code>/today</code> or <b>[Top Stories Deck]</b>\n"
-        f"3. Try 1 free Q&amp;A: <code>/ask &lt;topic&gt;</code> or <code>/contrarian</code>"
-    )
-    send_tg_message(chat_id, welcome_text, reply_markup=get_main_menu_keyboard())
+        send_tg_message(chat_id, f"[-] Error generating PDF dossier: {e}", reply_markup=get_back_button())
 
 
 def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan") -> str:
@@ -835,12 +879,24 @@ def handle_audio_briefing(chat_id: Any, story_token: str):
         f"<i>ExtrovertNerd Audio Intelligence</i>"
     )
 
+    audio_kb = {
+        "inline_keyboard": [
+            [
+                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                {"text": "[Deep Dive Dossier]", "callback_data": f"deep_{str(story.get('id', ''))[:12]}"}
+            ],
+            [
+                {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+            ]
+        ]
+    }
     send_telegram_audio(
         chat_id=chat_id,
         audio_path=mp3_path,
         caption=caption,
         title=story.get("title", "Executive Briefing")[:40],
-        performer="ExtrovertNerd Tech Intelligence"
+        performer="ExtrovertNerd Tech Intelligence",
+        reply_markup=audio_kb
     )
 
 
@@ -874,12 +930,24 @@ def handle_voice_podcast(chat_id: Any):
         f"<i>ExtrovertNerd Audio Intelligence</i>"
     )
 
+    podcast_kb = {
+        "inline_keyboard": [
+            [
+                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                {"text": "[Download PDF Dossier]", "callback_data": "download_pdf"}
+            ],
+            [
+                {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+            ]
+        ]
+    }
     send_telegram_audio(
         chat_id=chat_id,
         audio_path=mp3_path,
         caption=caption,
         title=f"Daily Pulse ({date_str})",
-        performer="ExtrovertNerd Daily Intelligence"
+        performer="ExtrovertNerd Daily Intelligence",
+        reply_markup=podcast_kb
     )
 
 
@@ -1043,7 +1111,6 @@ def handle_download_pdf(chat_id: Any):
         from report_generator import generate_daily_report
         pdf_path = generate_daily_report()
         if pdf_path and os.path.exists(pdf_path):
-            url = f"{get_api_base()}/sendDocument"
             date_str = time.strftime("%Y-%m-%d")
             caption = (
                 f"<b>EXTROVERTNERD EXECUTIVE INTELLIGENCE DOSSIER</b>\n"
@@ -1051,14 +1118,23 @@ def handle_download_pdf(chat_id: Any):
                 f"Complete B2B institutional briefing compiled autonomously by the ExtrovertNerd vault.\n"
                 f"<i>ExtrovertNerd Tech Intelligence</i>"
             )
-            with open(pdf_path, "rb") as f:
-                r = requests.post(url, data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}, files={"document": f}, timeout=30)
-            if r.status_code == 200:
+            pdf_nav_kb = {
+                "inline_keyboard": [
+                    [
+                        {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                        {"text": "[Morning Pulse]", "callback_data": "menu_briefing"}
+                    ],
+                    [
+                        {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+                    ]
+                ]
+            }
+            if send_tg_document(chat_id, pdf_path, caption=caption, reply_markup=pdf_nav_kb):
                 return
     except Exception as e:
         print(f"[-] PDF compilation/delivery error: {e}")
 
-    send_tg_message(chat_id, " Failed to compile PDF dossier. Please try again shortly.", reply_markup=get_back_button())
+    send_tg_message(chat_id, "Failed to compile PDF dossier. Please try again shortly.", reply_markup=get_back_button())
 
 
 def handle_arcs(chat_id: Any):
@@ -1373,11 +1449,16 @@ def handle_story_deep_dive(chat_id: Any, story_token: str):
                 {"text": "[Visual Card]", "callback_data": f"view_card_{sid}"}
             ],
             [
+                {"text": "[Executive PDF Dossier]", "callback_data": "download_pdf"},
+                {"text": "[Interrogate Q&A]", "callback_data": f"deep_{sid}"}
+            ],
+            [
                 {"text": "[1-Tap Share]", "callback_data": f"menu_share_{sid}_0"},
                 {"text": "[Bookmark]", "callback_data": f"bmk_{sid}"}
             ],
             [
-                {"text": "[Back to Deck]", "callback_data": "page_top_0_scan"}
+                {"text": "[Back to Deck]", "callback_data": "page_top_0_scan"},
+                {"text": "[Main Menu]", "callback_data": "menu_main"}
             ]
         ]
     }
@@ -1621,7 +1702,10 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         cb_id = cb["id"]
         cb_data = cb.get("data", "")
         sender_id = cb["from"]["id"]
-        msg_id = cb.get("message", {}).get("message_id")
+        msg_obj = cb.get("message", {})
+        msg_id = msg_obj.get("message_id")
+        chat_type = msg_obj.get("chat", {}).get("type", "private")
+        is_channel_click = chat_type in ("channel", "supergroup", "group")
         answer_callback_query(cb_id)
 
         if cb_data == "noop":
@@ -1632,7 +1716,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             parts = cb_data.split("_")
             target_page = int(parts[2]) if len(parts) > 2 else 0
             perspective = parts[3] if len(parts) > 3 else "scan"
-            handle_paged_top(sender_id, page=target_page, perspective=perspective, message_id=msg_id)
+            edit_id = msg_id if not is_channel_click else None
+            handle_paged_top(sender_id, page=target_page, perspective=perspective, message_id=edit_id)
 
         # Reaction toggling: rx_{type}_{sid}_{page}_{perspective}
         elif cb_data.startswith("rx_"):
@@ -1643,13 +1728,13 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             persp = parts[4] if len(parts) > 4 else "scan"
 
             added, counts = toggle_story_reaction(story_token, sender_id, rx_type)
-            emoji_map = {"fire": " High Signal", "bulb": " Breakthrough", "hype": "[Overhype]d"}
-            rx_label = emoji_map.get(rx_type, rx_type)
-            feedback = f" You marked this story as {rx_label}!" if added else f"Removed reaction."
+            rx_labels = {"fire": "High Signal", "bulb": "Breakthrough", "hype": "Overhyped"}
+            rx_label = rx_labels.get(rx_type, rx_type)
+            feedback = f"[Signal Recorded] Marked as {rx_label} ({counts.get(rx_type, 1)})" if added else "[Reaction Removed]"
             answer_callback_query(cb_id, text=feedback, show_alert=False)
 
-            # Re-render card with updated reaction counters if in deck view
-            if msg_id:
+            # Re-render card with updated reaction counters if in private deck view
+            if msg_id and not is_channel_click:
                 handle_paged_top(sender_id, page=page_num, perspective=persp, message_id=msg_id)
 
         # Audio playback: play_audio_{sid}
@@ -1667,7 +1752,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             parts = cb_data.split("_")
             story_token = parts[2]
             page_num = int(parts[3]) if len(parts) > 3 else 0
-            handle_share_menu(sender_id, story_token, return_page=page_num, message_id=msg_id)
+            edit_id = msg_id if not is_channel_click else None
+            handle_share_menu(sender_id, story_token, return_page=page_num, message_id=edit_id)
 
         # Copy Markdown snippet: copy_md_{sid}
         elif cb_data.startswith("copy_md_"):
@@ -1678,7 +1764,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         elif cb_data.startswith("bmk_"):
             story_token = cb_data[4:]
             saved = handle_bookmark_toggle(sender_id, story_token)
-            feedback = " Saved to your bookmarks list! Use /saved to view." if saved else " Removed from your bookmarks."
+            feedback = "[Saved] Story saved to your bookmarks. Use /saved to view." if saved else "[Removed] Removed from bookmarks."
             answer_callback_query(cb_id, text=feedback, show_alert=True)
 
         # Deep dive
@@ -1702,7 +1788,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                     paywall_text = format_paywall_card("30-Day Macro Sector & VC Flow Analysis", sender_id)
                     send_tg_message(sender_id, paywall_text, reply_markup=build_paywall_keyboard(sender_id))
                     return
-            handle_on_demand_analysis(sender_id, genre, timeframe=timeframe, message_id=msg_id)
+            edit_id = msg_id if not is_channel_click else None
+            handle_on_demand_analysis(sender_id, genre, timeframe=timeframe, message_id=edit_id)
         elif cb_data == "menu_briefing":
             handle_daily_briefing(sender_id)
         elif cb_data == "menu_podcast":
@@ -1748,7 +1835,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             if story_obj:
                 p_text = format_perspective_post(story_obj, perspective=persp_mode, channel_key=ch_key)
                 p_kb = build_perspective_keyboard(story_obj, current_perspective=persp_mode, channel_key=ch_key)
-                if msg_id:
+                if msg_id and not is_channel_click:
                     edit_tg_message(sender_id, msg_id, p_text, reply_markup=p_kb)
                 else:
                     send_tg_message(sender_id, p_text, reply_markup=p_kb)
@@ -1758,7 +1845,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             vote_t = "signal" if len(parts) > 1 and parts[1] == "sig" else "overhype"
             sid_token = parts[2] if len(parts) > 2 else ""
             c_stats = cast_conviction_vote(sid_token, sender_id, vote_t)
-            answer_callback_query(cb_id, text=f"[Vote Recorded] {c_stats['signal_pct']}% Signal!", show_alert=False)
+            answer_callback_query(cb_id, text=f"[Vote Recorded] {c_stats['signal_pct']}% Signal Consensus", show_alert=False)
 
         elif cb_data.startswith("saga_"):
             parts = cb_data.split("_")
@@ -1766,7 +1853,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             c_idx = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
             saga_text = format_saga_chapter_post(sid_token, chapter_idx=c_idx)
             saga_kb = build_saga_keyboard(sid_token, chapter_idx=c_idx)
-            if msg_id:
+            if msg_id and not is_channel_click:
                 edit_tg_message(sender_id, msg_id, saga_text, reply_markup=saga_kb)
             else:
                 send_tg_message(sender_id, saga_text, reply_markup=saga_kb)
@@ -1797,7 +1884,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 toggle_pager_filter(sender_id, setting_k)
                 p_menu = format_pager_menu(sender_id)
                 p_kb = build_pager_keyboard(sender_id)
-                if msg_id:
+                if msg_id and not is_channel_click:
                     edit_tg_message(sender_id, msg_id, p_menu, reply_markup=p_kb)
                 else:
                     send_tg_message(sender_id, p_menu, reply_markup=p_kb)

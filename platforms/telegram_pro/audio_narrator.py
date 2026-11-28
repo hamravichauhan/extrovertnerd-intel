@@ -248,7 +248,8 @@ def send_telegram_audio(
     audio_path: str,
     caption: str = "",
     title: str = "ExtrovertNerd Audio Briefing",
-    performer: str = "ExtrovertNerd Tech Intelligence"
+    performer: str = "ExtrovertNerd Tech Intelligence",
+    reply_markup: Optional[Dict[str, Any]] = None
 ) -> bool:
     """Dispatches an audio file as a music track / podcast episode to Telegram."""
     token = get_bot_token()
@@ -256,16 +257,19 @@ def send_telegram_audio(
         return False
     url = f"{TELEGRAM_API_BASE}{token}/sendAudio"
     try:
+        data_payload = {
+            "chat_id": chat_id,
+            "caption": caption[:1020],
+            "title": title,
+            "performer": performer,
+            "parse_mode": "HTML"
+        }
+        if reply_markup:
+            data_payload["reply_markup"] = json.dumps(reply_markup)
         with open(audio_path, "rb") as f:
             res = requests.post(
                 url,
-                data={
-                    "chat_id": chat_id,
-                    "caption": caption[:1020],
-                    "title": title,
-                    "performer": performer,
-                    "parse_mode": "HTML"
-                },
+                data=data_payload,
                 files={"audio": f},
                 timeout=25
             )
