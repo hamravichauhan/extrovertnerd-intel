@@ -574,11 +574,13 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
      - 'deep':  Technical Architecture & Deep Teardown
      - 'mkt':   Market, VC Valuations & Competitive Impact
     """
+    from morning_pulse_engine import get_clean_publisher_name
     title = html.escape(story.get("title", ""))
-    cat = story.get("category", "Technology")
+    cat = story.get("sector_label") or story.get("category", "Technology")
     score = story.get("virality_score", 95)
-    source = html.escape(story.get("source", "Verified Wire"))
     link = story.get("link") or "https://t.me/extrovertNerd_news_bot"
+    publisher = get_clean_publisher_name(story.get("source", ""), link)
+    source = f"<a href='{link}'>{html.escape(publisher)}</a>"
     summary = story.get("summary", "")
     why = story.get("why_it_matters", "")
 
@@ -704,14 +706,8 @@ def handle_paged_top(
     Renders an interactive multi-perspective paginated briefing reader.
     Allows users to flip through top stories like a mobile slide deck and switch vantage points in-place.
     """
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT * FROM stories
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
-    """)
-    rows = cur.fetchall()
-    conn.close()
+    from morning_pulse_engine import get_balanced_pulse_stories
+    rows = get_balanced_pulse_stories(limit=5)
 
     if not rows:
         send_tg_message(chat_id, "No stories currently in vault.", reply_markup=get_back_button())
@@ -747,6 +743,7 @@ def handle_paged_top(
         tag = f"• {label} •" if is_active else label
         return {"text": tag, "callback_data": f"page_top_{page}_{p_key}"}
 
+    # Clean Executive Navigation Keyboard (3 rows, zero clutter)
     nav_keyboard = {
         "inline_keyboard": [
             # Row 1: Perspective Switcher
@@ -755,27 +752,15 @@ def handle_paged_top(
                 p_btn("deep", "[Deep Dive]"),
                 p_btn("mkt", "[Market & VC]")
             ],
-            # Row 2: Live Community Reactions
+            # Row 2: Flip Deck Navigation
             [
-                {"text": f"[Signal] ({rx['fire']})", "callback_data": f"rx_fire_{sid[:12]}_{page}_{perspective}"},
-                {"text": f"[Innovation] ({rx['bulb']})", "callback_data": f"rx_bulb_{sid[:12]}_{page}_{perspective}"},
-                {"text": f"[Overhype] ({rx['hype']})", "callback_data": f"rx_hype_{sid[:12]}_{page}_{perspective}"}
+                {"text": "[< Prev]", "callback_data": f"page_top_{prev_idx}_{perspective}"},
+                {"text": f"[{page + 1} of {total}]", "callback_data": "noop"},
+                {"text": "[Next >]", "callback_data": f"page_top_{next_idx}_{perspective}"}
             ],
-            # Row 3: Flip Deck Navigation
+            # Row 3: Audio & Executive Hub
             [
-                {"text": "[Prev]", "callback_data": f"page_top_{prev_idx}_{perspective}"},
-                {"text": f"{page + 1} of {total}", "callback_data": "noop"},
-                {"text": "[Next]", "callback_data": f"page_top_{next_idx}_{perspective}"}
-            ],
-            # Row 4: Multimedia & Sharing
-            [
-                {"text": "[Audio 45s]", "callback_data": f"play_audio_{sid[:12]}"},
-                {"text": "[Visual Card]", "callback_data": f"view_card_{sid[:12]}"},
-                {"text": "[1-Tap Share]", "callback_data": f"menu_share_{sid[:12]}_{page}"},
-                {"text": "[Bookmark]", "callback_data": f"bmk_{sid[:12]}"}
-            ],
-            # Row 5: Navigation
-            [
+                {"text": "[Listen Audio]", "callback_data": f"play_audio_{sid[:12]}"},
                 {"text": "[Morning Pulse]", "callback_data": "menu_briefing"},
                 {"text": "[Main Menu]", "callback_data": "menu_main"}
             ]
@@ -794,62 +779,73 @@ def handle_top10(chat_id: Any):
 
 
 def handle_daily_briefing(chat_id: Any):
-    """Renders the executive morning round-up digest with anchor buttons."""
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT * FROM stories
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
-    """)
-    rows = cur.fetchall()
-    conn.close()
+    """Renders the executive morning round-up digest with 5 balanced sectors and minimal de-cluttered buttons."""
+    from morning_pulse_engine import get_balanced_pulse_stories, get_clean_publisher_name
+    rows = get_balanced_pulse_stories(limit=5)
 
     date_str = time.strftime("%A, %d %B %Y", time.gmtime())
     msg = (
-        f"<b>EXTROVERTNERD MORNING PULSE</b>\n"
-        f"<i>{date_str}</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        f"Here are today's top 5 high-signal technology breakthroughs indexed by our autonomous vault:\n\n"
+        f"<b>[EXTROVERTNERD MORNING PULSE]</b>\n"
+        f"<i>{date_str} &nbsp;|&nbsp; Morning Executive Briefing</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>5 Core Verticals. 5 Verified Breakthroughs. Zero Noise.</i>\n\n"
     )
 
-    buttons = []
-    num_tags = ["[1]", "[2]", "[3]", "[4]", "[5]"]
+    num_tags = ["[01]", "[02]", "[03]", "[04]", "[05]"]
+    u_role = "general"
     try:
         u_role = get_user_role(int(chat_id))
     except Exception:
         u_role = "general"
 
     for idx, r in enumerate(rows):
-        tag = num_tags[idx] if idx < len(num_tags) else f"[{idx+1}]"
-        cat = r["category"]
+        tag = num_tags[idx] if idx < len(num_tags) else f"[{idx+1:02d}]"
+        sector_label = r.get("sector_label") or r.get("category", "Technology")
         title = html.escape(r["title"])
         score = r["virality_score"]
+        link = r.get("link") or "https://t.me/extrovertNerd_news_bot"
+        publisher = get_clean_publisher_name(r.get("source", ""), link)
+        source_anchor = f"<a href='{link}'>{html.escape(publisher)}</a>"
 
-        msg += f"{tag} <b>[{cat}]</b>\n"
+        msg += f"<b>{tag} [{sector_label.upper()}]</b>\n"
         msg += f"<b>{title}</b>\n"
-        if r["metrics"]:
+        if r.get("summary"):
+            clean_summary = r["summary"].rstrip(" .…")
+            msg += f"   └ <i>{html.escape(clean_summary)}</i>\n"
+
+        if r.get("metrics"):
             try:
                 m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
                 if m_list:
-                    msg += f"    <code>{', '.join(m_list[:3])}</code>\n"
+                    clean_m = [f"<code>{html.escape(str(m))}</code>" for m in m_list[:3]]
+                    msg += f"   [Metrics: {' &nbsp;•&nbsp; '.join(clean_m)}]\n"
             except Exception:
                 pass
+
         if u_role and u_role != "general":
-            msg += f"   <i>{html.escape(format_role_takeaway(dict(r), u_role)[:140])}</i>\n"
-        msg += f"   <i>Signal: {score}/100 | {r['source']}</i>\n\n"
+            msg += f"   <i>Role Takeaway: {html.escape(format_role_takeaway(dict(r), u_role)[:140])}</i>\n"
 
-        buttons.append([{"text": f"{tag} Read: {title[:32]}...", "callback_data": f"page_top_{idx}_scan"}])
+        msg += f"   <i>Signal: {score}/100 &nbsp;|&nbsp; Source: {source_anchor}</i>\n\n"
 
-    buttons.append([
-        {"text": "[Flip Through Deck]", "callback_data": "page_top_0_scan"},
-        {"text": "[Podcast]", "callback_data": "menu_podcast"}
-    ])
-    buttons.append([
-        {"text": "[Download PDF Dossier]", "callback_data": "download_pdf"},
-        {"text": "[Main Menu]", "callback_data": "menu_main"}
-    ])
+    msg += (
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "<i>[Executive Actions] Read stories in the interactive deck or listen to the 60s podcast below:</i>"
+    )
 
-    send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
+    clean_keyboard = {
+        "inline_keyboard": [
+            [
+                {"text": "[Read Stories Deck]", "callback_data": "page_top_0_scan"},
+                {"text": "[Listen Podcast (60s)]", "callback_data": "menu_podcast"}
+            ],
+            [
+                {"text": "[Download PDF Dossier]", "callback_data": "download_pdf"},
+                {"text": "[Main Menu]", "callback_data": "menu_main"}
+            ]
+        ]
+    }
+
+    send_tg_message(chat_id, msg, reply_markup=clean_keyboard)
 
 
 def handle_audio_briefing(chat_id: Any, story_token: str):
@@ -901,15 +897,9 @@ def handle_audio_briefing(chat_id: Any, story_token: str):
 
 
 def handle_voice_podcast(chat_id: Any):
-    """Synthesizes and delivers daily executive podcast for Top 5 stories."""
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT * FROM stories
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT 5
-    """)
-    rows = [dict(r) for r in cur.fetchall()]
-    conn.close()
+    """Synthesizes and delivers daily executive podcast for 5 balanced sector stories."""
+    from morning_pulse_engine import get_balanced_pulse_stories
+    rows = get_balanced_pulse_stories(limit=5)
 
     if not rows:
         send_tg_message(chat_id, "No stories in vault to compile podcast.", reply_markup=get_back_button())
@@ -924,20 +914,21 @@ def handle_voice_podcast(chat_id: Any):
 
     date_str = time.strftime("%A, %d %b %Y", time.gmtime())
     caption = (
-        f"<b>EXTROVERTNERD DAILY PODCAST</b>\n"
-        f"<i>{date_str}</i>\n\n"
-        f"Executive spoken summary of today's top breakthrough technology milestones across AI, CVEs, and infrastructure.\n\n"
+        f"<b>[EXTROVERTNERD MORNING PULSE PODCAST]</b>\n"
+        f"<i>{date_str} &nbsp;|&nbsp; 60-Second Audio Intelligence</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Executive spoken summary of today's top 5 sector breakthroughs across AI, Cybersecurity, Startups, Cloud, and DeepTech.</i>\n\n"
         f"<i>ExtrovertNerd Audio Intelligence</i>"
     )
 
     podcast_kb = {
         "inline_keyboard": [
             [
-                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},
+                {"text": "[Read Stories Deck]", "callback_data": "page_top_0_scan"},
                 {"text": "[Download PDF Dossier]", "callback_data": "download_pdf"}
             ],
             [
-                {"text": "[Back to Main Menu]", "callback_data": "menu_main"}
+                {"text": "[Main Menu]", "callback_data": "menu_main"}
             ]
         ]
     }
@@ -945,7 +936,7 @@ def handle_voice_podcast(chat_id: Any):
         chat_id=chat_id,
         audio_path=mp3_path,
         caption=caption,
-        title=f"Daily Pulse ({date_str})",
+        title=f"ExtrovertNerd Morning Pulse ({date_str})",
         performer="ExtrovertNerd Daily Intelligence",
         reply_markup=podcast_kb
     )
@@ -1469,6 +1460,7 @@ def register_bot_commands():
         return
     commands = [
         {"command": "start", "description": "Open ExtrovertNerd Intelligence Terminal"},
+        {"command": "pulse", "description": "Daily Morning Pulse briefing (5 balanced sectors)"},
         {"command": "today", "description": "Daily Morning Pulse briefing"},
         {"command": "top", "description": "Interactive Top Stories deck"},
         {"command": "search", "description": "Search intelligence vault"},
@@ -2011,9 +2003,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             parts = text.split(maxsplit=1)
             arg = parts[1] if len(parts) > 1 else ""
             handle_start(chat_id, user_first, payload_arg=arg)
-        elif text.startswith("/today") or text.startswith("/briefing") or text.startswith("/morning_pulse"):
+        elif text.startswith("/today") or text.startswith("/pulse") or text.startswith("/briefing") or text.startswith("/morning_pulse"):
             handle_daily_briefing(chat_id)
-        elif text.startswith("/pulse") or text.startswith("/dispatch"):
+        elif text.startswith("/dispatch") or text.startswith("/broadcast"):
             send_tg_message(chat_id, "<b>[TRIGGERING BROADCAST DISPATCH]</b>\n<i>Compiling verified milestones, audio podcast, and PDF dossier for the channel...</i>")
             try:
                 from autonomous_engine import check_and_dispatch_scheduled_editions

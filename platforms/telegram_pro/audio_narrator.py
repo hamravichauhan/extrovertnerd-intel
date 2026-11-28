@@ -210,22 +210,30 @@ def synthesize_story_audio(story: Dict[str, Any], output_path: Optional[str] = N
 
 def synthesize_daily_briefing_audio(stories: List[Dict[str, Any]], output_path: Optional[str] = None) -> Optional[str]:
     """
-    Synthesizes a 60-90 second daily morning executive podcast covering top breakthroughs.
-    Returns path to MP3 file or None.
+    Synthesizes a 60-90 second daily morning executive podcast covering top breakthroughs across 5 sectors.
+    Returns path to MP3 file or None. Caches the daily MP3 file to prevent re-synthesis overhead.
     """
     if not stories:
         return None
 
+    if not output_path:
+        import time
+        date_stamp = time.strftime("%Y%m%d")
+        output_path = os.path.join(AUDIO_DIR, f"daily_pulse_{date_stamp}.mp3")
+
+    if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
+        return output_path
+
     script_parts = [
         "Good morning. Welcome to the ExtrovertNerd Daily Tech Intelligence Briefing. "
-        "Here are today's top verified breakthroughs across artificial intelligence, cybersecurity, and deep infrastructure."
+        "Here are today's top verified breakthroughs across artificial intelligence, cybersecurity, startups, and deep infrastructure."
     ]
 
-    for idx, s in enumerate(stories[:4]):
+    for idx, s in enumerate(stories[:5]):
+        sector = clean_for_speech(s.get("sector_label") or s.get("category", "Technology"))
         title = clean_for_speech(s.get("title", ""))
-        cat = clean_for_speech(s.get("category", "Technology"))
         summary = clean_for_speech(s.get("summary", ""))
-        script_parts.append(f"Story number {idx + 1}, in {cat}: {title}. {summary}.")
+        script_parts.append(f"Story number {idx + 1}, in {sector}: {title}. {summary}.")
 
     script_parts.append(
         "This concludes your ExtrovertNerd executive briefing. "
@@ -233,12 +241,6 @@ def synthesize_daily_briefing_audio(stories: List[Dict[str, Any]], output_path: 
     )
 
     full_script = " ".join(script_parts)
-
-    if not output_path:
-        import time
-        date_stamp = time.strftime("%Y%m%d")
-        output_path = os.path.join(AUDIO_DIR, f"daily_pulse_{date_stamp}.mp3")
-
     success = generate_audio_file(full_script, output_path)
     return output_path if success else None
 

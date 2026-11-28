@@ -20,6 +20,7 @@ import time
 import html
 import json
 import sqlite3
+import urllib.parse
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 from dotenv import load_dotenv
@@ -32,6 +33,124 @@ from platforms.telegram_pro.config import NICHE_CATALOG
 from platforms.telegram_pro.dispatcher import send_telegram_alert, send_telegram_document
 from platforms.telegram_pro.audio_narrator import synthesize_daily_briefing_audio, send_telegram_audio
 from report_generator import generate_daily_report
+
+KNOWN_OUTLETS = {
+    "techcrunch.com": "TechCrunch",
+    "venturebeat.com": "VentureBeat",
+    "arstechnica.com": "Ars Technica",
+    "theverge.com": "The Verge",
+    "spacenews.com": "SpaceNews",
+    "sciencedaily.com": "ScienceDaily",
+    "reuters.com": "Reuters",
+    "bloomberg.com": "Bloomberg",
+    "wsj.com": "Wall Street Journal",
+    "ft.com": "Financial Times",
+    "github.com": "GitHub Trending",
+    "arxiv.org": "arXiv Research",
+    "huggingface.co": "Hugging Face",
+    "news.ycombinator.com": "Hacker News",
+    "coindesk.com": "CoinDesk",
+    "electrek.co": "Electrek",
+    "techinasia.com": "Tech in Asia",
+    "nature.com": "Nature",
+    "technologyreview.com": "MIT Tech Review",
+    "bleepingcomputer.com": "BleepingComputer",
+    "krebsonsecurity.com": "KrebsOnSecurity",
+    "darkreading.com": "Dark Reading",
+    "zdnet.com": "ZDNet",
+    "wired.com": "Wired"
+}
+
+
+def get_clean_publisher_name(raw_source: str, link: str = "") -> str:
+    """
+    Resolves human-readable, verified publication name from URL domain or raw source string.
+    Removes internal RSS directory tags like 'Startups' or 'AI News & Artificial Intelligence'.
+    """
+    if link:
+        try:
+            netloc = urllib.parse.urlparse(link).netloc.lower().replace("www.", "")
+            for domain, brand in KNOWN_OUTLETS.items():
+                if domain in netloc:
+                    return brand
+            if netloc:
+                parts = netloc.split(".")
+                if len(parts) >= 2:
+                    return parts[-2].capitalize()
+                return netloc.capitalize()
+        except Exception:
+            pass
+
+    generic_tags = {
+        "startups", "ai news & artificial intelligence", "tech & web culture",
+        "feed", "wire", "news", "technology", "rss"
+    }
+    cleaned = (raw_source or "").strip()
+    if cleaned.lower() in generic_tags or not cleaned:
+        return "Verified Tech Wire"
+    return cleaned
+
+
+def get_balanced_pulse_stories(limit: int = 5) -> List[Dict[str, Any]]:
+    """
+    Pulls exactly ONE verified breakthrough signal from each of the 5 core sectors:
+    1. AI & Foundation Models
+    2. Cybersecurity & Zero-Days
+    3. Startups & Venture Capital
+    4. Dev, Cloud & Systems Infrastructure
+    5. DeepTech, Quantum & Space
+    Falls back gracefully if any sector has no items in the current cycle.
+    """
+    conn = get_db_connection()
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+
+    sectors = [
+        ("AI & Foundation Models", ["ai", "model", "neural", "llm", "gpt", "anthropic", "openai", "inference"]),
+        ("Cybersecurity & Zero-Days", ["security", "hack", "exploit", "cve", "cyber", "vulnerability", "malware"]),
+        ("Startups & Venture Capital", ["startup", "raises", "funding", "round", "valuation", "seed", "series", "venture", "acquisition", "m&a"]),
+        ("Dev & Cloud Infrastructure", ["dev", "cloud", "linux", "database", "infrastructure", "kubernetes", "api", "compiler", "silicon", "chip", "hardware"]),
+        ("DeepTech, Quantum & Space", ["space", "quantum", "orbit", "nasa", "satellite", "physics", "robot", "energy", "clean"])
+    ]
+
+    selected: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    for sector_name, keywords in sectors:
+        clause = " OR ".join(["LOWER(category) LIKE ? OR LOWER(title) LIKE ?" for _ in keywords])
+        params = []
+        for k in keywords:
+            params.extend([f"%{k}%", f"%{k}%"])
+        query = f"SELECT * FROM stories WHERE ({clause}) ORDER BY virality_score DESC, harvested_at DESC LIMIT 15"
+        cur.execute(query, params)
+        rows = cur.fetchall()
+        chosen = None
+        for r in rows:
+            if r["id"] not in seen_ids:
+                chosen = dict(r)
+                chosen["sector_label"] = sector_name
+                seen_ids.add(r["id"])
+                break
+        if chosen:
+            selected.append(chosen)
+
+    # Fill up to limit with top general stories if any sector was empty
+    if len(selected) < limit:
+        cur.execute("""
+            SELECT * FROM stories
+            ORDER BY virality_score DESC, harvested_at DESC LIMIT 20
+        """)
+        for r in cur.fetchall():
+            if r["id"] not in seen_ids:
+                d = dict(r)
+                d["sector_label"] = d.get("category", "General Tech")
+                selected.append(d)
+                seen_ids.add(r["id"])
+                if len(selected) >= limit:
+                    break
+
+    conn.close()
+    return selected[:limit]
 
 DAILY_EDITIONS = {
     "MORNING_PULSE": {
@@ -181,11 +300,14 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
     for idx, s in enumerate(stories[:5]):
         num_str = f"[{idx+1:02d}]"
         title = html.escape(s.get("title", ""))
-        cat = s.get("category", "Tech")
+        sector_name = s.get("sector_label") or s.get("category", "Tech")
         score = s.get("virality_score", 95)
         summary = s.get("summary", "")
+        link = s.get("link") or s.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
+        publisher = get_clean_publisher_name(s.get("source", ""), link)
+        source_anchor = f"<a href='{link}'>{html.escape(publisher)}</a>"
 
-        msg += f"<b>{num_str} [{cat.upper()}]</b>\n"
+        msg += f"<b>{num_str} [{sector_name.upper()}]</b>\n"
         msg += f"<b>{title}</b>\n"
         if summary:
             clean_summary = summary.rstrip(" .…")
@@ -201,7 +323,7 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
             clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:3]]
             msg += f"   [Metrics: {' &nbsp;•&nbsp; '.join(clean_m)}]\n"
 
-        msg += f"   <i>Signal: {score}/100 | Source: {s.get('source', 'Wire')}</i>\n\n"
+        msg += f"   <i>Signal: {score}/100 &nbsp;|&nbsp; Source: {source_anchor}</i>\n\n"
 
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
     msg += "<b>WHAT TO WATCH IN THIS CYCLE:</b>\n"
@@ -229,7 +351,7 @@ def dispatch_scheduled_edition(
     Executes the complete Scheduled Edition dispatch workflow:
     1. Resolves edition slot (Morning, Midday, Evening, Nightly)
     2. Checks deduplication ledger so each slot fires only once per day
-    3. Fetches top stories from the permanent vault
+    3. Fetches 5 balanced sector stories from the permanent vault
     4. Dispatches zero-emoji front page alert with interactive keyboard
     5. Synthesizes and dispatches 60-second executive audio briefing podcast
     6. Compiles and dispatches institutional B2B PDF dossier
@@ -254,15 +376,7 @@ def dispatch_scheduled_edition(
         print(f"[*] [Scheduled Edition] {resolved_slot} already dispatched for {today_str} to {channel_id}. Skipping.")
         return {"success": True, "skipped": True, "reason": "Already dispatched today"}
 
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT * FROM stories
-        ORDER BY virality_score DESC, harvested_at DESC LIMIT 6
-    """)
-    rows = [dict(r) for r in cur.fetchall()]
-    conn.close()
-
+    rows = get_balanced_pulse_stories(limit=5)
     if not rows:
         print("[-] [Scheduled Edition] No stories available in vault to build edition.")
         return {"success": False, "error": "Empty vault"}
@@ -277,7 +391,7 @@ def dispatch_scheduled_edition(
         "inline_keyboard": [
             [
                 {"text": "[Open Interactive Terminal]", "url": "https://t.me/extrovertNerd_news_bot?start=deck"},
-                {"text": "[Deep Dive Dossier]", "url": "https://t.me/extrovertNerd_news_bot"}
+                {"text": "[Listen Audio Podcast]", "url": "https://t.me/extrovertNerd_news_bot?start=podcast"}
             ]
         ]
     }

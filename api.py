@@ -14,6 +14,7 @@ import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
+import requests
 import stripe
 from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
