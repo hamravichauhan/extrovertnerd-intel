@@ -154,7 +154,7 @@ async def lifespan(_app: FastAPI):
         def _start_autonomous_daemon():
             time.sleep(5)  # Brief warmup to allow uvicorn worker to begin serving
             try:
-                from autonomous_engine import AutonomousIntelligenceDaemon, check_and_dispatch_scheduled_editions
+                from autonomous_engine import AutonomousDaemon, check_and_dispatch_scheduled_editions
                 print("[LIFESPAN] Checking pending scheduled editions on startup...")
                 try:
                     check_and_dispatch_scheduled_editions(dry_run=False)
@@ -163,13 +163,13 @@ async def lifespan(_app: FastAPI):
 
                 interval_mins = int(os.getenv("AUTONOMOUS_INTERVAL", "60"))
                 print(f"[LIFESPAN] Starting ExtrovertNerd 24/7 Autonomous Intelligence Daemon (every {interval_mins}m)...")
-                daemon = AutonomousIntelligenceDaemon(
+                daemon = AutonomousDaemon(
                     interval_minutes=interval_mins,
                     genre="ALL",
                     min_score=50,
                     max_per_channel=3
                 )
-                daemon.start(run_immediately=False)
+                daemon.start(run_immediately=True)
             except Exception as e:
                 print(f"[LIFESPAN] Autonomous Daemon notice: {e}")
         threading.Thread(target=_start_autonomous_daemon, daemon=True).start()

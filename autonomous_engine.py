@@ -323,8 +323,13 @@ class AutonomousDaemon:
         self.running = False
         self.cycle_count = 0
 
-        signal.signal(signal.SIGINT, self._shutdown)
-        signal.signal(signal.SIGTERM, self._shutdown)
+        # Only register OS signals if running on the main interpreter thread
+        try:
+            if threading.current_thread() is threading.main_thread():
+                signal.signal(signal.SIGINT, self._shutdown)
+                signal.signal(signal.SIGTERM, self._shutdown)
+        except Exception:
+            pass
 
     def _shutdown(self, signum, frame):
         sig_name = signal.Signals(signum).name
@@ -417,3 +422,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Backward-compatibility alias
+AutonomousIntelligenceDaemon = AutonomousDaemon
