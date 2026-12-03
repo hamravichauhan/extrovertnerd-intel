@@ -44,6 +44,58 @@ HEALTH_FILE = os.path.join(DATA_DIR, "health_status.json")
 MAINSTREAM_SOURCES = ("techcrunch", "reuters", "bloomberg", "wired", "verge", "arstechnica", "cnbc", "ft")
 
 
+def prune_old_media_assets(days: int = 10) -> Dict[str, int]:
+    """
+    Deletes local image/audio/PDF files older than `days` days while keeping
+    100% of story text, metrics, quotes, and source URLs in tech_vault.db.
+    """
+    from config import BASE_DIR, DOWNLOAD_DIR, DATA_DIR
+    cutoff = time.time() - (days * 86400)
+    target_dirs = [
+        DOWNLOAD_DIR,
+        os.path.join(BASE_DIR, "instagram_posts"),
+        os.path.join(BASE_DIR, "static", "audio"),
+        os.path.join(DATA_DIR, "exports", "b2b_reports"),
+        os.path.join(DATA_DIR, "exports", "linkedin"),
+    ]
+    files_deleted = 0
+    for d in target_dirs:
+        if not os.path.isdir(d):
+            continue
+        for fname in os.listdir(d):
+            fpath = os.path.join(d, fname)
+            if not os.path.isfile(fpath):
+                continue
+            try:
+                if os.path.getmtime(fpath) < cutoff:
+                    os.remove(fpath)
+                    files_deleted += 1
+            except Exception:
+                pass
+
+    rows_cleared = 0
+    try:
+        from vault import get_db_connection
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute(
+            """
+            UPDATE stories
+            SET image_path = NULL
+            WHERE image_path IS NOT NULL
+              AND harvested_at < datetime('now', ?)
+            """,
+            (f"-{int(days)} days",),
+        )
+        rows_cleared = cur.rowcount or 0
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+    return {"files_deleted": files_deleted, "rows_cleared": rows_cleared}
+
+
 def notify_admin_failure(error_msg: str) -> None:
     """Sends a zero-emoji failure alert to Telegram Admin or Slack when an autonomous cycle fails."""
     alert_text = f"[EXTROVERTNERD ENGINE ALERT]\nAutonomous cycle failed:\n{error_msg}"
@@ -314,6 +366,14 @@ def run_autonomous_cycle(
                 stats["webhooks_delivered"] = wh_res.get("delivered", 0)
             except Exception as w_err:
                 print(f"    [Webhook Notice] {w_err}")
+
+            try:
+                pruned = prune_old_media_assets(days=10)
+                stats["media_pruned"] = pruned.get("files_deleted", 0)
+                if pruned.get("files_deleted", 0) > 0:
+                    print(f"    [Storage Hygiene] Removed {pruned['files_deleted']} image/export files older than 10 days (stories preserved in vault).")
+            except Exception as p_err:
+                print(f"    [Storage Hygiene Notice] {p_err}")
 
         stats["status"] = "SUCCESS"
         stats["duration_seconds"] = round(time.time() - start_time, 2)
