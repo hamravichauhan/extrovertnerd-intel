@@ -206,7 +206,6 @@ def dispatch_public_scheduled_edition(slot_code: str, dry_run: bool = False, for
     kb = {
         "inline_keyboard": [[
             {"text": "[Open Full Deck in Bot]", "url": "https://t.me/extrovertNerd_news_bot?start=deck"},
-            {"text": "[Listen 60s Podcast]", "url": "https://t.me/extrovertNerd_news_bot?start=podcast"},
         ]]
     }
 
