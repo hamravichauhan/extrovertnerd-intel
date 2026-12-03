@@ -207,7 +207,7 @@ def fetch_news_by_genre(genre_key="ALL"):
     if not target_urls or genre_key == "ALL":
         target_urls = []
         for feeds in GENRE_FEEDS.values():
-            target_urls.extend(feeds[:2])
+            target_urls.extend(feeds[:4])
 
     all_stories = []
     # 6 workers to stay well within cloud 512MB RAM limits

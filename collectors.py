@@ -237,33 +237,113 @@ def fetch_huggingface_papers(limit: int = 10) -> List[Dict[str, Any]]:
     return papers
 
 
-def fetch_arxiv_ai(limit: int = 8) -> List[Dict[str, Any]]:
-    """Fetches the latest preprints from arXiv Computer Science & AI."""
+def fetch_arxiv_ai(limit: int = 10) -> List[Dict[str, Any]]:
+    """Fetches the latest preprints from arXiv cs.AI, cs.LG, and cs.CR."""
     breakthroughs = []
-    try:
-        feed = feedparser.parse("https://rss.arxiv.org/rss/cs.AI")
-        for entry in feed.entries[:limit]:
-            raw_title = entry.get("title", "").strip()
-            cleaned_title = html.unescape(re.sub(r'^(cs\.[A-Za-z]+:\s*)+', '', raw_title).strip())
-            summary = html.unescape(clean_summary_text(entry.get("summary", ""), max_words=30))
-            link = entry.get("link", "")
-            uid = get_deterministic_id(link or cleaned_title)
+    endpoints = [
+        ("https://rss.arxiv.org/rss/cs.AI", "AI & Innovation", 4),
+        ("https://rss.arxiv.org/rss/cs.LG", "AI & Innovation", 3),
+        ("https://rss.arxiv.org/rss/cs.CR", "Cybersecurity", 3),
+    ]
+    for url, cat, per_feed in endpoints:
+        if len(breakthroughs) >= limit:
+            break
+        try:
+            resp = requests.get(url, headers=REALISTIC_HEADERS, timeout=5)
+            if resp.status_code != 200:
+                continue
+            feed = feedparser.parse(resp.content)
+            for entry in feed.entries[:per_feed]:
+                raw_title = entry.get("title", "").strip()
+                cleaned_title = html.unescape(re.sub(r'^(cs\.[A-Za-z]+:\s*)+', '', raw_title).strip())
+                summary = html.unescape(clean_summary_text(entry.get("summary", ""), max_words=30))
+                link = entry.get("link", "")
+                uid = get_deterministic_id(link or cleaned_title)
 
-            breakthroughs.append({
-                "id": f"arxiv_{uid}",
-                "title": f"arXiv: {cleaned_title}",
-                "summary": summary,
-                "link": link,
-                "source": "arXiv AI Labs",
-                "category": "AI & Innovation",
-                "score": 75,
-                "image_url": None,
-                "image_path": None,
-                "why_it_matters": "Fundamental algorithmic research fresh from arXiv preprint labs."
-            })
+                breakthroughs.append({
+                    "id": f"arxiv_{uid}",
+                    "title": f"arXiv: {cleaned_title}",
+                    "summary": summary,
+                    "link": link,
+                    "source": "arXiv Labs",
+                    "category": cat,
+                    "score": 76,
+                    "image_url": None,
+                    "image_path": None,
+                    "why_it_matters": "Fundamental algorithmic or security research fresh from arXiv preprints."
+                })
+        except Exception as e:
+            print(f"[-] arXiv fetch error ({url}): {e}")
+    return breakthroughs[:limit]
+
+
+def fetch_cisa_kev(limit: int = 6) -> List[Dict[str, Any]]:
+    """Fetches actively exploited zero-day vulnerabilities from the CISA KEV catalog."""
+    alerts = []
+    try:
+        url = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+        res = requests.get(url, headers=REALISTIC_HEADERS, timeout=6)
+        if res.status_code == 200:
+            vulns = res.json().get("vulnerabilities", [])
+            vulns.sort(key=lambda v: v.get("dateAdded", ""), reverse=True)
+            for v in vulns[:limit]:
+                cve = v.get("cveID", "").strip()
+                vendor = v.get("vendorProject", "").strip()
+                product = v.get("product", "").strip()
+                name = v.get("vulnerabilityName", "").strip()
+                action = v.get("requiredAction", "").strip()
+                due = v.get("dueDate", "").strip()
+                if not cve:
+                    continue
+                alerts.append({
+                    "id": f"cisa_{cve.lower()}",
+                    "title": f"CISA KEV {cve}: {vendor} {product} — {name}",
+                    "summary": f"{v.get('shortDescription', '')} Required action: {action} (due {due}).".strip(),
+                    "link": f"https://nvd.nist.gov/vuln/detail/{cve}",
+                    "source": "CISA KEV",
+                    "category": "Cybersecurity",
+                    "score": 92,
+                    "image_url": None,
+                    "image_path": None,
+                    "why_it_matters": "Confirmed active exploitation in the wild; immediate enterprise patching required."
+                })
     except Exception as e:
-        print(f"[-] arXiv fetch error: {e}")
-    return breakthroughs
+        print(f"[-] CISA KEV fetch error: {e}")
+    return alerts
+
+
+def fetch_github_trending_repos(limit: int = 6) -> List[Dict[str, Any]]:
+    """Fetches fast-rising open-source repositories created in the last 7 days."""
+    repos = []
+    try:
+        from datetime import datetime, timedelta, timezone
+        since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+        url = f"https://api.github.com/search/repositories?q=created:>{since}&sort=stars&order=desc&per_page={limit}"
+        res = requests.get(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "ExtrovertNerd-Intel"}, timeout=5)
+        if res.status_code == 200:
+            for item in res.json().get("items", [])[:limit]:
+                full_name = item.get("full_name", "")
+                desc = (item.get("description") or "").strip()
+                stars = item.get("stargazers_count", 0)
+                lang = item.get("language") or "Open Source"
+                html_url = item.get("html_url", "")
+                if not full_name or not html_url:
+                    continue
+                repos.append({
+                    "id": f"gh_{item.get('id')}",
+                    "title": f"GitHub Trending: {full_name} hits {stars:,} stars ({lang})",
+                    "summary": desc or f"Fast-rising {lang} repository gaining {stars:,} stars this week.",
+                    "link": html_url,
+                    "source": "GitHub",
+                    "category": "Dev & Cloud Infrastructure",
+                    "score": min(95, 72 + (stars // 500)),
+                    "image_url": None,
+                    "image_path": None,
+                    "why_it_matters": "Early open-source developer adoption signal ahead of mainstream coverage."
+                })
+    except Exception as e:
+        print(f"[-] GitHub Trending fetch error: {e}")
+    return repos
 
 
 def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
@@ -295,12 +375,16 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
     hn_stories = fetch_hacker_news(limit=15)
     all_items.extend(hn_stories)
 
-    print("[5/5] Ingesting Hugging Face & arXiv Research Papers...")
-    if genre_key in ["ALL", "AI_TECH", "DEV_SECURITY"]:
+    print("[5/5] Ingesting Hugging Face, arXiv, CISA KEV & GitHub Trending...")
+    if genre_key in ["ALL", "AI_TECH", "DEV_SECURITY", "CLOUD_DEVOPS_INFRA"]:
         hf_papers = fetch_huggingface_papers(limit=10)
-        arxiv_papers = fetch_arxiv_ai(limit=8)
+        arxiv_papers = fetch_arxiv_ai(limit=10)
+        cisa_alerts = fetch_cisa_kev(limit=6)
+        gh_repos = fetch_github_trending_repos(limit=6)
         all_items.extend(hf_papers)
         all_items.extend(arxiv_papers)
+        all_items.extend(cisa_alerts)
+        all_items.extend(gh_repos)
 
     filtered = []
     noise_items = []

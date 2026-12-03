@@ -28,7 +28,8 @@ GENRE_FEEDS = {
         "https://news.mit.edu/rss/topic/artificial-intelligence2",
         "https://openai.com/blog/rss.xml",
         "https://blog.google/technology/ai/rss/",
-        "https://huggingface.co/blog/feed.xml"
+        "https://huggingface.co/blog/feed.xml",
+        "https://deepmind.google/blog/rss.xml"
     ],
     "GADGETS_HARDWARE": [
         "https://www.theverge.com/rss/index.xml",
@@ -70,7 +71,9 @@ GENRE_FEEDS = {
         "https://arstechnica.com/science/feed/"
     ],
     "CLEANTECH_ENERGY": [
-        "https://electrek.co/feed/"
+        "https://electrek.co/feed/",
+        "https://cleantechnica.com/feed/",
+        "https://www.canarymedia.com/rss.xml"
     ],
     "GAMING_ESPORTS": [
         "https://feeds.feedburner.com/ign/news",
@@ -86,7 +89,9 @@ GENRE_FEEDS = {
     "BUSINESS_STARTUPS": [
         "https://techcrunch.com/category/startups/feed/",
         "https://inc42.com/feed/",
-        "https://yourstory.com/feed"
+        "https://yourstory.com/feed",
+        "https://news.crunchbase.com/feed/",
+        "https://sifted.eu/feed"
     ],
     "CRYPTO_WEB3": [
         "https://www.coindesk.com/arc/outboundfeeds/rss/",
