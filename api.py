@@ -2025,9 +2025,11 @@ def web_dashboard(request: Request):
 
     conn = get_db_connection()
     cursor = conn.cursor()
+    # Boost stories from the last 48 hours (+15) so fresh news leads while preserving top milestones
     cursor.execute("""
         SELECT * FROM stories
-        ORDER BY virality_score DESC, harvested_at DESC
+        ORDER BY (virality_score + CASE WHEN substr(harvested_at, 1, 10) >= date('now', '-2 days') THEN 15 ELSE 0 END) DESC,
+                 harvested_at DESC
         LIMIT 36
     """)
     from vault import _dedupe_story_rows

@@ -91,10 +91,10 @@
         <button type="button" class="active" onclick="setCategoryFilter('all', this)">All feeds</button>
         <button type="button" onclick="setCategoryFilter('ai', this)">AI &amp; models</button>
         <button type="button" onclick="setCategoryFilter('security', this)">Cybersecurity</button>
-        <button type="button" onclick="setCategoryFilter('hardware', this)">Silicon &amp; hardware</button>
-        <button type="button" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
         <button type="button" onclick="setCategoryFilter('business', this)">Startups &amp; venture</button>
-        <button type="button" onclick="setCategoryFilter('clean', this)">Cleantech</button>
+        <button type="button" onclick="setCategoryFilter('cloud', this)">Dev &amp; cloud</button>
+        <button type="button" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
+        <button type="button" onclick="setCategoryFilter('hardware', this)">Silicon &amp; EVs</button>
         <button type="button" onclick="loadContrarianFeed(this)">Contrarian radar</button>
     </div>
 </section>
@@ -120,48 +120,11 @@
     </a>
 </section>
 
-<section class="arc-preview-section" aria-label="Developing Story Arcs">
+<section class="feed-section" id="feedSection" aria-label="Intelligence feed">
     <div class="section-heading">
         <div>
-            <span class="eyebrow"><span class="tiny-square"></span> CHRONOLOGICAL SAGAS</span>
-            <h2>Developing Story Arcs</h2>
-        </div>
-        <a href="/arcs" class="text-link">
-            Explore all arcs
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-        </a>
-    </div>
-    <div class="arc-preview-grid">
-        {% for arc in arcs %}
-        <article class="arc-preview" id="arc-{{ arc.arc_id }}">
-            <div class="arc-preview-top">
-                <span><i class="status-dot"></i> ACTIVE ARC</span>
-                <span class="tag accent-tag">{{ arc.chapter_count }} CHAPTERS</span>
-            </div>
-            <h3>{{ arc.arc_title }}</h3>
-            <div class="arc-preview-bottom">
-                <div class="mini-timeline">
-                    {% for ch in arc.timeline[-3:] %}
-                    <span class="{% if loop.last %}latest{% endif %}" title="{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}"></span>
-                    {% endfor %}
-                </div>
-                <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
-                    View full timeline
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-                </button>
-            </div>
-        </article>
-        {% else %}
-        <article class="arc-preview"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
-        {% endfor %}
-    </div>
-</section>
-
-<section class="feed-section" id="feedSection" aria-label="Verified intelligence feed">
-    <div class="section-heading">
-        <div>
-            <span class="eyebrow"><span class="tiny-square"></span> VERIFIED INTELLIGENCE</span>
-            <h2>Latest signals from the vault</h2>
+            <span class="eyebrow"><span class="tiny-square"></span> LAST 48 HOURS</span>
+            <h2>Top signals from the vault</h2>
         </div>
         <span id="searchStatus" class="mono muted" style="font-size:12px;"></span>
     </div>
@@ -198,7 +161,7 @@
                     {% endif %}
                 </div>
                 <div class="story-byline">
-                    <span>{{ s.source or 'Verified' }}</span>
+                    <span>{{ s.source or 'External Wire' }}</span>
                 </div>
                 <h3><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
                 <p class="story-summary">{{ s.summary }}</p>
@@ -235,6 +198,43 @@
                 </div>
             </div>
         </article>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="arc-preview-section" aria-label="Developing Story Arcs">
+    <div class="section-heading">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> CHRONOLOGICAL SAGAS</span>
+            <h2>Developing Story Arcs</h2>
+        </div>
+        <a href="/arcs" class="text-link">
+            Explore all arcs
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+        </a>
+    </div>
+    <div class="arc-preview-grid">
+        {% for arc in arcs %}
+        <article class="arc-preview" id="arc-{{ arc.arc_id }}">
+            <div class="arc-preview-top">
+                <span><i class="status-dot"></i> ACTIVE ARC</span>
+                <span class="tag accent-tag">{{ arc.chapter_count }} CHAPTERS</span>
+            </div>
+            <h3>{{ arc.arc_title }}</h3>
+            <div class="arc-preview-bottom">
+                <div class="mini-timeline">
+                    {% for ch in arc.timeline[-3:] %}
+                    <span class="{% if loop.last %}latest{% endif %}" title="{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}"></span>
+                    {% endfor %}
+                </div>
+                <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
+                    View full timeline
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+                </button>
+            </div>
+        </article>
+        {% else %}
+        <article class="arc-preview"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
         {% endfor %}
     </div>
 </section>
