@@ -115,6 +115,21 @@ def check_and_dispatch_scheduled_editions(dry_run: bool = False, force: bool = F
                     if res.get("success"):
                         dispatched.append(slot_code)
                 break  # Fire the active slot
+
+    # Also evaluate 3x daily Public Channel slots (@extrovertnerd)
+    try:
+        from public_channel_engine import PUBLIC_SLOTS, dispatch_public_scheduled_edition
+        for pub_slot, pub_meta in reversed(list(PUBLIC_SLOTS.items())):
+            t_parts = [int(p) for p in pub_meta["utc_time"].split(":")]
+            target_dt = now.replace(hour=t_parts[0], minute=t_parts[1], second=0, microsecond=0)
+            if now >= target_dt or force:
+                pub_res = dispatch_public_scheduled_edition(slot_code=pub_slot, dry_run=dry_run, force=force)
+                if pub_res.get("success") and not pub_res.get("skipped"):
+                    dispatched.append(f"PUBLIC_{pub_slot}")
+                break
+    except Exception as pub_err:
+        print(f"[Public Channel Edition Notice] {pub_err}")
+
     return dispatched
 
 
@@ -243,6 +258,16 @@ def run_autonomous_cycle(
             stats["subscribers_paged"] = pro_stats.get("paged_subscribers", 0)
             stats["by_channel"] = pro_stats.get("by_channel", {})
             print(f"    [Dispatch] {pro_stats.get('routed', 0)} stories routed, {pro_stats.get('skipped_duplicate', 0)} duplicates prevented, {pro_stats.get('paged_subscribers', 0)} subscribers paged.")
+
+            # Immediate Breaking News push to Public Channel (@extrovertnerd)
+            try:
+                from public_channel_engine import dispatch_public_breaking_news
+                pub_breaking = dispatch_public_breaking_news(processed_stories, min_score=88, max_posts=2, dry_run=False)
+                stats["public_breaking_posted"] = pub_breaking
+                if pub_breaking:
+                    print(f"    [Public Breaking] Pushed {pub_breaking} breaking news alert(s) to public channel.")
+            except Exception as pb_err:
+                print(f"    [Public Breaking Notice] {pb_err}")
 
         # Step 6: Multi-Platform Syndication (Twitter Threads, LinkedIn Carousel, Newsletter)
         try:
