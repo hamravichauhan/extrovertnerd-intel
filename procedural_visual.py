@@ -324,8 +324,23 @@ def ensure_story_visual(story: dict) -> str:
         except Exception:
             pass  # Corrupt image, proceed to generate procedural fallback
 
-    # Generate bespoke procedural fallback
     uid = str(story.get("id") or hashlib.md5(story.get("title", "fallback").encode()).hexdigest()[:12])
+
+    # On-demand remote image download only when a visual asset is actually needed
+    img_url = story.get("image_url") or story.get("lead_image_url")
+    if img_url and isinstance(img_url, str) and img_url.startswith(("http://", "https://")):
+        try:
+            from scraper import download_media_file
+            dl_path = download_media_file(img_url, uid)
+            if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 1000:
+                with Image.open(dl_path) as test_img:
+                    test_img.verify()
+                story["image_path"] = dl_path
+                return dl_path
+        except Exception:
+            pass
+
+    # Generate bespoke procedural fallback
     cat = story.get("category", "DEFAULT")
     title = story.get("title", "")
     metrics = story.get("metrics", [])

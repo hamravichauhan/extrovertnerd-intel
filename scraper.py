@@ -135,7 +135,6 @@ def fetch_single_feed(url: str):
 
                 raw_img = extract_best_image_url(entry)
                 uid = get_deterministic_id(link or title)
-                local_img = download_media_file(raw_img, uid)
 
                 results.append({
                     "id": f"rss_{uid}",
@@ -144,7 +143,7 @@ def fetch_single_feed(url: str):
                     "link": link,
                     "source": source_name if source_name else "Verified Source",
                     "image_url": raw_img,
-                    "image_path": local_img,
+                    "image_path": None,
                     "score": 90
                 })
     except Exception:
@@ -165,7 +164,6 @@ def fetch_api_sources(genre_key: str):
                     uid = str(item.get("id"))
                     title = item.get("title", "").strip()
                     img_url = item.get("cover_image")
-                    local_img = download_media_file(img_url, uid)
 
                     api_stories.append({
                         "id": f"devto_{uid}",
@@ -174,7 +172,7 @@ def fetch_api_sources(genre_key: str):
                         "link": item.get("url", ""),
                         "source": "Dev.to",
                         "image_url": img_url,
-                        "image_path": local_img,
+                        "image_path": None,
                         "score": 95
                     })
         except Exception:

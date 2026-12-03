@@ -185,10 +185,11 @@ def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False, ensur
 
         if og_data.get("og_image") and has_procedural_only:
             story["image_url"] = og_data["og_image"]
-            uid = get_deterministic_id(link or clean_title)
-            local_path = download_media_file(og_data["og_image"], uid)
-            if local_path and os.path.exists(local_path):
-                story["image_path"] = local_path
+            if ensure_visual:
+                uid = get_deterministic_id(link or clean_title)
+                local_path = download_media_file(og_data["og_image"], uid)
+                if local_path and os.path.exists(local_path):
+                    story["image_path"] = local_path
 
     # Pillar 3: Quantitative Metrics & Hard Numbers
     story["metrics"] = extract_quantitative_metrics(story.get("title", ""), story.get("summary", ""))
