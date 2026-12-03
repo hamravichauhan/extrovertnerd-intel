@@ -7,6 +7,7 @@ Strictly zero emojis, no internal IDs/scores/tags, no 'Verified' filler, direct 
 """
 
 import os
+import re
 import html
 import json
 import time
@@ -114,59 +115,118 @@ def get_public_6_sector_stories() -> List[Dict[str, Any]]:
     return selected[:6]
 
 
-def _first_sentence(text: str, max_chars: int = 180) -> str:
+def _split_complete_sentences(text: str) -> List[str]:
+    """Splits text into complete sentences ending with punctuation."""
     clean = " ".join((text or "").split()).strip()
     if not clean:
+        return []
+    parts = re.split(r"(?<=[.!?])\s+", clean)
+    out = []
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        if p[-1] not in ".!?":
+            p = p.rstrip(",;:") + "."
+        out.append(p)
+    return out
+
+
+def _is_headline_duplicate(title: str, sentence: str) -> bool:
+    """Returns True if sentence repeats or heavily overlaps the headline."""
+    t_norm = re.sub(r"[^a-z0-9\s]", "", (title or "").lower()).strip()
+    s_norm = re.sub(r"[^a-z0-9\s]", "", (sentence or "").lower()).strip()
+    if not t_norm or not s_norm:
+        return False
+    if s_norm == t_norm or s_norm.startswith(t_norm) or t_norm.startswith(s_norm):
+        return True
+    t_words = set(t_norm.split())
+    s_words = set(s_norm.split())
+    if not t_words:
+        return False
+    overlap = len(t_words & s_words) / float(len(t_words))
+    return overlap >= 0.78
+
+
+def _clean_takeaway(title: str, summary: str, why: str, max_chars: int = 190, max_sentences: int = 1) -> str:
+    """Extracts 1-2 complete, non-duplicated sentences, trimmed cleanly at a period."""
+    candidates = [s for s in _split_complete_sentences(summary) if not _is_headline_duplicate(title, s)]
+    if not candidates and why:
+        candidates = [s for s in _split_complete_sentences(why) if not _is_headline_duplicate(title, s)]
+    if not candidates:
         return ""
-    if len(clean) <= max_chars:
-        return clean.rstrip(".") + "."
-    cut = clean[:max_chars].rsplit(" ", 1)[0]
-    return cut.rstrip(".,;:") + "."
+
+    chosen: List[str] = []
+    total_len = 0
+    for s in candidates:
+        if len(chosen) >= max_sentences:
+            break
+        if not chosen or (total_len + len(s) + 1 <= max_chars):
+            chosen.append(s)
+            total_len += len(s) + 1
+        else:
+            break
+
+    # If the single chosen sentence is still overly long, prefer a shorter why_it_matters sentence
+    if len(chosen) == 1 and len(chosen[0]) > max_chars + 40 and why:
+        why_sents = [s for s in _split_complete_sentences(why) if not _is_headline_duplicate(title, s)]
+        if why_sents and len(why_sents[0]) <= max_chars:
+            return why_sents[0]
+
+    return " ".join(chosen)
 
 
 def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MORNING_PULSE") -> str:
-    """Formats the clean 6-sector public channel digest (no 'Verified', no IDs, direct external links)."""
+    """Formats the clean 6-sector public channel digest (no 'Verified', no IDs, complete sentences, engagement prompt)."""
     slot_meta = PUBLIC_SLOTS.get(slot_code, PUBLIC_SLOTS["MORNING_PULSE"])
     msg = f"<b>{html.escape(slot_meta['title'])}</b>\n<i>Top 1 Story Across All 6 Tech Sectors</i>\n\n"
 
     for s in stories[:6]:
         sector = html.escape(s.get("sector_label") or s.get("category") or "Technology")
-        title = html.escape((s.get("title") or "").strip())
+        title_raw = (s.get("title") or "").strip()
+        title = html.escape(title_raw)
         link = (s.get("link") or s.get("primary_url") or "").strip()
         pub = get_clean_publisher_name(s.get("source", ""), link)
-        summary = _first_sentence(s.get("summary") or s.get("why_it_matters") or "", max_chars=165)
+        takeaway = _clean_takeaway(
+            title_raw,
+            s.get("summary") or "",
+            s.get("why_it_matters") or "",
+            max_chars=190,
+            max_sentences=1,
+        )
 
         msg += f"<b>{sector}</b>\n"
         msg += f"<b>{title}</b>\n"
-        if summary and summary.lower().rstrip(".") != title.lower().rstrip("."):
-            msg += f"{html.escape(summary)} — <a href='{link}'>{html.escape(pub)}</a>\n\n"
+        if takeaway:
+            msg += f"{html.escape(takeaway)} — <a href='{link}'>{html.escape(pub)}</a>\n\n"
         else:
-            why = _first_sentence(s.get("why_it_matters") or "", max_chars=165)
-            if why:
-                msg += f"{html.escape(why)} — <a href='{link}'>{html.escape(pub)}</a>\n\n"
-            else:
-                msg += f"Read more: <a href='{link}'>{html.escape(pub)}</a>\n\n"
+            msg += f"Read more — <a href='{link}'>{html.escape(pub)}</a>\n\n"
 
+    msg += "<blockquote>Which of these 6 shifts matters most to you today? React or reply below.</blockquote>"
     return msg.strip()
 
 
 def format_public_breaking_alert(story: Dict[str, Any]) -> str:
-    """Formats a clean, punchy immediate Breaking News alert with direct external source link."""
-    title = html.escape((story.get("title") or "").strip())
+    """Formats a tight 3-line Breaking News alert with direct external source attribution."""
+    sector = html.escape((story.get("sector_label") or story.get("category") or "Tech").strip())
+    title_raw = (story.get("title") or "").strip()
+    title = html.escape(title_raw)
     link = (story.get("link") or story.get("primary_url") or "").strip()
     pub = get_clean_publisher_name(story.get("source", ""), link)
-    summary = _first_sentence(story.get("summary") or "", max_chars=220)
-    why = _first_sentence(story.get("why_it_matters") or "", max_chars=200)
+    impact = _clean_takeaway(
+        title_raw,
+        story.get("summary") or "",
+        story.get("why_it_matters") or "",
+        max_chars=240,
+        max_sentences=2,
+    )
+    if not impact:
+        impact = _clean_takeaway(title_raw, story.get("why_it_matters") or "", "", max_chars=240, max_sentences=1)
 
-    lines = [f"<b>BREAKING: {title}</b>", ""]
-    if summary and summary.lower().rstrip(".") != title.lower().rstrip("."):
-        lines.append(html.escape(summary))
-        lines.append("")
-    if why:
-        lines.append(f"<b>Why it matters:</b> {html.escape(why)}")
-        lines.append("")
-    lines.append(f"Source: <a href='{link}'>{html.escape(pub)}</a>")
-    return "\n".join(lines).strip()
+    line1 = f"<b>BREAKING | {sector}</b>"
+    line2 = f"<b>{title}</b>"
+    line3 = f"{html.escape(impact)} — <a href='{link}'>{html.escape(pub)}</a>" if impact else f"<a href='{link}'>{html.escape(pub)}</a>"
+    return f"{line1}\n{line2}\n{line3}"
 
 
 def _send_public_message(text: str, reply_markup: Optional[Dict[str, Any]] = None) -> bool:
