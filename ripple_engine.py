@@ -10,9 +10,34 @@ Powers:
 import re
 import json
 import html
+import time
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional, Tuple
 from vault import get_db_connection, _dedupe_story_rows
+
+_INTEL_CACHE: Dict[str, Tuple[float, Any]] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def invalidate_intel_cache() -> None:
+    """Clears cached dashboard/diff payloads after new stories are indexed."""
+    with _CACHE_LOCK:
+        _INTEL_CACHE.clear()
+
+
+def _cache_get(key: str, ttl_seconds: int) -> Optional[Any]:
+    with _CACHE_LOCK:
+        entry = _INTEL_CACHE.get(key)
+        if entry and (time.time() - entry[0]) < ttl_seconds:
+            return entry[1]
+    return None
+
+
+def _cache_set(key: str, val: Any) -> Any:
+    with _CACHE_LOCK:
+        _INTEL_CACHE[key] = (time.time(), val)
+    return val
 
 
 # Canonical 6 sectors matching the public platform (ordered specific-first to avoid false AI matches)
@@ -250,7 +275,10 @@ def get_early_signal_lead_time(story: Dict[str, Any]) -> Optional[str]:
 
 
 def get_daily_diff_summary() -> Dict[str, Any]:
-    """Builds the 4-tile 'What Changed Today' snapshot from the last 48 hours in tech_vault.db."""
+    """Builds the 4-tile 'What Changed Today' snapshot from the last 48 hours (120s TTL cache)."""
+    cached = _cache_get("daily_diff", 120)
+    if cached is not None:
+        return cached
     conn = get_db_connection()
     cur = conn.cursor()
 
@@ -302,17 +330,20 @@ def get_daily_diff_summary() -> Dict[str, Any]:
                 "sectors": " · ".join(rip_labels),
             }
 
-    return {
+    return _cache_set("daily_diff", {
         "capital_display": _format_usd_millions(total_capital_m) if total_capital_m > 0 else "$0M",
         "deal_count": deal_count,
         "active_cves": cve_count,
         "top_repo": top_repo,
         "top_ripple": top_ripple,
-    }
+    })
 
 
 def get_intel_dashboard_data() -> Dict[str, Any]:
-    """Aggregates Funding Deals, Active CVEs, 6-Sector Heat Map, and Under-Reported Gems."""
+    """Aggregates Funding Deals, Active CVEs, 6-Sector Heat Map, and Under-Reported Gems (300s TTL cache)."""
+    cached = _cache_get("intel_dashboard", 300)
+    if cached is not None:
+        return cached
     conn = get_db_connection()
     cur = conn.cursor()
     # Query up to 14 days of stories so 3-day vs prior-3-day heat map has real history
@@ -463,14 +494,14 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
                 "link": r.get("link") or "#",
             })
 
-    return {
+    return _cache_set("intel_dashboard", {
         "deals": deals[:25],
         "sector_bars": sector_bars,
         "cves": cves[:20],
         "heatmap": heatmap,
         "top_entities": top_entities,
         "under_reported": under_reported[:15],
-    }
+    })
 
 
 def get_entity_dossier(entity_name: str) -> Dict[str, Any]:

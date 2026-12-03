@@ -19,6 +19,7 @@ import stripe
 from fastapi import FastAPI, Query, HTTPException, Depends, Header, BackgroundTasks, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from config import DATA_DIR
@@ -203,6 +204,9 @@ else:
 
 _ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
 
+# Enable GZip compression for HTML/JSON payloads > 1KB
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
 # Enable CORS with strict credentialed-origin rule (never wildcard + credentials)
 app.add_middleware(
     CORSMiddleware,
@@ -221,6 +225,12 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if request.method == "GET":
+        p = request.url.path
+        if p.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=86400")
+        elif p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     if os.getenv("ENV", "dev").lower() == "production":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")

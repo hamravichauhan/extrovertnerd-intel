@@ -11,11 +11,12 @@
 
 {% block content %}
 <div style="max-width: 860px; margin: 32px auto 64px;">
-    <div style="margin-bottom: 18px;">
-        <a href="/" class="text-link">
+    <div style="margin-bottom: 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <a href="/" onclick="return goBackSmart(event, '/')" class="text-link">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
-            Back to Intelligence Feed
+            Back
         </a>
+        <span class="mono muted" style="font-size:11px;">Feed / {{ story.category or 'Tech' }}{% if story.primary_entity and story.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %} / {{ story.primary_entity }}{% endif %}</span>
     </div>
 
     <div class="eyebrow" style="margin-bottom: 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">

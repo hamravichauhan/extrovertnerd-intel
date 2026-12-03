@@ -40,8 +40,6 @@
                 <a href="/" class="nav-link {% if active_nav == 'feed' %}active{% endif %}">Feed</a>
                 <a href="/intel" class="nav-link {% if active_nav == 'intel' %}active{% endif %}">Intel Hub</a>
                 <a href="/arcs" class="nav-link {% if active_nav == 'arcs' %}active{% endif %}">Story Arcs</a>
-                <a href="/radar" class="nav-link {% if active_nav == 'radar' %}active{% endif %}">Radar</a>
-                <a href="/portal" class="nav-link {% if active_nav == 'portal' %}active{% endif %}">Portal</a>
             </nav>
 
             <div class="nav-actions">
@@ -64,8 +62,7 @@
             <a href="/" class="{% if active_nav == 'feed' %}active{% endif %}">Feed</a>
             <a href="/intel" class="{% if active_nav == 'intel' %}active{% endif %}">Intel Hub</a>
             <a href="/arcs" class="{% if active_nav == 'arcs' %}active{% endif %}">Story Arcs</a>
-            <a href="/radar" class="{% if active_nav == 'radar' %}active{% endif %}">Radar</a>
-            <a href="/portal" class="{% if active_nav == 'portal' %}active{% endif %}">Portal</a>
+            <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener">Join Telegram</a>
         </nav>
     </header>
 
@@ -277,6 +274,52 @@
         function closeStoryModal() {
             document.getElementById('storyModal').classList.remove('open');
         }
+
+        // Hover/touch prefetch for instant navigation
+        (function initLinkPrefetch() {
+            const prefetched = new Set();
+            function prefetch(url) {
+                if (!url || prefetched.has(url)) return;
+                prefetched.add(url);
+                const l = document.createElement('link');
+                l.rel = 'prefetch';
+                l.href = url;
+                document.head.appendChild(l);
+            }
+            document.addEventListener('mouseover', (e) => {
+                const a = e.target && e.target.closest ? e.target.closest('a[href^="/"]') : null;
+                if (a && !a.href.includes('/pdf')) prefetch(a.getAttribute('href'));
+            }, { passive: true });
+            document.addEventListener('touchstart', (e) => {
+                const a = e.target && e.target.closest ? e.target.closest('a[href^="/"]') : null;
+                if (a && !a.href.includes('/pdf')) prefetch(a.getAttribute('href'));
+            }, { passive: true });
+        })();
+
+        // Smart Back navigation helper
+        function goBackSmart(e, fallbackUrl) {
+            if (document.referrer && document.referrer.startsWith(window.location.origin)) {
+                e.preventDefault();
+                window.history.back();
+                return false;
+            }
+            return true;
+        }
+    </script>
+    <button type="button" id="backToTopBtn" onclick="window.scrollTo({top:0, behavior:'smooth'})" aria-label="Back to top" style="display:none; position:fixed; bottom:20px; right:20px; z-index:90; background:var(--ink); color:var(--white); border:none; padding:10px 14px; font-size:12px; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,0.18);">Top &uarr;</button>
+    <style>
+        @media (max-width: 720px) {
+            .topic-tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; scrollbar-width: none; }
+            .topic-tabs::-webkit-scrollbar { display: none; }
+            .topic-tabs button { flex: 0 0 auto; white-space: nowrap; }
+            .daily-diff-grid { grid-template-columns: repeat(2, 1fr) !important; }
+        }
+    </style>
+    <script>
+        window.addEventListener('scroll', () => {
+            const btn = document.getElementById('backToTopBtn');
+            if (btn) btn.style.display = window.scrollY > 480 ? 'inline-flex' : 'none';
+        }, { passive: true });
     </script>
     {% block extra_js %}{% endblock %}
 </body>

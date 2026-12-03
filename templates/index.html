@@ -120,7 +120,7 @@
 </section>
 
 {% if daily_diff %}
-<section aria-label="What changed in the last 48 hours" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin: 18px 0 24px;">
+<section class="daily-diff-grid" aria-label="What changed in the last 48 hours" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin: 18px 0 24px;">
     <a href="/intel#funding" style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; display:flex; flex-direction:column; gap:4px;">
         <span class="mono" style="font-size:10px; letter-spacing:0.08em; color:var(--muted);">CAPITAL TRACKED (48H)</span>
         <strong style="font-size:20px; color:var(--ink);">{{ daily_diff.capital_display }}</strong>
@@ -195,25 +195,6 @@
                 </div>
                 <h3><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
                 <p class="story-summary">{{ s.summary }}</p>
-                {% if s.metrics %}
-                <div class="metrics">
-                    {% for m in s.metrics[:3] %}
-                    <div class="metric"><strong>{{ m }}</strong><span>METRIC</span></div>
-                    {% endfor %}
-                </div>
-                {% endif %}
-                {% if s.key_quotes %}
-                <blockquote><p>"{{ s.key_quotes[0] }}"</p></blockquote>
-                {% endif %}
-                {% if s.why_it_matters or s.executive_impact %}
-                <div class="strategic-impact why-box"
-                     data-why="{{ s.why_it_matters or s.summary or '' }}"
-                     data-eng="{{ (s.executive_impact or {}).get('developer_engineer', '') }}"
-                     data-inv="{{ (s.executive_impact or {}).get('business_investor', '') }}">
-                    <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
-                    <p>{{ s.why_it_matters or s.summary }}</p>
-                </div>
-                {% endif %}
                 {% if s.ripple_labels %}
                 <a href="/story/{{ s.id }}#ripples" class="mono" style="font-size:11px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; display:block;">
                     <strong style="color:var(--ink);">RIPPLES &rarr;</strong> {{ s.ripple_labels|join(' · ') }}
@@ -279,36 +260,6 @@
         <button type="button" id="loadMoreBtn" class="button outline" onclick="loadMoreStories()">Load more stories</button>
     </div>
 </section>
-
-<section class="newsletter">
-    <div class="newsletter-copy">
-        <span class="eyebrow">LESS SCROLLING. MORE KNOWING.</span>
-        <h2>Start your day one step ahead.</h2>
-        <p>The signal, delivered. No noise. Unsubscribe any time.</p>
-    </div>
-    <form onsubmit="handleSubscribe(event)">
-        <div class="newsletter-fields">
-            <div class="newsletter-email">
-                <label for="nlEmail" class="sr-only">Work email</label>
-                <input id="nlEmail" type="email" required placeholder="Your work email">
-            </div>
-            <select id="nlCadence" aria-label="Newsletter cadence">
-                <option value="weekly">Weekly recap (Free)</option>
-                <option value="daily">Daily brief (Pro / Ultra)</option>
-            </select>
-            <select id="nlTopic" aria-label="Newsletter vertical">
-                <option value="ALL">All verticals</option>
-                <option value="AI_RESEARCH">AI &amp; models</option>
-                <option value="CYBER_SECURITY">Cybersecurity</option>
-                <option value="STARTUPS_VENTURE">Startups &amp; VC</option>
-                <option value="DEV_INFRA">Dev &amp; infra</option>
-                <option value="DEEPTECH_SPACE">Space &amp; deeptech</option>
-            </select>
-            <button type="submit" class="button dark">Subscribe</button>
-        </div>
-        <div id="nlMsg" class="mono" style="font-size:11px; margin-top:10px;"></div>
-    </form>
-</section>
 {% endblock %}
 
 {% block extra_js %}
@@ -322,12 +273,16 @@
         if (grid) initialStoriesHtml = grid.innerHTML;
         const params = new URLSearchParams(window.location.search);
         const initialQ = (params.get('q') || '').trim();
+        const initialSector = (params.get('sector') || '').trim().toLowerCase();
         if (initialQ.length >= 2) {
             const inp = document.getElementById('searchInput');
             if (inp) {
                 inp.value = initialQ;
                 searchVaultApi(true);
             }
+        } else if (initialSector && initialSector !== 'all') {
+            const tabBtn = document.querySelector(`.topic-tabs button[onclick*="'${initialSector}'"]`);
+            if (tabBtn) setCategoryFilter(initialSector, tabBtn);
         }
     })();
 
@@ -450,8 +405,14 @@
     async function setCategoryFilter(cat, btn) {
         currentFilter = cat;
         currentOffset = 12;
-        btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        if (btn && btn.parentElement) {
+            btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+        const url = new URL(window.location.href);
+        if (cat === 'all') url.searchParams.delete('sector');
+        else url.searchParams.set('sector', cat);
+        window.history.replaceState({}, '', url.toString());
         const grid = document.getElementById('storiesGrid');
         const statusEl = document.getElementById('searchStatus');
         const loadBtn = document.getElementById('loadMoreBtn');

@@ -217,6 +217,9 @@ function showIntelTab(tabName, btn) {
         btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
     }
+    if (window.location.hash !== '#' + tabName) {
+        window.history.replaceState({}, '', '#' + tabName);
+    }
 }
 function filterDealsTable() {
     const minVal = parseFloat(document.getElementById('dealMinFilter').value || '0');
@@ -242,9 +245,10 @@ function exportTableCsv(tableId, filename) {
     a.download = filename;
     a.click();
 }
-if (window.location.hash === '#cves') {
-    const btn = document.querySelector('[onclick*="cves"]');
-    if (btn) showIntelTab('cves', btn);
+const hashTab = (window.location.hash || '').replace('#', '');
+if (['funding', 'cves', 'heatmap', 'gems'].includes(hashTab)) {
+    const btn = document.querySelector(`[onclick*="'${hashTab}'"]`);
+    if (btn) showIntelTab(hashTab, btn);
 }
 </script>
 {% endblock %}

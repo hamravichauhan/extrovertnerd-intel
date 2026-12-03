@@ -387,6 +387,11 @@ def run_autonomous_cycle(
         notify_admin_failure(str(e))
 
     update_health_telemetry(stats)
+    try:
+        from ripple_engine import invalidate_intel_cache
+        invalidate_intel_cache()
+    except Exception:
+        pass
     import gc
     gc.collect()
     return stats
