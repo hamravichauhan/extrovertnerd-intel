@@ -43,8 +43,41 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   background: rgba(19, 20, 18, 0.94);
 }
 [data-theme="dark"] .modal-panel,
-[data-theme="dark"] .story-card {
+[data-theme="dark"] .dialog-panel,
+[data-theme="dark"] .story-card,
+[data-theme="dark"] .vault-search,
+[data-theme="dark"] .arc-preview {
   background: var(--white);
+  border-color: var(--line);
+  color: var(--ink);
+}
+[data-theme="dark"] .arc-preview:hover,
+[data-theme="dark"] .story-card:hover {
+  background: #222521;
+  border-color: #464b41;
+}
+[data-theme="dark"] .velocity-strip,
+[data-theme="dark"] .site-footer {
+  background: #171916;
+  border-color: var(--line);
+  color: var(--ink);
+}
+[data-theme="dark"] .velocity-item > span,
+[data-theme="dark"] .velocity-item strong,
+[data-theme="dark"] .arc-preview h3,
+[data-theme="dark"] .arc-preview-bottom,
+[data-theme="dark"] .site-footer a {
+  color: var(--ink);
+}
+[data-theme="dark"] .arc-preview-top,
+[data-theme="dark"] .site-footer p,
+[data-theme="dark"] .footer-bottom {
+  color: var(--muted);
+}
+[data-theme="dark"] #backToTopBtn {
+  background: #232621 !important;
+  color: #e6e6e0 !important;
+  border: 1px solid #3a3e36 !important;
 }
 [data-theme="dark"] .tag.accent-tag {
   background: rgba(238, 116, 80, 0.14);
