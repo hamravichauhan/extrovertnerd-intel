@@ -15,14 +15,14 @@ from typing import List, Dict, Any, Optional, Tuple
 from vault import get_db_connection, _dedupe_story_rows
 
 
-# Canonical 6 sectors matching the public platform
+# Canonical 6 sectors matching the public platform (ordered specific-first to avoid false AI matches)
 CORE_SECTORS: List[Tuple[str, str, List[str]]] = [
-    ("ai", "AI & Models", ["ai", "llm", "model", "openai", "anthropic", "deepmind", "neural", "agent"]),
-    ("security", "Cybersecurity", ["security", "cve", "cyber", "hack", "zero-day", "malware", "cisa", "breach"]),
-    ("business", "Startups & VC", ["startup", "raises", "funding", "series", "venture", "valuation", "acquisition"]),
-    ("cloud", "Dev & Cloud", ["dev", "cloud", "github", "kubernetes", "linux", "rust", "api", "infra", "open source"]),
-    ("space", "Space & DeepTech", ["space", "quantum", "orbit", "nasa", "satellite", "physics", "robot"]),
-    ("hardware", "Silicon & EVs", ["chip", "nvidia", "semiconductor", "gpu", "hardware", "ev", "battery", "tesla", "clean"]),
+    ("security", "Cybersecurity", ["security", "cybersecurity", "cve", "cyber", "hack", "zero-day", "malware", "cisa", "breach", "ransomware"]),
+    ("space", "Space & DeepTech", ["space", "spacex", "quantum", "orbit", "orbital", "nasa", "satellite", "physics", "robotics"]),
+    ("hardware", "Silicon & EVs", ["chip", "chips", "nvidia", "semiconductor", "gpu", "hardware", "ev", "erev", "battery", "tesla", "electrek", "catl"]),
+    ("cloud", "Dev & Cloud", ["dev", "cloud", "github", "kubernetes", "linux", "rust", "api", "infra", "open source", "docker"]),
+    ("business", "Startups & VC", ["startup", "raises", "funding", "series", "venture", "valuation", "acquisition", "ipo", "seed"]),
+    ("ai", "AI & Models", ["ai", "llm", "llms", "model", "openai", "anthropic", "deepmind", "neural", "agent", "gemini", "claude", "deepseek"]),
 ]
 
 # Cross-sector causal dependency graph: trigger_sector -> [(target_sector_key, target_label, impact_template)]
@@ -61,10 +61,12 @@ RIPPLE_RULES: Dict[str, List[Tuple[str, str, str]]] = {
 
 
 def classify_sector_key(story: Dict[str, Any]) -> str:
+    """Classifies a story into one of the 6 core sectors using whole-word matching."""
     blob = f"{story.get('category', '')} {story.get('title', '')}".lower()
     for sec_key, _label, kws in CORE_SECTORS:
-        if any(k in blob for k in kws):
-            return sec_key
+        for k in kws:
+            if re.search(rf"\b{re.escape(k)}\b", blob):
+                return sec_key
     return "ai"
 
 
@@ -89,6 +91,34 @@ def _parse_usd_millions(text: str) -> Optional[float]:
         if best is None or val > best:
             best = val
     return best
+
+
+def _extract_round_and_valuation(title: str, summary: str = "") -> Tuple[Optional[float], Optional[float]]:
+    """
+    Separates actual Amount Raised from Valuation so '$250M at $7B valuation'
+    reports Raised=$250M and Valuation=$7B (instead of $7B raised).
+    """
+    blob = f"{title} {summary}".strip()
+    val_m: Optional[float] = None
+    val_match = re.search(r"\$(\d+(?:\.\d+)?)\s*(billion|million|bn|m|b)\s+valuation\b", blob, re.IGNORECASE)
+    if val_match:
+        val_m = float(val_match.group(1)) * (1000.0 if val_match.group(2).lower() in ("b", "bn", "billion") else 1.0)
+
+    # Prefer amount directly following a funding verb
+    raised_m: Optional[float] = None
+    raise_match = re.search(
+        r"\b(?:raises|raised|secures|secured|closes|closed|leads|led|bags|lands|gets)\s+(?:a\s+)?(?:whopping\s+)?\$(\d+(?:\.\d+)?)\s*(billion|million|bn|m|b)\b",
+        blob,
+        re.IGNORECASE,
+    )
+    if raise_match:
+        raised_m = float(raise_match.group(1)) * (1000.0 if raise_match.group(2).lower() in ("b", "bn", "billion") else 1.0)
+    else:
+        # Fallback: remove valuation clause and pick first $M/$B
+        cleaned = re.sub(r"\$\d+(?:\.\d+)?\s*(?:billion|million|bn|m|b)\s+valuation\b", "", blob, flags=re.IGNORECASE)
+        raised_m = _parse_usd_millions(cleaned)
+
+    return raised_m, val_m
 
 
 def _format_usd_millions(val_m: float) -> str:
@@ -285,33 +315,37 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
     """Aggregates Funding Deals, Active CVEs, 6-Sector Heat Map, and Under-Reported Gems."""
     conn = get_db_connection()
     cur = conn.cursor()
+    # Query up to 14 days of stories so 3-day vs prior-3-day heat map has real history
+    now_dt = datetime.now(timezone.utc)
+    fourteen_days_ago = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
     cur.execute("""
         SELECT * FROM stories
+        WHERE substr(harvested_at, 1, 10) >= ?
         ORDER BY harvested_at DESC, virality_score DESC
-        LIMIT 500
-    """)
+        LIMIT 2000
+    """, (fourteen_days_ago,))
     all_rows = _dedupe_story_rows([dict(r) for r in cur.fetchall()])
     conn.close()
 
-    # 1. Funding & Deal Flow
+    # 1. Funding & Deal Flow (strictly actual funding/VC rounds, separating raised vs valuation)
     deals: List[Dict[str, Any]] = []
     capital_by_sector: Dict[str, float] = {}
     for r in all_rows:
         title = r.get("title") or ""
         t_low = title.lower()
-        if not any(k in t_low for k in ("raises", "funding", "series ", "seed", "round", "investment", "million", "billion")):
+        if not re.search(r"\b(raises|raised|funding|series\s+[a-f]|seed|round|investment|backed|leads)\b", t_low):
             continue
-        blob = f"{title} {r.get('summary') or ''} {r.get('metrics') or ''}"
-        amt = _parse_usd_millions(blob)
-        if not amt or amt < 1.0:
+        raised_m, val_m = _extract_round_and_valuation(title, r.get("summary") or "")
+        if not raised_m or raised_m < 1.0:
             continue
         sec_label = sector_label_for_key(classify_sector_key(r))
-        capital_by_sector[sec_label] = capital_by_sector.get(sec_label, 0.0) + amt
+        capital_by_sector[sec_label] = capital_by_sector.get(sec_label, 0.0) + raised_m
         deals.append({
             "id": r.get("id"),
             "title": title,
-            "amount_m": amt,
-            "amount_display": _format_usd_millions(amt),
+            "amount_m": raised_m,
+            "amount_display": _format_usd_millions(raised_m),
+            "valuation_display": _format_usd_millions(val_m) if val_m else "—",
             "sector": sec_label,
             "source": r.get("source") or "External Wire",
             "date": str(r.get("harvested_at") or "")[:10],
@@ -349,15 +383,15 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
                 "link": r.get("link") or "#",
             })
 
-    # 3. Weekly 6-Sector Heat Map
-    now_dt = datetime.now(timezone.utc)
-    week_ago = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d")
-    two_weeks_ago = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
+    # 3. 6-Sector Heat Map (Last 3 Days vs Prior 3 Days for real, non-zero momentum)
+    three_days_ago = (now_dt - timedelta(days=3)).strftime("%Y-%m-%d")
+    six_days_ago = (now_dt - timedelta(days=6)).strftime("%Y-%m-%d")
 
     heatmap: List[Dict[str, Any]] = []
     for sec_key, sec_label, _kws in CORE_SECTORS:
-        this_w = [r for r in all_rows if classify_sector_key(r) == sec_key and str(r.get("harvested_at") or "")[:10] >= week_ago]
-        prev_w = [r for r in all_rows if classify_sector_key(r) == sec_key and two_weeks_ago <= str(r.get("harvested_at") or "")[:10] < week_ago]
+        this_w = [r for r in all_rows if classify_sector_key(r) == sec_key and str(r.get("harvested_at") or "")[:10] >= three_days_ago]
+        prev_w = [r for r in all_rows if classify_sector_key(r) == sec_key and six_days_ago <= str(r.get("harvested_at") or "")[:10] < three_days_ago]
+        total_sec = sum(1 for r in all_rows if classify_sector_key(r) == sec_key)
         c_now = len(this_w)
         c_prev = len(prev_w)
         if c_prev > 0:
@@ -370,11 +404,23 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
             "sector": sec_label,
             "this_week": c_now,
             "prev_week": c_prev,
+            "total_14d": total_sec,
             "delta_pct": delta_pct,
             "avg_convergence": avg_conv,
         })
 
-    # 4. Under-Reported High-Signal Gems (high score/primary signal, <= 2 sources)
+    # 4. Top Tracked Entities (links directly to /entity/{name})
+    entity_counts: Dict[str, int] = {}
+    for r in all_rows:
+        pe = str(r.get("primary_entity") or "").strip()
+        if pe and len(pe) >= 2 and pe.lower() not in ("technology ecosystem", "general", "unknown", "global"):
+            entity_counts[pe] = entity_counts.get(pe, 0) + 1
+    top_entities = [
+        {"name": k, "count": v}
+        for k, v in sorted(entity_counts.items(), key=lambda x: x[1], reverse=True)[:12]
+    ]
+
+    # 5. Under-Reported High-Signal Gems (high score/primary signal, <= 2 sources)
     under_reported: List[Dict[str, Any]] = []
     for r in all_rows:
         score = int(r.get("virality_score") or 0)
@@ -396,6 +442,7 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
         "sector_bars": sector_bars,
         "cves": cves[:20],
         "heatmap": heatmap,
+        "top_entities": top_entities,
         "under_reported": under_reported[:15],
     }
 
