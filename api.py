@@ -390,6 +390,19 @@ def serialize_story_row(r: Any) -> Dict[str, Any]:
 # ============================================================
 #  1. HEALTH, METRICS & KEY MANAGEMENT
 # ============================================================
+@app.head("/health", include_in_schema=False)
+@app.head("/api/v1/health", include_in_schema=False)
+def api_health_head():
+    """Zero-body HEAD heartbeat for external uptime monitors (cron-job.org, UptimeRobot)."""
+    return Response(status_code=200)
+
+
+@app.api_route("/ping", methods=["GET", "HEAD"], include_in_schema=False)
+def api_ping():
+    """Ultra-lightweight 11-byte keep-alive endpoint."""
+    return {"ok": True}
+
+
 @app.get("/health", tags=["System & Health"], include_in_schema=False)
 @app.get("/api/v1/health", tags=["System & Health"])
 def api_health():
