@@ -6,7 +6,14 @@
     <title>{% block title %}ExtrovertNerd Tech Intelligence{% endblock %}</title>
     <link rel="icon" type="image/jpeg" href="/static/logo.jpg">
     {% block head_meta %}{% endblock %}
-    <link rel="stylesheet" href="/static/terminal.css?v=4">
+    <link rel="stylesheet" href="/static/terminal.css?v=5">
+    <script>
+        (function(){
+            var t = localStorage.getItem('en_theme');
+            if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', t);
+        })();
+    </script>
     {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -50,6 +57,7 @@
                     <span>signals</span>
                 </span>
                 {% endif %}
+                <button type="button" id="themeToggleBtn" class="button outline" onclick="toggleTheme()" aria-label="Toggle dark mode" style="min-height:32px; padding:0 10px; font-size:12px;">Dark</button>
                 <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener" class="button dark nav-upgrade">
                     Join Telegram
                 </a>
@@ -320,6 +328,50 @@
             const btn = document.getElementById('backToTopBtn');
             if (btn) btn.style.display = window.scrollY > 480 ? 'inline-flex' : 'none';
         }, { passive: true });
+
+        // Theme toggle & Read-story memory
+        function syncThemeButton() {
+            const btn = document.getElementById('themeToggleBtn');
+            const cur = document.documentElement.getAttribute('data-theme') || 'light';
+            if (btn) btn.textContent = cur === 'dark' ? 'Light' : 'Dark';
+        }
+        function toggleTheme() {
+            const cur = document.documentElement.getAttribute('data-theme') || 'light';
+            const next = cur === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('en_theme', next);
+            syncThemeButton();
+        }
+        syncThemeButton();
+
+        function markStoryRead(storyId) {
+            if (!storyId) return;
+            try {
+                const list = JSON.parse(localStorage.getItem('en_read_stories') || '[]');
+                if (!list.includes(storyId)) {
+                    list.unshift(storyId);
+                    localStorage.setItem('en_read_stories', JSON.stringify(list.slice(0, 150)));
+                }
+            } catch (e) {}
+        }
+        function applyReadBadges() {
+            try {
+                const list = JSON.parse(localStorage.getItem('en_read_stories') || '[]');
+                if (!list.length) return;
+                const set = new Set(list);
+                document.querySelectorAll('.story-card a[href^="/story/"]').forEach(a => {
+                    const id = a.getAttribute('href').replace('/story/', '').split('#')[0];
+                    const card = a.closest('.story-card');
+                    if (card && set.has(id) && !card.classList.contains('is-read')) {
+                        card.classList.add('is-read');
+                        const badges = card.querySelector('.story-badges');
+                        if (badges && !badges.querySelector('.read-pill')) {
+                            badges.insertAdjacentHTML('beforeend', '<span class="read-pill">READ</span>');
+                        }
+                    }
+                });
+            } catch (e) {}
+        }
     </script>
     {% block extra_js %}{% endblock %}
 </body>

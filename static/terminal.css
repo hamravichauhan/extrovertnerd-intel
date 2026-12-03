@@ -21,6 +21,62 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   font-synthesis: none;
 }
 
+[data-theme="dark"] {
+  --paper: #131412;
+  --white: #1b1d1a;
+  --ink: #e6e6e0;
+  --muted: #9c9e95;
+  --subtle: #787a72;
+  --line: #2d302a;
+  --accent: #ee7450;
+  --accent-dark: #d95f3b;
+  color-scheme: dark;
+}
+
+[data-theme="dark"] .system-bar,
+[data-theme="dark"] .button.dark {
+  background: #232621;
+  color: #e6e6e0;
+  border-color: #3a3e36;
+}
+[data-theme="dark"] .site-header {
+  background: rgba(19, 20, 18, 0.94);
+}
+[data-theme="dark"] .modal-panel,
+[data-theme="dark"] .story-card {
+  background: var(--white);
+}
+[data-theme="dark"] .tag.accent-tag {
+  background: rgba(238, 116, 80, 0.14);
+  color: #f38b6b;
+}
+
+/* Reading & Retention UX */
+#readProgressBar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0%;
+  height: 2px;
+  background: var(--accent);
+  z-index: 200;
+  transition: width 0.08s linear;
+}
+body.reader-focus .system-bar,
+body.reader-focus .site-header {
+  display: none !important;
+}
+.story-card.is-read {
+  opacity: 0.78;
+}
+.read-pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
 
 body {
   background: var(--paper);

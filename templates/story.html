@@ -10,13 +10,19 @@
 {% endblock %}
 
 {% block content %}
-<div style="max-width: 860px; margin: 32px auto 64px;">
+<div id="readProgressBar"></div>
+<div style="max-width: 720px; margin: 32px auto 64px;">
     <div style="margin-bottom: 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <a href="/" onclick="return goBackSmart(event, '/')" class="text-link">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
             Back
         </a>
-        <span class="mono muted" style="font-size:11px;">Feed / {{ story.category or 'Tech' }}{% if story.primary_entity and story.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %} / {{ story.primary_entity }}{% endif %}</span>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="mono muted" style="font-size:11px;">~{{ [1, ((story.summary or '')|wordcount + (story.why_it_matters or '')|wordcount) // 160]|max }} min read</span>
+            <button type="button" class="button outline" style="min-height:28px; padding:0 8px; font-size:11px;" onclick="adjustReaderFont(-1)" aria-label="Decrease text size">A-</button>
+            <button type="button" class="button outline" style="min-height:28px; padding:0 8px; font-size:11px;" onclick="adjustReaderFont(1)" aria-label="Increase text size">A+</button>
+            <button type="button" id="focusModeBtn" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="toggleReaderFocus()">Focus</button>
+        </div>
     </div>
 
     <div class="eyebrow" style="margin-bottom: 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
@@ -29,7 +35,7 @@
 
     <h1 style="font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -0.025em; margin-bottom: 16px;">{{ story.title }}</h1>
 
-    <p style="font-size: 16px; line-height: 1.65; color: var(--muted); margin-bottom: 24px;">{{ story.summary }}</p>
+    <p id="storyLead" style="font-size: var(--reader-size, 17px); line-height: 1.7; color: var(--muted); margin-bottom: 24px;">{{ story.summary }}</p>
 
     <article class="story-card story-article" style="padding: 28px; gap: 18px; margin-bottom: 36px;">
         {% if story.image_url and (story.image_url.startswith('http://') or story.image_url.startswith('https://') or story.image_url.startswith('/')) %}
@@ -126,7 +132,14 @@
     </article>
 
     {% if related_stories %}
-    <section aria-label="Related follow-up coverage">
+    <section aria-label="Next story and related coverage">
+        <a href="/story/{{ related_stories[0].id }}" class="story-card" style="padding:20px; margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; gap:14px; border-left:3px solid var(--accent);">
+            <div>
+                <span class="mono" style="font-size:10.5px; color:var(--accent);">NEXT SIGNAL &rarr;</span>
+                <strong style="display:block; font-size:16px; line-height:1.35; color:var(--ink); margin-top:4px;">{{ related_stories[0].title }}</strong>
+            </div>
+            <span class="button outline" style="flex-shrink:0;">Read next</span>
+        </a>
         <div class="section-heading" style="margin-bottom:14px;">
             <div>
                 <span class="eyebrow"><span class="tiny-square"></span> FOLLOW-UP COVERAGE</span>
@@ -144,4 +157,29 @@
     </section>
     {% endif %}
 </div>
+<script>
+    if (typeof markStoryRead === 'function') markStoryRead('{{ story.id }}');
+    (function initReaderUx() {
+        const savedSize = parseInt(localStorage.getItem('en_reader_size') || '17', 10);
+        document.documentElement.style.setProperty('--reader-size', savedSize + 'px');
+        window.addEventListener('scroll', () => {
+            const bar = document.getElementById('readProgressBar');
+            if (!bar) return;
+            const docH = document.documentElement.scrollHeight - window.innerHeight;
+            const pct = docH > 0 ? Math.min(100, Math.round((window.scrollY / docH) * 100)) : 0;
+            bar.style.width = pct + '%';
+        }, { passive: true });
+    })();
+    function adjustReaderFont(delta) {
+        const cur = parseInt(localStorage.getItem('en_reader_size') || '17', 10);
+        const next = Math.min(22, Math.max(14, cur + delta));
+        localStorage.setItem('en_reader_size', String(next));
+        document.documentElement.style.setProperty('--reader-size', next + 'px');
+    }
+    function toggleReaderFocus() {
+        document.body.classList.toggle('reader-focus');
+        const btn = document.getElementById('focusModeBtn');
+        if (btn) btn.textContent = document.body.classList.contains('reader-focus') ? 'Exit Focus' : 'Focus';
+    }
+</script>
 {% endblock %}

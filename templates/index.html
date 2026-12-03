@@ -284,6 +284,7 @@
             const tabBtn = document.querySelector(`.topic-tabs button[onclick*="'${initialSector}'"]`);
             if (tabBtn) setCategoryFilter(initialSector, tabBtn);
         }
+        if (typeof applyReadBadges === 'function') applyReadBadges();
     })();
 
     function getArtType(catLow) {
@@ -435,6 +436,7 @@
                 : '<article class="story-card"><div class="story-card-content"><h3>No stories in this sector yet.</h3></div></article>';
             if (statusEl) statusEl.textContent = `${stories.length} stories`;
             if (loadBtn) loadBtn.style.display = stories.length < 12 ? 'none' : 'inline-flex';
+            if (typeof applyReadBadges === 'function') applyReadBadges();
         } catch (err) {
             if (statusEl) statusEl.textContent = '';
             filterCards();
@@ -454,6 +456,7 @@
             if (stories.length) {
                 grid.insertAdjacentHTML('beforeend', stories.map(s => renderDynamicStoryCard(s)).join(''));
                 currentOffset += stories.length;
+                if (typeof applyReadBadges === 'function') applyReadBadges();
             }
             if (loadBtn) {
                 loadBtn.textContent = 'Load more stories';
