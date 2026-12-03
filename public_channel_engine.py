@@ -177,27 +177,31 @@ def _clean_takeaway(title: str, summary: str, why: str, max_chars: int = 190, ma
 
 
 def _build_daily_signal_line(stories: List[Dict[str, Any]]) -> str:
-    """Synthesizes a 1-line analyst takeaway connecting the top themes of the day's 6 stories."""
+    """Synthesizes a complete 1-line analyst takeaway connecting the day's top stories."""
     if not stories:
         return ""
-    highlights = []
+    tags: List[str] = []
     for s in stories[:6]:
-        title = " ".join((s.get("title") or "").split()).strip()
-        if not title:
-            continue
-        # Extract concise subject (up to ~55 chars at word boundary)
-        short = title if len(title) <= 55 else title[:55].rsplit(" ", 1)[0].rstrip(".,;:-")
         sector = (s.get("sector_label") or s.get("category") or "Tech").split("&")[0].strip()
-        highlights.append((sector, short))
+        entity = (s.get("primary_entity") or "").strip()
+        if entity and entity.lower() not in ("unknown", "general", "tech"):
+            tags.append(f"{sector} ({entity})")
+        else:
+            tags.append(sector)
+        if len(tags) >= 3:
+            break
 
-    if len(highlights) >= 2:
-        s1_sec, s1_txt = highlights[0]
-        s2_sec, s2_txt = highlights[2] if len(highlights) >= 3 else highlights[1]
+    if len(tags) >= 3:
         return (
-            f"<b>Today's Signal:</b> Momentum is converging across {html.escape(s1_sec)} "
-            f"({html.escape(s1_txt)}) and {html.escape(s2_sec)} ({html.escape(s2_txt)})."
+            f"<b>Today's Signal:</b> Momentum is accelerating across "
+            f"{html.escape(tags[0])}, {html.escape(tags[1])}, and {html.escape(tags[2])}."
         )
-    return f"<b>Today's Signal:</b> {html.escape(highlights[0][1])}."
+    if len(tags) == 2:
+        return (
+            f"<b>Today's Signal:</b> Momentum is accelerating across "
+            f"{html.escape(tags[0])} and {html.escape(tags[1])}."
+        )
+    return f"<b>Today's Signal:</b> Key developments tracked across {html.escape(tags[0])}."
 
 
 def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MORNING_PULSE") -> str:
