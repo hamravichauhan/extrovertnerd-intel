@@ -232,7 +232,9 @@ def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str =
 
     signal_line = _build_daily_signal_line(stories[:6])
     if signal_line:
-        msg += f"<blockquote>{signal_line}</blockquote>"
+        msg += f"<blockquote>{signal_line}</blockquote>\n"
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://news-data-ebkz.onrender.com").strip().rstrip("/")
+    msg += f"\n<i>Live Funding, CVEs &amp; Heat Map:</i> <a href='{portal_base}/intel'>Open Intel Hub</a>"
     return msg.strip()
 
 

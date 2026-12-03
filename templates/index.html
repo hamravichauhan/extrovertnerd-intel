@@ -95,6 +95,7 @@
         <button type="button" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
         <button type="button" onclick="setCategoryFilter('hardware', this)">Silicon &amp; EVs</button>
         <button type="button" onclick="loadContrarianFeed(this)">Contrarian radar</button>
+        <button type="button" id="savedTabBtn" onclick="showSavedStories(this)">Saved (<span id="savedCount">0</span>)</button>
     </div>
 </section>
 
@@ -203,7 +204,7 @@
                 <div class="story-actions">
                     <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
                     <div class="story-tools">
-                        <button type="button" class="icon-button" onclick="saveBookmark('{{ s.id }}')" title="Save bookmark" aria-label="Save bookmark">
+                        <button type="button" class="icon-button" onclick="saveBookmark('{{ s.id }}', this)" title="Save bookmark" aria-label="Save bookmark">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
                         </button>
                         <button type="button" class="icon-button" onclick="openStoryModal('{{ s.id }}')" title="Inspect brief" aria-label="Inspect brief">
@@ -521,6 +522,23 @@
                 box.innerHTML = `<span><span class="tiny-square"></span> STRATEGIC IMPACT</span><p>${escapeHtml(base)}</p>`;
             }
         });
+    }
+
+    async function showSavedStories(btn) {
+        if (btn && btn.parentElement) {
+            btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+        const grid = document.getElementById('storiesGrid');
+        const statusEl = document.getElementById('searchStatus');
+        const loadBtn = document.getElementById('loadMoreBtn');
+        if (loadBtn) loadBtn.style.display = 'none';
+        const saved = typeof getLocalBookmarks === 'function' ? getLocalBookmarks() : [];
+        grid.setAttribute('data-mode', 'dynamic');
+        grid.innerHTML = saved.length
+            ? saved.map(s => renderDynamicStoryCard(s)).join('')
+            : '<article class="story-card"><div class="story-card-content"><h3>No saved stories yet.</h3><p class="story-summary">Tap the bookmark icon on any story card to save it here without signing in.</p></div></article>';
+        if (statusEl) statusEl.textContent = `${saved.length} saved locally`;
     }
 
     async function loadContrarianFeed(btn) {

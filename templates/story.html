@@ -5,8 +5,14 @@
 
 {% block head_meta %}
 <meta property="og:title" content="{{ story.title }}">
-<meta property="og:description" content="{{ (story.summary or '')[:200] }}">
+<meta property="og:description" content="{{ (story.summary or story.why_it_matters or '')[:200] }}">
 <meta property="og:type" content="article">
+{% set og_img = story.image_url if (story.image_url and story.image_url.startswith('http')) else '/static/logo.jpg' %}
+<meta property="og:image" content="{{ og_img }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ story.title }}">
+<meta name="twitter:description" content="{{ (story.summary or story.why_it_matters or '')[:200] }}">
+<meta name="twitter:image" content="{{ og_img }}">
 {% endblock %}
 
 {% block content %}
@@ -57,6 +63,19 @@
                 {% for dev in story.key_developments[:5] %}
                 <li style="font-size:15px; line-height:1.6;">{{ dev }}</li>
                 {% endfor %}
+            </ul>
+        </div>
+        {% else %}
+        <div>
+            <div class="eyebrow" style="margin-bottom: 8px;"><span class="tiny-square"></span> EXECUTIVE BRIEF BREAKDOWN</div>
+            <ul style="display:flex; flex-direction:column; gap:8px; padding-left:18px; list-style:disc; color:var(--ink);">
+                <li style="font-size:15px; line-height:1.6;"><strong>What happened:</strong> {{ story.summary or story.title }}</li>
+                {% if story.primary_entity and story.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %}
+                <li style="font-size:15px; line-height:1.6;"><strong>Primary entity:</strong> <a href="/entity/{{ story.primary_entity|urlencode }}" style="color:var(--accent); text-decoration:underline;">{{ story.primary_entity }}</a> ({{ story.category or 'Tech' }})</li>
+                {% endif %}
+                {% if story.why_it_matters %}
+                <li style="font-size:15px; line-height:1.6;"><strong>Why it matters:</strong> {{ story.why_it_matters }}</li>
+                {% endif %}
             </ul>
         </div>
         {% endif %}
@@ -125,15 +144,19 @@
         <div class="story-actions" style="border-top:1px solid var(--line); padding-top:16px; margin-top:6px;">
             <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button dark">Read full article at {{ story.source or 'source' }}</a>
             <div class="story-tools" style="gap:10px;">
-                <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}')">Save</button>
-                <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier (1/day free)</a>
+                <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}', this)">Save</button>
+                <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier</a>
             </div>
+        </div>
+        <div style="border-top:1px dashed var(--line); padding-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span class="mono muted" style="font-size:11.5px;">Get breaking alerts like this 3x daily on Telegram</span>
+            <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener" class="text-link" style="font-size:12px;">Follow @extrovertnerd &rarr;</a>
         </div>
     </article>
 
     {% if related_stories %}
     <section aria-label="Next story and related coverage">
-        <a href="/story/{{ related_stories[0].id }}" class="story-card" style="padding:20px; margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; gap:14px; border-left:3px solid var(--accent);">
+        <a id="nextSignalCard" href="/story/{{ related_stories[0].id }}" class="story-card" style="padding:20px; margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; gap:14px; border-left:3px solid var(--accent);">
             <div>
                 <span class="mono" style="font-size:10.5px; color:var(--accent);">NEXT SIGNAL &rarr;</span>
                 <strong style="display:block; font-size:16px; line-height:1.35; color:var(--ink); margin-top:4px;">{{ related_stories[0].title }}</strong>

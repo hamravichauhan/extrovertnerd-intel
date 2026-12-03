@@ -100,6 +100,7 @@
                 </div>
                 <div class="footer-statement">
                     <span class="eyebrow">THE SIGNAL. NOT THE NOISE.</span>
+                    <span class="mono muted" style="font-size:10.5px; display:block; margin:4px 0 8px;">Shortcuts: / Search · D Dark Mode · N Next Story</span>
                     <a href="https://x.com/extrovernerd" target="_blank" rel="noreferrer">
                         @extrovernerd
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 18 18 6M6 6h12v12"/></svg>
@@ -195,15 +196,45 @@
             return false;
         }
 
-        async function saveBookmark(storyId) {
-            const res = await fetch(`/api/v1/portal/bookmarks/${encodeURIComponent(storyId)}`, { method: 'POST' });
-            if (res.status === 401) {
-                window.location.href = '/portal';
-                return;
+        function getLocalBookmarks() {
+            try { return JSON.parse(localStorage.getItem('en_saved_stories') || '[]'); }
+            catch (e) { return []; }
+        }
+        function updateSavedCountBadge() {
+            const countEl = document.getElementById('savedCount');
+            if (countEl) countEl.textContent = String(getLocalBookmarks().length);
+        }
+        async function saveBookmark(storyId, btnEl) {
+            if (!storyId) return;
+            let list = getLocalBookmarks();
+            const existingIdx = list.findIndex(x => x.id === storyId);
+            if (existingIdx >= 0) {
+                list.splice(existingIdx, 1);
+            } else {
+                // Scrape card metadata from DOM if available
+                let meta = { id: storyId, title: 'Saved Story', source: 'External Wire', category: 'Tech', summary: '', link: '/story/' + storyId };
+                const card = (btnEl && btnEl.closest) ? btnEl.closest('.story-card') : document.querySelector(`.story-card a[href="/story/${storyId}"]`)?.closest('.story-card');
+                if (card) {
+                    const h3 = card.querySelector('h3 a');
+                    const sum = card.querySelector('.story-summary');
+                    const cat = card.querySelector('.category-tag');
+                    const src = card.querySelector('.story-byline span');
+                    const lnk = card.querySelector('.source-link');
+                    if (h3) meta.title = h3.textContent.trim();
+                    if (sum) meta.summary = sum.textContent.trim();
+                    if (cat) meta.category = cat.textContent.trim();
+                    if (src) meta.source = src.textContent.trim();
+                    if (lnk) meta.link = lnk.getAttribute('href') || meta.link;
+                } else {
+                    const h1 = document.querySelector('h1');
+                    if (h1) meta.title = h1.textContent.trim();
+                }
+                list.unshift(meta);
             }
-            if (res.ok) {
-                const statusEl = document.getElementById('portalAuthStatus');
-                if (statusEl) statusEl.innerText = 'Story saved to your synced bookmarks.';
+            localStorage.setItem('en_saved_stories', JSON.stringify(list.slice(0, 100)));
+            updateSavedCountBadge();
+            if (btnEl) {
+                btnEl.style.color = existingIdx >= 0 ? '' : 'var(--accent)';
             }
         }
 
@@ -341,8 +372,44 @@
             document.documentElement.setAttribute('data-theme', next);
             localStorage.setItem('en_theme', next);
             syncThemeButton();
+        updateSavedCountBadge();
+
+        // Global keyboard shortcuts: '/' search, 'D' dark mode, 'N'/'P' next/prev story
+        document.addEventListener('keydown', (e) => {
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.key === '/') {
+                const inp = document.getElementById('searchInput');
+                if (inp) { e.preventDefault(); inp.focus(); }
+            } else if (e.key === 'd' || e.key === 'D') {
+                toggleTheme();
+            } else if (e.key === 'n' || e.key === 'N') {
+                const nextEl = document.getElementById('nextSignalCard');
+                if (nextEl && nextEl.href) window.location.href = nextEl.href;
+            } else if (e.key === 'p' || e.key === 'P') {
+                if (window.location.pathname.startsWith('/story/')) window.history.back();
+            }
+        });
         }
         syncThemeButton();
+        updateSavedCountBadge();
+
+        // Global keyboard shortcuts: '/' search, 'D' dark mode, 'N'/'P' next/prev story
+        document.addEventListener('keydown', (e) => {
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.key === '/') {
+                const inp = document.getElementById('searchInput');
+                if (inp) { e.preventDefault(); inp.focus(); }
+            } else if (e.key === 'd' || e.key === 'D') {
+                toggleTheme();
+            } else if (e.key === 'n' || e.key === 'N') {
+                const nextEl = document.getElementById('nextSignalCard');
+                if (nextEl && nextEl.href) window.location.href = nextEl.href;
+            } else if (e.key === 'p' || e.key === 'P') {
+                if (window.location.pathname.startsWith('/story/')) window.history.back();
+            }
+        });
 
         function markStoryRead(storyId) {
             if (!storyId) return;
