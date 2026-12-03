@@ -2004,6 +2004,62 @@ def review_agency_approval(
 # ============================================================
 #  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
+_SECTOR_KEYWORDS = {
+    "ai": ["ai", "llm", "model", "openai", "anthropic", "deepmind", "neural"],
+    "security": ["security", "cve", "cyber", "hack", "zero-day", "malware", "breach"],
+    "business": ["startup", "raises", "funding", "series", "venture", "valuation", "business"],
+    "cloud": ["dev", "cloud", "github", "kubernetes", "linux", "rust", "api", "infra"],
+    "space": ["space", "quantum", "orbit", "nasa", "satellite", "physics", "deep"],
+    "hardware": ["chip", "nvidia", "semiconductor", "gpu", "hardware", "ev", "battery", "clean", "tesla"],
+}
+
+
+def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0) -> List[Dict[str, Any]]:
+    """Queries deduplicated, 48h-recency-boosted stories for the public website."""
+    from vault import _dedupe_story_rows
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    sec_key = (sector or "all").strip().lower()
+    kws = _SECTOR_KEYWORDS.get(sec_key)
+    fetch_cap = max(60, (offset + limit) * 4)
+
+    if kws:
+        clause = " OR ".join(["LOWER(category) LIKE ? OR LOWER(title) LIKE ?" for _ in kws])
+        params: List[Any] = [p for k in kws for p in (f"%{k}%", f"%{k}%")]
+        params.append(fetch_cap)
+        cursor.execute(f"""
+            SELECT * FROM stories
+            WHERE ({clause})
+            ORDER BY (virality_score + CASE WHEN substr(harvested_at, 1, 10) >= date('now', '-2 days') THEN 15 ELSE 0 END) DESC,
+                     harvested_at DESC
+            LIMIT ?
+        """, params)
+    else:
+        cursor.execute("""
+            SELECT * FROM stories
+            ORDER BY (virality_score + CASE WHEN substr(harvested_at, 1, 10) >= date('now', '-2 days') THEN 15 ELSE 0 END) DESC,
+                     harvested_at DESC
+            LIMIT ?
+        """, (fetch_cap,))
+
+    raw_rows = [dict(x) for x in cursor.fetchall()]
+    conn.close()
+    deduped = _dedupe_story_rows(raw_rows)
+    return [serialize_story_row(r) for r in deduped[offset:offset + limit]]
+
+
+@app.get("/api/v1/public/feed", tags=["Stories & Radar"])
+def get_public_feed(
+    sector: str = Query("all", description="Sector filter: all, ai, security, business, cloud, space, hardware"),
+    limit: int = Query(12, ge=1, le=30),
+    offset: int = Query(0, ge=0),
+):
+    """Public unauthenticated feed endpoint for website sector tabs and pagination."""
+    stories = _query_public_stories(sector=sector, limit=limit, offset=offset)
+    return {"count": len(stories), "sector": sector, "offset": offset, "stories": stories}
+
+
 @app.head("/", include_in_schema=False)
 def root_head():
     """Zero-body HEAD response for Render/load-balancer root health probes."""
@@ -2022,19 +2078,7 @@ def web_dashboard(request: Request):
         t_clean["status"] = emoji_re.sub("", str(t_clean.get("status", ""))).strip() or "[SURGE]"
         trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    # Boost stories from the last 48 hours (+15) so fresh news leads while preserving top milestones
-    cursor.execute("""
-        SELECT * FROM stories
-        ORDER BY (virality_score + CASE WHEN substr(harvested_at, 1, 10) >= date('now', '-2 days') THEN 15 ELSE 0 END) DESC,
-                 harvested_at DESC
-        LIMIT 36
-    """)
-    from vault import _dedupe_story_rows
-    top_stories = [serialize_story_row(r) for r in _dedupe_story_rows([dict(x) for x in cursor.fetchall()])][:12]
-    conn.close()
+    top_stories = _query_public_stories(sector="all", limit=12, offset=0)
 
     return templates.TemplateResponse(
         request=request,

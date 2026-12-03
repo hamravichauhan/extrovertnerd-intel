@@ -199,6 +199,9 @@
         </article>
         {% endfor %}
     </div>
+    <div style="display:flex; justify-content:center; margin-top:28px;">
+        <button type="button" id="loadMoreBtn" class="button outline" onclick="loadMoreStories()">Load more stories</button>
+    </div>
 </section>
 
 <section class="arc-preview-section" aria-label="Developing Story Arcs">
@@ -235,6 +238,9 @@
         {% else %}
         <article class="arc-preview"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
         {% endfor %}
+    </div>
+    <div style="display:flex; justify-content:center; margin-top:28px;">
+        <button type="button" id="loadMoreBtn" class="button outline" onclick="loadMoreStories()">Load more stories</button>
     </div>
 </section>
 
@@ -402,18 +408,62 @@
         handleSearchInput();
     }
 
-    function setCategoryFilter(cat, btn) {
+    let currentOffset = 12;
+
+    async function setCategoryFilter(cat, btn) {
         currentFilter = cat;
+        currentOffset = 12;
         btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const grid = document.getElementById('storiesGrid');
-        if (grid && initialStoriesHtml && grid.getAttribute('data-mode') === 'dynamic') {
+        const statusEl = document.getElementById('searchStatus');
+        const loadBtn = document.getElementById('loadMoreBtn');
+        if (loadBtn) loadBtn.style.display = 'inline-flex';
+        if (cat === 'all' && initialStoriesHtml) {
             grid.innerHTML = initialStoriesHtml;
             grid.removeAttribute('data-mode');
+            if (statusEl) statusEl.textContent = '';
+            return;
         }
-        const statusEl = document.getElementById('searchStatus');
-        if (statusEl) statusEl.textContent = '';
-        filterCards();
+        try {
+            if (statusEl) statusEl.textContent = 'Loading sector...';
+            const res = await fetch(`/api/v1/public/feed?sector=${encodeURIComponent(cat)}&limit=12&offset=0`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const stories = data.stories || [];
+            grid.setAttribute('data-mode', 'dynamic');
+            grid.innerHTML = stories.length
+                ? stories.map(s => renderDynamicStoryCard(s)).join('')
+                : '<article class="story-card"><div class="story-card-content"><h3>No stories in this sector yet.</h3></div></article>';
+            if (statusEl) statusEl.textContent = `${stories.length} stories`;
+            if (loadBtn) loadBtn.style.display = stories.length < 12 ? 'none' : 'inline-flex';
+        } catch (err) {
+            if (statusEl) statusEl.textContent = '';
+            filterCards();
+        }
+    }
+
+    async function loadMoreStories() {
+        const loadBtn = document.getElementById('loadMoreBtn');
+        const grid = document.getElementById('storiesGrid');
+        if (!grid) return;
+        if (loadBtn) loadBtn.textContent = 'Loading...';
+        try {
+            const res = await fetch(`/api/v1/public/feed?sector=${encodeURIComponent(currentFilter)}&limit=12&offset=${currentOffset}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const stories = data.stories || [];
+            if (stories.length) {
+                grid.insertAdjacentHTML('beforeend', stories.map(s => renderDynamicStoryCard(s)).join(''));
+                currentOffset += stories.length;
+            }
+            if (loadBtn) {
+                loadBtn.textContent = 'Load more stories';
+                if (stories.length < 12) loadBtn.style.display = 'none';
+            }
+        } catch (err) {
+            if (loadBtn) loadBtn.textContent = 'Load more stories';
+        }
     }
 
     async function searchVaultApi(scrollToResults = false) {

@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import html
 import sqlite3
@@ -188,18 +189,100 @@ def init_vault():
     conn.close()
 
 
+_DEDUPE_STOPWORDS = {
+    "the", "a", "an", "and", "or", "for", "to", "of", "in", "on", "with", "at",
+    "by", "from", "as", "is", "are", "was", "were", "be", "its", "it", "this",
+    "that", "new", "how", "why", "what", "will", "can", "into", "over", "after",
+}
+
+
+def _title_tokens(title: str) -> set:
+    words = re.findall(r"[a-z0-9]+", html.unescape((title or "").lower()))
+    return {w for w in words if len(w) >= 3 and w not in _DEDUPE_STOPWORDS}
+
+
+def _clean_pub(raw_src: str, link: str) -> str:
+    try:
+        from morning_pulse_engine import get_clean_publisher_name
+        return get_clean_publisher_name(raw_src or "", link or "")
+    except Exception:
+        return (raw_src or "External Wire").strip()
+
+
 def _dedupe_story_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    seen = set()
-    unique = []
+    """
+    Deduplicates exact links/titles AND near-duplicate headlines from multiple outlets.
+    Keeps the single highest-ranked story and merges all covering sources into `source`
+    and `convergence_count`.
+    """
+    seen_links = set()
+    seen_titles = set()
+    clusters: List[Dict[str, Any]] = []  # [{"row": dict, "tokens": set, "sources": list}]
+
     for r in rows:
         link_key = (r.get("link") or "").strip().lower()
         title_key = html.unescape((r.get("title") or "").strip().lower())
-        key = link_key or title_key
-        if key and key in seen:
+        if link_key and link_key in seen_links:
             continue
-        if key:
-            seen.add(key)
-        unique.append(r)
+
+        pub = _clean_pub(str(r.get("source") or ""), str(r.get("link") or ""))
+        tokens = _title_tokens(r.get("title") or "")
+
+        matched_cluster = None
+        if title_key and title_key in seen_titles:
+            for cl in clusters:
+                if html.unescape((cl["row"].get("title") or "").strip().lower()) == title_key:
+                    matched_cluster = cl
+                    break
+        elif len(tokens) >= 3:
+            for cl in clusters:
+                other = cl["tokens"]
+                if not other:
+                    continue
+                inter = len(tokens & other)
+                union = len(tokens | other)
+                if union > 0 and (inter / union >= 0.55 or (inter >= 4 and inter / min(len(tokens), len(other)) >= 0.7)):
+                    matched_cluster = cl
+                    break
+
+        if matched_cluster is not None:
+            if pub and pub not in matched_cluster["sources"]:
+                matched_cluster["sources"].append(pub)
+            if link_key:
+                seen_links.add(link_key)
+            continue
+
+        row_copy = dict(r)
+        if link_key:
+            seen_links.add(link_key)
+        if title_key:
+            seen_titles.add(title_key)
+
+        initial_sources = []
+        raw_covered = str(row_copy.get("covered_by") or "").strip()
+        if raw_covered:
+            for part in re.split(r"[,·|]+", raw_covered):
+                p = part.strip()
+                if p and p not in initial_sources:
+                    initial_sources.append(p)
+        if pub and pub not in initial_sources:
+            initial_sources.insert(0, pub)
+
+        clusters.append({
+            "row": row_copy,
+            "tokens": tokens,
+            "sources": initial_sources or ["External Wire"],
+        })
+
+    unique = []
+    for cl in clusters:
+        row_out = cl["row"]
+        sources = cl["sources"]
+        row_out["source"] = " · ".join(sources[:5]) + (f" (+{len(sources)-5})" if len(sources) > 5 else "")
+        row_out["covered_by"] = ", ".join(sources)
+        existing_conv = int(row_out.get("convergence_count") or 1)
+        row_out["convergence_count"] = max(existing_conv, len(sources))
+        unique.append(row_out)
     return unique
 
 
