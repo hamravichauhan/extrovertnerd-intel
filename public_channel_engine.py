@@ -203,16 +203,11 @@ def dispatch_public_scheduled_edition(slot_code: str, dry_run: bool = False, for
         return {"success": False, "error": "No external stories available"}
 
     text = format_public_edition_digest(stories, slot_code=slot_code)
-    kb = {
-        "inline_keyboard": [[
-            {"text": "[Open Full Deck in Bot]", "url": "https://t.me/extrovertNerd_news_bot?start=deck"},
-        ]]
-    }
 
     if dry_run:
         return {"success": True, "dry_run": True, "slot": slot_code, "preview": text}
 
-    ok = _send_public_message(text, reply_markup=kb)
+    ok = _send_public_message(text)
     if ok:
         record_daily_edition_dispatch(today_str, f"PUB_{slot_code}", channel_id, len(stories), "SUCCESS")
     return {"success": ok, "slot": slot_code, "stories": len(stories)}
