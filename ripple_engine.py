@@ -398,7 +398,30 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
             delta_pct = int(((c_now - c_prev) / c_prev) * 100)
         else:
             delta_pct = 100 if c_now > 0 else 0
-        avg_conv = round(sum(int(r.get("convergence_count") or 1) for r in this_w) / max(1, c_now), 1)
+
+        # Human-readable momentum label + bar width
+        if delta_pct >= 100:
+            status_label = "Surging"
+        elif delta_pct >= 25:
+            status_label = "Rising"
+        elif delta_pct >= -10:
+            status_label = "Steady"
+        else:
+            status_label = "Cooling"
+
+        # Top entities & #1 top story driving this sector
+        sec_ent_counts: Dict[str, int] = {}
+        for r in this_w:
+            pe = str(r.get("primary_entity") or "").strip()
+            if pe and len(pe) >= 2 and pe.lower() not in ("technology ecosystem", "general", "unknown", "global"):
+                sec_ent_counts[pe] = sec_ent_counts.get(pe, 0) + 1
+        sec_top_entities = [k for k, _ in sorted(sec_ent_counts.items(), key=lambda x: x[1], reverse=True)[:3]]
+
+        top_story = None
+        if this_w:
+            best = max(this_w, key=lambda x: int(x.get("virality_score") or 0))
+            top_story = {"id": best.get("id"), "title": (best.get("title") or "")[:95]}
+
         heatmap.append({
             "key": sec_key,
             "sector": sec_label,
@@ -406,7 +429,10 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
             "prev_week": c_prev,
             "total_14d": total_sec,
             "delta_pct": delta_pct,
-            "avg_convergence": avg_conv,
+            "status_label": status_label,
+            "bar_pct": min(100, max(15, int((c_now / max(1, c_prev)) * 35))) if c_prev else 65,
+            "top_entities": sec_top_entities,
+            "top_story": top_story,
         })
 
     # 4. Top Tracked Entities (links directly to /entity/{name})

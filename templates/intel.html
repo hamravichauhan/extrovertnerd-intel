@@ -139,25 +139,43 @@
 <section id="intel-heatmap" class="intel-panel" style="display:none; margin-bottom: 48px;">
     <div class="section-heading" style="margin-bottom: 16px;">
         <div>
-            <span class="eyebrow"><span class="tiny-square"></span> ATTENTION &amp; CONVERGENCE</span>
+            <span class="eyebrow"><span class="tiny-square"></span> SECTOR ACTIVITY &amp; TOP DRIVERS</span>
             <h2>6-Sector Momentum Heat Map</h2>
         </div>
-        <span class="mono muted" style="font-size:12px;">Last 3 days vs. prior 3 days</span>
+        <span class="mono muted" style="font-size:12px;">Comparing last 3 days vs. prior 3 days</span>
     </div>
 
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:14px;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px;">
         {% for h in intel.heatmap %}
-        <article class="story-card" style="padding:20px; gap:10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="font-size:16px;">{{ h.sector }}</strong>
-                <span class="tag accent-tag">{% if h.delta_pct >= 0 %}+{% endif %}{{ h.delta_pct }}%</span>
+        <article class="story-card" style="padding:20px; gap:12px; display:flex; flex-direction:column;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong style="font-size:17px;">{{ h.sector }}</strong>
+                <span class="tag accent-tag">{{ h.status_label }} ({% if h.delta_pct >= 0 %}+{% endif %}{{ h.delta_pct }}%)</span>
             </div>
-            <div style="display:flex; gap:16px; margin-top:6px; flex-wrap:wrap;">
-                <div><strong style="font-size:22px;">{{ h.this_week }}</strong><div class="mono muted" style="font-size:10px;">LAST 3D</div></div>
-                <div><strong style="font-size:22px; color:var(--muted);">{{ h.prev_week }}</strong><div class="mono muted" style="font-size:10px;">PREV 3D</div></div>
-                <div><strong style="font-size:22px;">{{ h.total_14d }}</strong><div class="mono muted" style="font-size:10px;">14D TOTAL</div></div>
-                <div><strong style="font-size:22px;">{{ h.avg_convergence }}x</strong><div class="mono muted" style="font-size:10px;">AVG SOURCES</div></div>
+
+            <div style="height:6px; background:var(--line); width:100%; overflow:hidden;">
+                <div style="height:100%; width:{{ h.bar_pct }}%; background:var(--accent);"></div>
             </div>
+
+            <p style="font-size:13px; color:var(--muted); margin:0;">
+                <strong style="color:var(--ink);">{{ h.this_week }} stories</strong> in the last 3 days (up from {{ h.prev_week }} previously · {{ h.total_14d }} total).
+            </p>
+
+            {% if h.top_entities %}
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                <span class="mono muted" style="font-size:10.5px;">KEY PLAYERS:</span>
+                {% for ent in h.top_entities %}
+                <a href="/entity/{{ ent|urlencode }}" class="mono" style="font-size:11px; color:var(--accent); text-decoration:none; border:1px solid var(--line); padding:2px 6px;">{{ ent }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if h.top_story %}
+            <a href="/story/{{ h.top_story.id }}" style="margin-top:auto; padding-top:10px; border-top:1px dashed var(--line); font-size:13px; color:var(--ink); line-height:1.4; text-decoration:none;">
+                <span class="mono muted" style="font-size:10px; display:block; margin-bottom:2px;">TOP DRIVER &rarr;</span>
+                {{ h.top_story.title }}
+            </a>
+            {% endif %}
         </article>
         {% endfor %}
     </div>
