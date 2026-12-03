@@ -18,13 +18,12 @@
             Actionable intelligence for people building what's next.
         </p>
         <div class="hero-buttons">
-            <a href="/pricing" class="button primary">
-                Start Pro membership
-                <span class="button-price">$29/mo</span>
+            <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener" class="button primary">
+                Follow @extrovertnerd on Telegram
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 18 18 6M6 6h12v12"/></svg>
             </a>
-            <a href="/portal" class="button ghost">
-                1 free PDF/day · Open portal
+            <a href="#feedSection" class="button ghost">
+                Browse latest signals
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
             </a>
         </div>
@@ -236,56 +235,6 @@
         {% else %}
         <article class="arc-preview"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
         {% endfor %}
-    </div>
-</section>
-
-<section class="membership-band" id="pro-upgrade">
-    <div class="membership-copy">
-        <span class="eyebrow"><span class="tiny-square"></span> EXTROVERTNERD PRO MEMBERSHIP</span>
-        <h2>Intelligence built for conviction.</h2>
-        <p>Unlock unlimited 2-page PDF dossiers, real-time Bespoke Signal Pager alerts, and the private VIP Master Channel.</p>
-        <div class="membership-actions">
-            <a href="/pricing" class="button primary">Compare plans</a>
-            <a href="/portal" class="text-link">Manage workspace</a>
-        </div>
-    </div>
-
-    <div class="pro-mini-compare">
-        <div>
-            <span>THE DAILY SIGNAL</span>
-            <h3>Free tier — $0/mo</h3>
-            <strong>$0<small>/mo</small></strong>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Full web feed + 1 PDF/day</p>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Role lens &amp; Contrarian radar</p>
-        </div>
-        <div class="pro-mini">
-            <span>WEBSITE RESEARCH</span>
-            <h3>Pro / VIP tier — $29/mo or 500 Stars <span class="tag accent-tag">PRO</span></h3>
-            <strong>$29<small>/mo</small></strong>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited PDFs &amp; Battlecards</p>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Deal Flow, Security Brief &amp; CSV</p>
-        </div>
-        <div class="pro-mini" style="border-color: var(--ink);">
-            <span>COMPLETE SUITE</span>
-            <h3>Ultra tier — $79/mo <span class="tag accent-tag">ULTRA</span></h3>
-            <strong>$79<small>/mo</small></strong>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Everything in Pro + Telegram VIP</p>
-            <p><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Signal Pager + API Key + MCP</p>
-        </div>
-    </div>
-
-    <div class="inline-checkout">
-        <div>
-            <span class="eyebrow">WEB / CARD PAYMENT</span>
-            <h3>Activate Pro via Stripe</h3>
-            <p>Pro membership — $29 per month, or choose 500 Stars through Telegram.</p>
-        </div>
-        <form onsubmit="handleStripeCheckout(event)" style="display:flex; flex-direction:column; gap:10px;">
-            <input type="email" id="proEmail" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Subscriber email (required)" required>
-            <input type="number" id="proTelegramId" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Telegram user ID (optional)">
-            <button type="submit" class="button primary">Activate Pro via Stripe ($29/mo)</button>
-            <div id="proMsg" class="mono" style="font-size:11px;"></div>
-        </form>
     </div>
 </section>
 

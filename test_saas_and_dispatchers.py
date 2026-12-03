@@ -693,8 +693,8 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # Portal HTML includes Free vs Pro comparison, 1 free PDF/day, and graceful modal handler
         html = self.client.get("/").text
-        self.assertIn("Free tier — $0/mo", html)
-        self.assertIn("Pro / VIP tier — $29/mo or 500 Stars", html)
+        self.assertIn("Browse latest signals", html)
+        self.assertIn("Follow @extrovertnerd on Telegram", html)
         self.assertNotIn("/api/v1/stories/sample/pdf", html)
         self.assertIn("handlePdfClick", html)
         self.assertEqual(EMOJI_PATTERN.findall(html), [])
@@ -978,7 +978,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             self.assertIn(expected_text, res.text)
             self.assertIn('href="/arcs"', res.text)
             self.assertIn('href="/radar"', res.text)
-            self.assertIn('href="/pricing"', res.text)
+            self.assertIn('href="https://t.me/extrovertnerd"', res.text)
             self.assertIn('href="/portal"', res.text)
             self.assertEqual(EMOJI_PATTERN.findall(res.text), [], f"Emoji found on {route}")
             self.assertNotIn(FORBIDDEN_KEYWORD, res.text.lower())
