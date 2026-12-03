@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% set active_nav = 'intel' %}
+
+{% block title %}Intelligence Hub | ExtrovertNerd{% endblock %}
+
+{% block content %}
+<section class="hero" style="padding: 36px 0 24px;">
+    <span class="eyebrow"><span class="tiny-square"></span> LIVE ANALYTICS &amp; CROSS-SECTOR INTEL</span>
+    <h1 style="font-size: clamp(28px, 4vw, 44px); margin: 10px 0 12px;">Intelligence Hub</h1>
+    <p class="hero-description" style="max-width: 680px;">
+        Live capital flow, active CISA zero-days, 6-sector momentum heat map, and high-signal stories missed by mainstream hype.
+    </p>
+    <div class="topic-tabs" style="margin-top: 20px;">
+        <button type="button" class="active" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
+        <button type="button" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
+        <button type="button" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
+        <button type="button" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
+    </div>
+</section>
+
+<!-- TAB 1: FUNDING & DEAL FLOW -->
+<section id="intel-funding" class="intel-panel" style="margin-bottom: 48px;">
+    <div id="funding" class="section-heading" style="margin-bottom: 16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> CAPITAL FLOW</span>
+            <h2>Funding &amp; Venture Deal Tracker</h2>
+        </div>
+        <span class="mono muted" style="font-size:12px;">{{ daily_diff.capital_display }} tracked (48h)</span>
+    </div>
+
+    {% if intel.sector_bars %}
+    <div style="border:1px solid var(--line); background:var(--paper); padding:20px; margin-bottom:24px; display:flex; flex-direction:column; gap:12px;">
+        <div class="mono" style="font-size:11px; color:var(--muted); letter-spacing:0.06em;">CAPITAL DEPLOYED BY SECTOR (RECENT VAULT)</div>
+        {% for b in intel.sector_bars %}
+        <div style="display:grid; grid-template-columns: 160px 1fr 72px; align-items:center; gap:12px;">
+            <span class="mono" style="font-size:12px; color:var(--ink);">{{ b.sector }}</span>
+            <div style="height:10px; background:var(--line); position:relative;">
+                <div style="height:100%; width:{{ b.pct }}%; background:var(--accent);"></div>
+            </div>
+            <strong class="mono" style="font-size:12px; text-align:right;">{{ b.amount_display }}</strong>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
+        <table style="width:100%; border-collapse:collapse; font-size:13.5px;">
+            <thead>
+                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
+                    <th style="padding:12px 14px;">Deal / Story</th>
+                    <th style="padding:12px 14px;">Amount</th>
+                    <th style="padding:12px 14px;">Sector</th>
+                    <th style="padding:12px 14px;">Sources</th>
+                    <th style="padding:12px 14px;">Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in intel.deals %}
+                <tr style="border-bottom:1px solid var(--line);">
+                    <td style="padding:12px 14px;"><a href="/story/{{ d.id }}" style="color:var(--ink); font-weight:600;">{{ d.title }}</a></td>
+                    <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">{{ d.amount_display }}</strong></td>
+                    <td style="padding:12px 14px;" class="mono">{{ d.sector }}</td>
+                    <td style="padding:12px 14px; color:var(--muted);">{{ d.source }}</td>
+                    <td style="padding:12px 14px;" class="mono muted">{{ d.date }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" style="padding:18px; color:var(--muted);">No recent funding rounds indexed yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- TAB 2: ZERO-DAY & CVE THREAT BOARD -->
+<section id="intel-cves" class="intel-panel" style="display:none; margin-bottom: 48px;">
+    <div id="cves" class="section-heading" style="margin-bottom: 16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> ACTIVE EXPLOIT TRACKING</span>
+            <h2>Zero-Day &amp; CVE Threat Board</h2>
+        </div>
+        <span class="mono muted" style="font-size:12px;">{{ intel.cves|length }} advisories</span>
+    </div>
+
+    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
+        <table style="width:100%; border-collapse:collapse; font-size:13.5px;">
+            <thead>
+                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
+                    <th style="padding:12px 14px;">Identifier</th>
+                    <th style="padding:12px 14px;">Advisory &amp; Impact</th>
+                    <th style="padding:12px 14px;">Source</th>
+                    <th style="padding:12px 14px;">Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in intel.cves %}
+                <tr style="border-bottom:1px solid var(--line);">
+                    <td style="padding:12px 14px;" class="mono"><span class="tag accent-tag">{{ c.cve_id }}</span></td>
+                    <td style="padding:12px 14px;">
+                        <a href="/story/{{ c.id }}" style="color:var(--ink); font-weight:600; display:block; margin-bottom:4px;">{{ c.title }}</a>
+                        <span style="font-size:12px; color:var(--muted);">{{ c.summary }}</span>
+                    </td>
+                    <td style="padding:12px 14px; color:var(--muted);">{{ c.source }}</td>
+                    <td style="padding:12px 14px;" class="mono muted">{{ c.date }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" style="padding:18px; color:var(--muted);">No active CVE advisories indexed yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- TAB 3: 6-SECTOR HEAT MAP -->
+<section id="intel-heatmap" class="intel-panel" style="display:none; margin-bottom: 48px;">
+    <div class="section-heading" style="margin-bottom: 16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> ATTENTION &amp; CONVERGENCE</span>
+            <h2>Weekly 6-Sector Heat Map</h2>
+        </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:14px;">
+        {% for h in intel.heatmap %}
+        <article class="story-card" style="padding:20px; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:16px;">{{ h.sector }}</strong>
+                <span class="tag accent-tag">{% if h.delta_pct >= 0 %}+{% endif %}{{ h.delta_pct }}% WoW</span>
+            </div>
+            <div style="display:flex; gap:18px; margin-top:6px;">
+                <div><strong style="font-size:22px;">{{ h.this_week }}</strong><div class="mono muted" style="font-size:10px;">THIS WEEK</div></div>
+                <div><strong style="font-size:22px; color:var(--muted);">{{ h.prev_week }}</strong><div class="mono muted" style="font-size:10px;">PREV WEEK</div></div>
+                <div><strong style="font-size:22px;">{{ h.avg_convergence }}x</strong><div class="mono muted" style="font-size:10px;">AVG SOURCES</div></div>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+
+<!-- TAB 4: UNDER-REPORTED GEMS -->
+<section id="intel-gems" class="intel-panel" style="display:none; margin-bottom: 48px;">
+    <div class="section-heading" style="margin-bottom: 16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> HIGH SIGNAL · LOW MEDIA NOISE</span>
+            <h2>Under-Reported Gems</h2>
+        </div>
+        <span class="mono muted" style="font-size:12px;">High technical/capital impact covered by 1–2 sources</span>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap:14px;">
+        {% for g in intel.under_reported %}
+        <article class="story-card" style="padding:18px; gap:8px;">
+            <div class="story-badges">
+                <span class="category-tag">{{ g.sector }}</span>
+                <span class="mono muted" style="font-size:11px;">{{ g.date }}</span>
+            </div>
+            <h3 style="font-size:16px; line-height:1.35;"><a href="/story/{{ g.id }}">{{ g.title }}</a></h3>
+            <div class="story-actions" style="margin-top:auto; padding-top:8px;">
+                <span class="mono muted" style="font-size:11px;">{{ g.source }}</span>
+                <a href="{{ g.link }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+
+<script>
+function showIntelTab(tabName, btn) {
+    document.querySelectorAll('.intel-panel').forEach(p => p.style.display = 'none');
+    const target = document.getElementById('intel-' + tabName);
+    if (target) target.style.display = 'block';
+    if (btn && btn.parentElement) {
+        btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
+}
+if (window.location.hash === '#cves') {
+    const btn = document.querySelector('[onclick*="cves"]');
+    if (btn) showIntelTab('cves', btn);
+}
+</script>
+{% endblock %}

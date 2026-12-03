@@ -18,9 +18,12 @@
         </a>
     </div>
 
-    <div class="eyebrow" style="margin-bottom: 10px;">
+    <div class="eyebrow" style="margin-bottom: 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
         <span class="tiny-square"></span>
-        {{ story.signal_origin or 'VERIFIED SIGNAL' }} · {{ (story.category or 'TECH')|upper }} · {{ (story.source or 'VERIFIED')|upper }}{% if story.harvested_at %} · {{ story.harvested_at[:10] }}{% endif %}
+        <span>{{ early_signal or story.signal_origin or 'SIGNAL' }} · {{ (story.category or 'TECH')|upper }} · {{ (story.source or 'WIRE')|upper }}{% if story.harvested_at %} · {{ story.harvested_at[:10] }}{% endif %}</span>
+        {% if story.primary_entity and story.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %}
+        <a href="/entity/{{ story.primary_entity|urlencode }}" class="tag accent-tag" style="text-decoration:none;">ENTITY: {{ story.primary_entity|upper }}</a>
+        {% endif %}
     </div>
 
     <h1 style="font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -0.025em; margin-bottom: 16px;">{{ story.title }}</h1>
@@ -87,6 +90,25 @@
                 {% for ch in story.arc_timeline %}
                 <div style="font-size:13px; border-left:2px solid {% if loop.last %}var(--accent){% else %}var(--line){% endif %}; padding-left:10px;">
                     <span class="mono" style="font-size:11px; color:var(--muted);">{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}</span> — {{ ch.title or '' }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if ripple_data and ripple_data.ripples %}
+        <div id="ripples" style="border-top:1px solid var(--line); padding-top:18px;">
+            <div class="eyebrow" style="margin-bottom:12px;"><span class="tiny-square"></span> CROSS-SECTOR RIPPLE FLOW · FROM {{ ripple_data.trigger_sector_label|upper }}</div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+                {% for rip in ripple_data.ripples %}
+                <div style="border:1px solid var(--line); background:var(--paper); padding:14px; display:flex; flex-direction:column; gap:8px;">
+                    <div class="mono" style="font-size:11px; color:var(--accent); font-weight:700;">&rarr; {{ rip.sector_label|upper }}</div>
+                    <p style="font-size:13px; line-height:1.5; color:var(--ink);">{{ rip.impact }}</p>
+                    {% if rip.related_story %}
+                    <a href="/story/{{ rip.related_story.id }}" style="margin-top:auto; padding-top:8px; border-top:1px dashed var(--line); font-size:12px; color:var(--muted); line-height:1.4;">
+                        <strong style="color:var(--ink);">Connected:</strong> {{ rip.related_story.title[:75] }}
+                    </a>
+                    {% endif %}
                 </div>
                 {% endfor %}
             </div>

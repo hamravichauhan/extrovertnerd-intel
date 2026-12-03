@@ -2046,7 +2046,53 @@ def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0)
     raw_rows = [dict(x) for x in cursor.fetchall()]
     conn.close()
     deduped = _dedupe_story_rows(raw_rows)
-    return [serialize_story_row(r) for r in deduped[offset:offset + limit]]
+    stories_out = [serialize_story_row(r) for r in deduped[offset:offset + limit]]
+    from ripple_engine import attach_lightweight_ripples
+    return attach_lightweight_ripples(stories_out)
+
+
+@app.get("/api/v1/public/intel", tags=["Institutional Intelligence"])
+def get_public_intel_api():
+    """Public intelligence endpoint powering the /intel analytics dashboards."""
+    from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
+    data = get_intel_dashboard_data()
+    data["daily_diff"] = get_daily_diff_summary()
+    return data
+
+
+@app.get("/intel", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_intel_hub(request: Request):
+    """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems)."""
+    stats = get_vault_stats()
+    from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
+    intel = get_intel_dashboard_data()
+    daily_diff = get_daily_diff_summary()
+    return templates.TemplateResponse(
+        request=request,
+        name="intel.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "intel": intel,
+            "daily_diff": daily_diff,
+        },
+    )
+
+
+@app.get("/entity/{entity_name}", response_class=HTMLResponse, tags=["Web Dashboard"])
+def web_entity_page(entity_name: str, request: Request):
+    """Renders the dedicated Company / Entity Intelligence Timeline page."""
+    stats = get_vault_stats()
+    from ripple_engine import get_entity_dossier
+    dossier = get_entity_dossier(entity_name)
+    dossier["stories"] = [serialize_story_row(s) for s in dossier["stories"]]
+    return templates.TemplateResponse(
+        request=request,
+        name="entity.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "dossier": dossier,
+        },
+    )
 
 
 @app.get("/api/v1/public/feed", tags=["Stories & Radar"])
@@ -2079,6 +2125,8 @@ def web_dashboard(request: Request):
         trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
     top_stories = _query_public_stories(sector="all", limit=12, offset=0)
+    from ripple_engine import get_daily_diff_summary
+    daily_diff = get_daily_diff_summary()
 
     return templates.TemplateResponse(
         request=request,
@@ -2087,7 +2135,8 @@ def web_dashboard(request: Request):
             "total_stories": stats.get("total_stories", 0),
             "trends": trends,
             "arcs": arcs,
-            "stories": top_stories
+            "stories": top_stories,
+            "daily_diff": daily_diff,
         }
     )
 
@@ -2203,6 +2252,9 @@ def public_story_permalink(story_id: str, request: Request):
 
     from vault import _dedupe_story_rows
     related = [serialize_story_row(r) for r in _dedupe_story_rows([dict(x) for x in rel_rows]) if r["id"] != story_id][:4]
+    from ripple_engine import compute_story_ripples, get_early_signal_lead_time
+    ripple_data = compute_story_ripples(s)
+    early_signal = get_early_signal_lead_time(s)
 
     return templates.TemplateResponse(
         request=request,
@@ -2211,6 +2263,8 @@ def public_story_permalink(story_id: str, request: Request):
             "total_stories": stats.get("total_stories", 0),
             "story": s,
             "related_stories": related,
+            "ripple_data": ripple_data,
+            "early_signal": early_signal,
         }
     )
 

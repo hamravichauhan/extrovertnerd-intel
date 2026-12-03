@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% set active_nav = 'intel' %}
+
+{% block title %}{{ dossier.entity }} Intelligence | ExtrovertNerd{% endblock %}
+
+{% block content %}
+<div style="max-width: 900px; margin: 32px auto 64px;">
+    <div style="margin-bottom: 18px;">
+        <a href="/" class="text-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
+            Back to Intelligence Feed
+        </a>
+    </div>
+
+    <span class="eyebrow"><span class="tiny-square"></span> ENTITY INTELLIGENCE DOSSIER</span>
+    <h1 style="font-size: clamp(28px, 4vw, 42px); margin: 10px 0 14px;">{{ dossier.entity }}</h1>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:28px;">
+        <div style="border:1px solid var(--line); background:var(--paper); padding:14px;">
+            <span class="mono muted" style="font-size:10px;">TOTAL MENTIONS</span>
+            <div style="font-size:24px; font-weight:700;">{{ dossier.total_mentions }}</div>
+        </div>
+        <div style="border:1px solid var(--line); background:var(--paper); padding:14px;">
+            <span class="mono muted" style="font-size:10px;">SECTORS TOUCHED</span>
+            <div style="font-size:13px; font-weight:600; margin-top:4px;">{{ dossier.sectors|join(' · ') or 'Technology' }}</div>
+        </div>
+        {% if dossier.related_entities %}
+        <div style="border:1px solid var(--line); background:var(--paper); padding:14px;">
+            <span class="mono muted" style="font-size:10px;">CONNECTED ENTITIES</span>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+                {% for rel in dossier.related_entities[:5] %}
+                <a href="/entity/{{ rel|urlencode }}" class="tag accent-tag" style="text-decoration:none;">{{ rel }}</a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="section-heading" style="margin-bottom:16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> CHRONOLOGICAL TIMELINE</span>
+            <h2>Coverage &amp; Milestones</h2>
+        </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:14px;">
+        {% for s in dossier.stories %}
+        <article class="story-card" style="padding:20px; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="mono muted" style="font-size:11px;">{{ (s.harvested_at or '')[:10] }} · {{ s.source or 'External Wire' }}</span>
+                <span class="category-tag">{{ s.category or 'Tech' }}</span>
+            </div>
+            <h3 style="font-size:18px; line-height:1.35;"><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
+            {% if s.summary %}<p class="story-summary">{{ s.summary }}</p>{% endif %}
+            <div class="story-actions" style="padding-top:6px;">
+                <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                <a href="/story/{{ s.id }}" class="text-link">View Ripple &amp; Brief &rarr;</a>
+            </div>
+        </article>
+        {% else %}
+        <article class="story-card" style="padding:24px;">
+            <p class="story-summary">No stories found for "{{ dossier.entity }}" in the vault yet.</p>
+        </article>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

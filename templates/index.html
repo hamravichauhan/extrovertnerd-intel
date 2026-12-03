@@ -119,6 +119,34 @@
     </a>
 </section>
 
+{% if daily_diff %}
+<section aria-label="What changed in the last 48 hours" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin: 18px 0 24px;">
+    <a href="/intel#funding" style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; display:flex; flex-direction:column; gap:4px;">
+        <span class="mono" style="font-size:10px; letter-spacing:0.08em; color:var(--muted);">CAPITAL TRACKED (48H)</span>
+        <strong style="font-size:20px; color:var(--ink);">{{ daily_diff.capital_display }}</strong>
+        <span class="mono" style="font-size:11px; color:var(--muted);">{{ daily_diff.deal_count }} funding rounds</span>
+    </a>
+    <a href="/intel#cves" style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; display:flex; flex-direction:column; gap:4px;">
+        <span class="mono" style="font-size:10px; letter-spacing:0.08em; color:var(--muted);">SECURITY ADVISORIES (48H)</span>
+        <strong style="font-size:20px; color:var(--ink);">{{ daily_diff.active_cves }}</strong>
+        <span class="mono" style="font-size:11px; color:var(--muted);">CISA KEV &amp; CVE alerts</span>
+    </a>
+    {% if daily_diff.top_repo %}
+    <a href="/story/{{ daily_diff.top_repo.id }}" style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; display:flex; flex-direction:column; gap:4px;">
+        <span class="mono" style="font-size:10px; letter-spacing:0.08em; color:var(--muted);">TOP GITHUB BREAKOUT</span>
+        <strong style="font-size:13px; line-height:1.35; color:var(--ink);">{{ daily_diff.top_repo.title }}</strong>
+    </a>
+    {% endif %}
+    {% if daily_diff.top_ripple %}
+    <a href="/story/{{ daily_diff.top_ripple.id }}" style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; display:flex; flex-direction:column; gap:4px;">
+        <span class="mono" style="font-size:10px; letter-spacing:0.08em; color:var(--muted);">TOP CROSS-SECTOR RIPPLE</span>
+        <strong style="font-size:13px; line-height:1.35; color:var(--ink);">{{ daily_diff.top_ripple.title }}</strong>
+        <span class="mono" style="font-size:10.5px; color:var(--accent);">{{ daily_diff.top_ripple.sectors }}</span>
+    </a>
+    {% endif %}
+</section>
+{% endif %}
+
 <section class="feed-section" id="feedSection" aria-label="Intelligence feed">
     <div class="section-heading">
         <div>
@@ -159,8 +187,11 @@
                     <span class="tag accent-tag">{{ s.signal_origin }}</span>
                     {% endif %}
                 </div>
-                <div class="story-byline">
+                <div class="story-byline" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                     <span>{{ s.source or 'External Wire' }}</span>
+                    {% if s.primary_entity and s.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %}
+                    <a href="/entity/{{ s.primary_entity|urlencode }}" class="mono" style="font-size:10.5px; color:var(--accent);">{{ s.primary_entity }}</a>
+                    {% endif %}
                 </div>
                 <h3><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
                 <p class="story-summary">{{ s.summary }}</p>
@@ -182,6 +213,11 @@
                     <span><span class="tiny-square"></span> STRATEGIC IMPACT</span>
                     <p>{{ s.why_it_matters or s.summary }}</p>
                 </div>
+                {% endif %}
+                {% if s.ripple_labels %}
+                <a href="/story/{{ s.id }}#ripples" class="mono" style="font-size:11px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; display:block;">
+                    <strong style="color:var(--ink);">RIPPLES &rarr;</strong> {{ s.ripple_labels|join(' · ') }}
+                </a>
                 {% endif %}
                 <div class="story-actions">
                     <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
@@ -355,6 +391,7 @@
                 ${metricsHtml}
                 ${quoteHtml}
                 ${whyHtml}
+                ${(s.ripple_labels && s.ripple_labels.length) ? `<a href="/story/${sid}#ripples" class="mono" style="font-size:11px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; display:block;"><strong style="color:var(--ink);">RIPPLES &rarr;</strong> ${s.ripple_labels.map(escapeHtml).join(' · ')}</a>` : ''}
                 <div class="story-actions">
                     <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="source-link">Read source</a>
                     <div class="story-tools">
