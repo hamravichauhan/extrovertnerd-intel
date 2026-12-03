@@ -176,6 +176,30 @@ def _clean_takeaway(title: str, summary: str, why: str, max_chars: int = 190, ma
     return " ".join(chosen)
 
 
+def _build_daily_signal_line(stories: List[Dict[str, Any]]) -> str:
+    """Synthesizes a 1-line analyst takeaway connecting the top themes of the day's 6 stories."""
+    if not stories:
+        return ""
+    highlights = []
+    for s in stories[:6]:
+        title = " ".join((s.get("title") or "").split()).strip()
+        if not title:
+            continue
+        # Extract concise subject (up to ~55 chars at word boundary)
+        short = title if len(title) <= 55 else title[:55].rsplit(" ", 1)[0].rstrip(".,;:-")
+        sector = (s.get("sector_label") or s.get("category") or "Tech").split("&")[0].strip()
+        highlights.append((sector, short))
+
+    if len(highlights) >= 2:
+        s1_sec, s1_txt = highlights[0]
+        s2_sec, s2_txt = highlights[2] if len(highlights) >= 3 else highlights[1]
+        return (
+            f"<b>Today's Signal:</b> Momentum is converging across {html.escape(s1_sec)} "
+            f"({html.escape(s1_txt)}) and {html.escape(s2_sec)} ({html.escape(s2_txt)})."
+        )
+    return f"<b>Today's Signal:</b> {html.escape(highlights[0][1])}."
+
+
 def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MORNING_PULSE") -> str:
     """Formats the clean 6-sector public channel digest (no 'Verified', no IDs, complete sentences, engagement prompt)."""
     slot_meta = PUBLIC_SLOTS.get(slot_code, PUBLIC_SLOTS["MORNING_PULSE"])
@@ -202,7 +226,9 @@ def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str =
         else:
             msg += f"Read more — <a href='{link}'>{html.escape(pub)}</a>\n\n"
 
-    msg += "<blockquote>Which of these 6 shifts matters most to you today? React or reply below.</blockquote>"
+    signal_line = _build_daily_signal_line(stories[:6])
+    if signal_line:
+        msg += f"<blockquote>{signal_line}</blockquote>"
     return msg.strip()
 
 
