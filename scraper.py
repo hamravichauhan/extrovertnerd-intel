@@ -137,10 +137,6 @@ def fetch_single_feed(url: str):
                 uid = get_deterministic_id(link or title)
                 local_img = download_media_file(raw_img, uid)
 
-                # Fallback to procedural backdrop if no valid image was returned
-                if not local_img:
-                    local_img = generate_procedural_backdrop(source_name, title, uid)
-
                 results.append({
                     "id": f"rss_{uid}",
                     "title": title,
@@ -170,8 +166,6 @@ def fetch_api_sources(genre_key: str):
                     title = item.get("title", "").strip()
                     img_url = item.get("cover_image")
                     local_img = download_media_file(img_url, uid)
-                    if not local_img:
-                        local_img = generate_procedural_backdrop("Dev & Cloud Infrastructure", title, uid)
 
                     api_stories.append({
                         "id": f"devto_{uid}",
@@ -193,7 +187,6 @@ def fetch_api_sources(genre_key: str):
                 for item in res.json()[:3]:
                     title = item.get("title", "").strip()
                     uid = str(item.get("short_id"))
-                    local_img = generate_procedural_backdrop("Dev & Cloud Infrastructure", title, uid)
                     api_stories.append({
                         "id": f"lobsters_{uid}",
                         "title": title,
@@ -201,7 +194,7 @@ def fetch_api_sources(genre_key: str):
                         "link": item.get("url", ""),
                         "source": "Lobste.rs",
                         "image_url": None,
-                        "image_path": local_img,
+                        "image_path": None,
                         "score": 85
                     })
         except Exception:
@@ -219,8 +212,8 @@ def fetch_news_by_genre(genre_key="ALL"):
             target_urls.extend(feeds[:2])
 
     all_stories = []
-    # Fast 12 workers with 4s timeouts
-    with ThreadPoolExecutor(max_workers=12) as executor:
+    # 6 workers to stay well within cloud 512MB RAM limits
+    with ThreadPoolExecutor(max_workers=6) as executor:
         feed_results = executor.map(fetch_single_feed, target_urls)
         for res in feed_results:
             all_stories.extend(res)

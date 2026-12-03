@@ -171,8 +171,6 @@ def fetch_hn_item(item_id: int) -> Dict[str, Any]:
                 comments = item.get("descendants", 0)
                 title = item.get("title", "").strip()
                 uid = f"hn_{item_id}"
-                # Generate clean procedural visual for HN launches
-                local_img = generate_procedural_backdrop("Dev & Cloud Infrastructure", title, uid)
 
                 return {
                     "id": uid,
@@ -183,7 +181,7 @@ def fetch_hn_item(item_id: int) -> Dict[str, Any]:
                     "category": "Tech & Web Culture",
                     "score": min(100, 50 + (score // 10)),
                     "image_url": None,
-                    "image_path": local_img,
+                    "image_path": None,
                     "published_at": item.get("time")
                 }
     except Exception:
@@ -222,9 +220,6 @@ def fetch_huggingface_papers(limit: int = 10) -> List[Dict[str, Any]]:
                 pid = str(paper.get("id") or get_deterministic_id(title))
                 upvotes = entry.get("numUpvotes", paper.get("upvotes", 0))
 
-                # Procedural visual for AI paper
-                local_img = generate_procedural_backdrop("AI & Innovation", title, f"hf_{pid}")
-
                 papers.append({
                     "id": f"hf_{pid}",
                     "title": f"AI Paper: {title}",
@@ -234,7 +229,7 @@ def fetch_huggingface_papers(limit: int = 10) -> List[Dict[str, Any]]:
                     "category": "AI & Innovation",
                     "score": min(100, 65 + upvotes * 3),
                     "image_url": paper.get("mediaUrl") or None,
-                    "image_path": local_img,
+                    "image_path": None,
                     "why_it_matters": "Peer-vetted research shaping upcoming generation of AI systems."
                 })
     except Exception as e:
@@ -254,9 +249,6 @@ def fetch_arxiv_ai(limit: int = 8) -> List[Dict[str, Any]]:
             link = entry.get("link", "")
             uid = get_deterministic_id(link or cleaned_title)
 
-            # Procedural visual for arXiv paper
-            local_img = generate_procedural_backdrop("AI & Innovation", cleaned_title, f"arxiv_{uid}")
-
             breakthroughs.append({
                 "id": f"arxiv_{uid}",
                 "title": f"arXiv: {cleaned_title}",
@@ -266,7 +258,7 @@ def fetch_arxiv_ai(limit: int = 8) -> List[Dict[str, Any]]:
                 "category": "AI & Innovation",
                 "score": 75,
                 "image_url": None,
-                "image_path": local_img,
+                "image_path": None,
                 "why_it_matters": "Fundamental algorithmic research fresh from arXiv preprint labs."
             })
     except Exception as e:

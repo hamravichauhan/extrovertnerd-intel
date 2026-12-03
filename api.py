@@ -2004,6 +2004,12 @@ def review_agency_approval(
 # ============================================================
 #  7. INTERACTIVE WEB DASHBOARD
 # ============================================================
+@app.head("/", include_in_schema=False)
+def root_head():
+    """Zero-body HEAD response for Render/load-balancer root health probes."""
+    return Response(status_code=200)
+
+
 @app.get("/", response_class=HTMLResponse, tags=["Web Dashboard"])
 def web_dashboard(request: Request):
     """Renders the ExtrovertNerd Tech Intelligence Subscriber Portal."""

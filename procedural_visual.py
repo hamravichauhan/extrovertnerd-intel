@@ -162,6 +162,8 @@ def generate_procedural_backdrop(
     """
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     out_path = os.path.join(DOWNLOAD_DIR, f"procedural_{story_id}.jpg")
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
+        return out_path
 
     theme = get_theme_for_category(category, title=title)
     w, h = VISUAL_SIZE
@@ -297,8 +299,15 @@ def generate_procedural_backdrop(
         ov_draw.text((bx1 + 42, by1 + 230), "Continuous Algorithmic Market & Engineering Tracking", font=font_sub2, fill=(148, 163, 184, 180))
 
     # 6. Composite Layers and Output
-    final_img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+    img_rgba = img.convert("RGBA")
+    composited = Image.alpha_composite(img_rgba, overlay)
+    final_img = composited.convert("RGB")
     final_img.save(out_path, "JPEG", quality=95, optimize=True)
+    img.close()
+    overlay.close()
+    img_rgba.close()
+    composited.close()
+    final_img.close()
     return out_path
 
 
