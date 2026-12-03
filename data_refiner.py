@@ -161,7 +161,7 @@ def fetch_og_article_metadata(url: str, timeout: int = 3) -> Dict[str, Optional[
     return result
 
 
-def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False) -> Dict[str, Any]:
+def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False, ensure_visual: bool = False) -> Dict[str, Any]:
     """
     Applies the full 5-pillar refinement to an individual story.
     """
@@ -196,14 +196,15 @@ def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False) -> Di
     # Pillar 4: Executive Direct Quotes
     story["key_quotes"] = extract_executive_quotes(f"{story.get('title', '')} {story.get('summary', '')}")
 
-    # Pillar 2 Visual Guarantee: If still lacking an image on disk, ensure high-def procedural visual
-    from procedural_visual import ensure_story_visual
-    ensure_story_visual(story)
+    # Pillar 2 Visual Guarantee: Generated lazily on demand during dispatch/rendering to stay under 512MB cloud RAM
+    if ensure_visual:
+        from procedural_visual import ensure_story_visual
+        ensure_story_visual(story)
 
     return story
 
 
-def batch_refine_high_signal_stories(stories: List[Dict[str, Any]], max_workers: int = 8) -> List[Dict[str, Any]]:
+def batch_refine_high_signal_stories(stories: List[Dict[str, Any]], max_workers: int = 4) -> List[Dict[str, Any]]:
     """
     Concurrent fast refiner for high-signal candidates.
     Applies remote OpenGraph enrichment only to top candidates (virality >= 60 or multi-source).
