@@ -2238,6 +2238,19 @@ def web_dashboard(request: Request):
     from ripple_engine import get_daily_diff_summary
     daily_diff = get_daily_diff_summary()
 
+    latest_audio_url = None
+    try:
+        audio_dir = os.path.join(BASE_DIR, "static", "audio")
+        if os.path.isdir(audio_dir):
+            mp3s = sorted(
+                (f for f in os.listdir(audio_dir) if f.startswith("daily_pulse_") and f.endswith(".mp3")),
+                reverse=True,
+            )
+            if mp3s:
+                latest_audio_url = f"/static/audio/{mp3s[0]}"
+    except Exception:
+        latest_audio_url = None
+
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -2247,6 +2260,7 @@ def web_dashboard(request: Request):
             "arcs": arcs,
             "stories": top_stories,
             "daily_diff": daily_diff,
+            "latest_audio_url": latest_audio_url,
         }
     )
 

@@ -180,6 +180,13 @@ def build_or_update_story_arc(story: Dict[str, Any], hours_back: int = 168) -> O
         f"Ongoing developing story involving {entity}. "
         f"Tracking {latest_chapter_num} major milestones reported across {unique_past[0].get('source')} and {story.get('covered_by', story.get('source'))}."
     )
+    try:
+        from ai_analyst import summarize_story_arc_with_ai
+        ai_arc_summary = summarize_story_arc_with_ai(existing_arc_id, arc_title, timeline)
+        if ai_arc_summary:
+            summary_arc = ai_arc_summary[:500]
+    except Exception:
+        pass
 
     arc_data = {
         "arc_id": existing_arc_id,

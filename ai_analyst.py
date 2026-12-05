@@ -225,3 +225,27 @@ def enrich_top_stories_with_ai(stories: list, top_n: int = 8) -> int:
     if enriched_count:
         print(f"[AI ANALYST] Enriched {enriched_count} top stories with ZeroGPU AI takeaways.")
     return enriched_count
+
+
+def summarize_story_arc_with_ai(arc_id: str, arc_title: str, timeline: list) -> Optional[str]:
+    """Generates a cached 2-sentence trajectory summary for a multi-chapter Story Arc."""
+    if not arc_id or not timeline or not _is_enabled():
+        return None
+    cache_key = f"arc:{len(timeline)}"
+    cached = _get_cached_response(arc_id, cache_key)
+    if cached:
+        return cached
+
+    chapters_txt = "\n".join(
+        f"- Ch.{c.get('chapter')}: {c.get('title')} ({c.get('source')})"
+        for c in timeline[-6:]
+    )
+    system_prompt = (
+        "You are an institutional tech intelligence editor. "
+        "Summarize the trajectory of this multi-chapter story arc in exactly 2 crisp sentences. Zero emojis."
+    )
+    user_prompt = f"Arc: {arc_title}\nRecent Chapters:\n{chapters_txt}"
+    summary = _run_zerogpu_generation(system_prompt, user_prompt)
+    if summary:
+        _save_cached_response(arc_id, cache_key, summary)
+    return summary

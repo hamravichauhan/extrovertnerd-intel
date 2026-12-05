@@ -26,7 +26,15 @@
                 Browse latest signals
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
             </a>
+            <a href="/rss.xml" class="button ghost" style="font-size:12px;">RSS</a>
+            <a href="/feed.json" class="button ghost" style="font-size:12px;">JSON</a>
         </div>
+        {% if latest_audio_url %}
+        <div style="margin-top:14px; padding:10px 12px; border:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <span class="mono" style="font-size:11px; font-weight:700;">TODAY'S AUDIO PULSE</span>
+            <audio controls preload="none" src="{{ latest_audio_url }}" style="height:30px; flex:1; min-width:200px;"></audio>
+        </div>
+        {% endif %}
         <div class="hero-proof">
             <span>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg>
