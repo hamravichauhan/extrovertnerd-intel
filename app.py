@@ -32,6 +32,7 @@ import uvicorn
 
 from api import app as fastapi_app
 from vault import get_vault_stats
+import ai_analyst  # Ensure ZeroGPU registers @spaces.GPU handlers at startup
 
 
 def _status_snapshot() -> str:

@@ -300,6 +300,20 @@
                     ${metrics ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">${metrics}</div>` : ''}
                     ${quotes}
                     ${s.why_it_matters ? `<div style="background:#efefea; border:1px solid var(--line); padding:12px; margin:14px 0;"><strong>Strategic impact:</strong> ${escapeHtml(s.why_it_matters)}</div>` : ''}
+                    <div style="border:1px solid var(--line); padding:12px; margin:14px 0;">
+                        <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:8px;">ASK AI ANALYST</div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                            <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('${escapeHtml(s.id)}', 'brief', '')">Exec Brief</button>
+                            <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('${escapeHtml(s.id)}', 'stack', '')">Stack Impact</button>
+                            <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('${escapeHtml(s.id)}', 'competitors', '')">Competitors</button>
+                            <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('${escapeHtml(s.id)}', 'moat', '')">Moat</button>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                            <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." style="flex:1; padding:6px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12px;">
+                            <button type="button" class="button primary" style="min-height:30px; padding:0 12px; font-size:12px;" onclick="askStoryAi('${escapeHtml(s.id)}', '', document.getElementById('storyAiInput').value)">Ask</button>
+                        </div>
+                        <div id="storyAiOutput" style="margin-top:10px; font-size:13px; white-space:pre-wrap; display:none;"></div>
+                    </div>
                     <div style="display:flex; gap:12px; margin-top:18px; flex-wrap:wrap;">
                         <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="button outline">Read original source</a>
                         <a href="/api/v1/stories/${encodeURIComponent(s.id)}/pdf" onclick="return handlePdfClick(event, '${escapeHtml(s.id)}')" class="button primary">Download PDF dossier</a>
@@ -312,6 +326,30 @@
 
         function closeStoryModal() {
             document.getElementById('storyModal').classList.remove('open');
+        }
+
+        async function askStoryAi(storyId, vector, question) {
+            const out = document.getElementById('storyAiOutput');
+            if (!out) return;
+            if (!vector && (!question || !question.trim())) return;
+            out.style.display = 'block';
+            out.innerText = 'Analyzing story with ExtrovertNerd AI...';
+            try {
+                const res = await fetch(`/api/v1/stories/${encodeURIComponent(storyId)}/ask`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ vector: vector || '', question: question || '' })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    out.innerText = data.detail || 'AI analysis failed.';
+                    return;
+                }
+                const badge = data.source === 'zerogpu_ai' ? (data.cached ? '[ZeroGPU AI · Cached]' : '[ZeroGPU AI]') : '[Structured Analysis]';
+                out.innerText = `${badge}\n${data.answer || ''}`;
+            } catch (e) {
+                out.innerText = 'Connection error while running AI analysis.';
+            }
         }
 
         // Hover/touch prefetch for instant navigation

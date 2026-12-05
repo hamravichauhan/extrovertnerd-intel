@@ -799,6 +799,35 @@ def get_single_story(
     return serialize_story_row(row)
 
 
+@app.post("/api/v1/stories/{story_id}/ask", tags=["Stories & Radar"])
+def ask_story_ai(
+    story_id: str,
+    payload: Dict[str, Any],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """Runs ZeroGPU AI analysis or custom Q&A grounded in a specific story."""
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
+        raise HTTPException(status_code=400, detail="Invalid story ID format.")
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM stories WHERE id = ?", (story_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Story with ID '{story_id}' not found.")
+
+    story_dict = serialize_story_row(row)
+    vector = str(payload.get("vector") or "").strip() or None
+    question = str(payload.get("question") or "").strip()[:300] or None
+
+    from platforms.telegram_pro.interrogate_engine import answer_story_question
+    res = answer_story_question(story_dict, vector_key=vector, question=question)
+    return {
+        "story_id": story_id,
+        "answer": res["answer"],
+        "cached": res["cached"],
+        "source": res["source"],
+    }
+
+
 def _stories_to_csv(rows: List[Dict[str, Any]]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)

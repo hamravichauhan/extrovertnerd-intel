@@ -125,6 +125,17 @@ def init_vault():
     """)
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS story_ai_cache (
+        story_id TEXT NOT NULL,
+        cache_key TEXT NOT NULL,
+        response_text TEXT NOT NULL,
+        model_name TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (story_id, cache_key)
+    );
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS trends_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         keyword TEXT NOT NULL,

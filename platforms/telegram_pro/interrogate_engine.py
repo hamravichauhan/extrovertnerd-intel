@@ -57,8 +57,55 @@ def format_interrogation_menu(story: Dict[str, Any]) -> str:
     return msg
 
 
+def answer_story_question(
+    story: Dict[str, Any],
+    vector_key: Optional[str] = None,
+    question: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns AI-generated (ZeroGPU) analysis when available, falling back to structured synthesis."""
+    try:
+        from ai_analyst import analyze_story_with_ai
+        ai_res = analyze_story_with_ai(story, vector_key=vector_key, custom_question=question)
+        if ai_res.get("text"):
+            return {
+                "answer": ai_res["text"],
+                "cached": bool(ai_res.get("cached")),
+                "source": "zerogpu_ai",
+            }
+    except Exception:
+        pass
+
+    vkey = (vector_key or "moat").strip().lower()
+    if vkey not in QUERY_VECTORS:
+        vkey = "moat"
+    fallback_text = _structured_fallback_vector(story, vkey)
+    return {"answer": fallback_text, "cached": False, "source": "structured"}
+
+
 def answer_interrogation_vector(story: Dict[str, Any], vector_key: str) -> str:
-    """Synthesizes structured, institutional response for the selected vector."""
+    """Synthesizes structured, institutional response for the selected vector (AI-first, heuristic fallback)."""
+    title = html.escape(story.get("title", ""))
+    try:
+        from ai_analyst import analyze_story_with_ai
+        ai_res = analyze_story_with_ai(story, vector_key=vector_key)
+        if ai_res.get("text"):
+            label = QUERY_VECTORS.get(vector_key, "Intelligence Analysis").upper()
+            body = html.escape(ai_res["text"])
+            return (
+                f"<b>[INTERROGATION INQUIRY: {html.escape(label)}]</b>\n"
+                f"Subject: {title}\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"{body}\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"<i>ExtrovertNerd ZeroGPU Analyst</i>"
+            )
+    except Exception:
+        pass
+    return _structured_fallback_vector(story, vector_key)
+
+
+def _structured_fallback_vector(story: Dict[str, Any], vector_key: str) -> str:
+    """Fallback structured response when ZeroGPU/LLM is unavailable."""
     title = html.escape(story.get("title", ""))
     cat = story.get("category", "")
     summary = html.escape(story.get("summary", ""))
