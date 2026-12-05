@@ -1,11 +1,20 @@
 """
-Hugging Face Spaces (Gradio SDK) entrypoint for ExtrovertNerd Tech Intelligence.
-Restores the persisted SQLite vault from HF Dataset (if configured), mounts a
-lightweight Gradio control panel at /gradio onto the main FastAPI portal (/),
-and starts Uvicorn on port 7860.
+Hugging Face Spaces (Gradio / ZeroGPU SDK) entrypoint for ExtrovertNerd Tech Intelligence.
+Imports `spaces` first, restores the persisted SQLite vault from HF Dataset (if configured),
+mounts a lightweight Gradio control panel at /gradio onto the main FastAPI portal (/),
+and starts Uvicorn on the Space-assigned port.
 """
 
 import os
+
+try:
+    import spaces
+except ImportError:
+    class _LocalSpacesShim:
+        @staticmethod
+        def GPU(fn=None, **_kwargs):
+            return fn if fn is not None else (lambda f: f)
+    spaces = _LocalSpacesShim()
 
 # Restore persisted tech_vault.db before api.py initializes SQLite tables
 try:
@@ -16,13 +25,6 @@ except Exception as sync_err:
 
 import gradio as gr
 import uvicorn
-
-try:
-    import spaces
-    _gpu_decorator = spaces.GPU
-except Exception:
-    def _gpu_decorator(fn):
-        return fn
 
 from api import app as fastapi_app
 from vault import get_vault_stats
@@ -37,7 +39,7 @@ def _status_snapshot() -> str:
     )
 
 
-@_gpu_decorator
+@spaces.GPU
 def _gpu_health_check() -> str:
     return _status_snapshot()
 
@@ -56,5 +58,8 @@ app = gr.mount_gradio_app(fastapi_app, gradio_console, path="/gradio")
 
 if __name__ == "__main__":
     port = int(os.getenv("GRADIO_SERVER_PORT") or os.getenv("PORT") or "7860")
-    print(f"[HF BOOT] Binding Uvicorn on 0.0.0.0:{port} (GRADIO_SERVER_PORT={os.getenv('GRADIO_SERVER_PORT')}, PORT={os.getenv('PORT')})")
+    print(
+        f"[HF BOOT] Binding Uvicorn on 0.0.0.0:{port} "
+        f"(GRADIO_SERVER_PORT={os.getenv('GRADIO_SERVER_PORT')}, PORT={os.getenv('PORT')})"
+    )
     uvicorn.run(app, host="0.0.0.0", port=port)
