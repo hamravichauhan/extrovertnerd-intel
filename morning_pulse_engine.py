@@ -286,7 +286,7 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
 
     msg = (
         f"<b>[EXTROVERTNERD {edition_meta['title']}]</b>\n"
-        f"<i>{date_str} &nbsp;|&nbsp; {edition_meta['slot_label']} Edition</i>\n"
+        f"<i>{date_str} | {edition_meta['slot_label']} Edition</i>\n"
         f"<i>{edition_meta['subtitle']}</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>MACRO TECH TELEMETRY:</b>\n"
@@ -321,9 +321,9 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
                 metrics = []
         if metrics and isinstance(metrics, list):
             clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:3]]
-            msg += f"   [Metrics: {' &nbsp;•&nbsp; '.join(clean_m)}]\n"
+            msg += f"   [Metrics: {' • '.join(clean_m)}]\n"
 
-        msg += f"   <i>Signal: {score}/100 &nbsp;|&nbsp; Source: {source_anchor}</i>\n\n"
+        msg += f"   <i>Signal: {score}/100 | Source: {source_anchor}</i>\n\n"
 
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
     msg += "<b>WHAT TO WATCH IN THIS CYCLE:</b>\n"
@@ -332,7 +332,7 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
     msg += "\n"
     msg += (
         "<i>[Institutional Intelligence Package] Spoken audio podcast & PDF dossier attached below.</i>\n\n"
-        "<b>ExtrovertNerd Tech Intelligence</b> &nbsp;|&nbsp; @extrovertNerd_news_bot"
+        "<b>ExtrovertNerd Tech Intelligence</b> | @extrovertNerd_news_bot"
     )
     return msg
 

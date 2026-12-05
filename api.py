@@ -79,6 +79,20 @@ templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 _SESSION_SECRET = os.getenv("PORTAL_SESSION_SECRET", "").strip() or secrets.token_hex(32)
 
 
+def _get_telegram_webhook_secret() -> str:
+    configured = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if configured:
+        return configured
+    bot_tok = (
+        os.getenv("TELEGRAM_BOT_TOKEN")
+        or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+        or os.getenv("ELEGRAM_BOT_TOKEN")
+        or ""
+    ).strip()
+    seed = f"{_SESSION_SECRET}:{bot_tok}".encode("utf-8")
+    return hashlib.sha256(seed).hexdigest()[:48]
+
+
 def _sign_token(payload: Dict[str, Any]) -> str:
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -123,9 +137,14 @@ async def lifespan(_app: FastAPI):
     if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
         try:
             conn_clean = get_db_connection()
-            conn_clean.execute("DELETE FROM stories WHERE id LIKE 'saas_test_story_%'")
+            cur_clean = conn_clean.execute(
+                "DELETE FROM stories WHERE id LIKE 'saas_test_story_%' OR id LIKE 'master_test_story_%'"
+            )
             conn_clean.commit()
             conn_clean.close()
+            if cur_clean.rowcount:
+                from vault import invalidate_vault_stats_cache
+                invalidate_vault_stats_cache()
         except Exception:
             pass
 
@@ -178,9 +197,10 @@ async def lifespan(_app: FastAPI):
             def _register_webhook():
                 try:
                     wh_url = f"{portal_url}/api/v1/telegram/webhook"
+                    wh_secret = _get_telegram_webhook_secret()
                     r = requests.post(
                         f"https://api.telegram.org/bot{bot_token}/setWebhook",
-                        json={"url": wh_url},
+                        json={"url": wh_url, "secret_token": wh_secret},
                         timeout=10,
                     )
                     print(f"[LIFESPAN] Telegram Webhook registered ({r.status_code}): {wh_url}")
@@ -303,7 +323,10 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'",
+    )
     if request.method == "GET":
         if p.startswith("/static/"):
             response.headers.setdefault("Cache-Control", "public, max-age=86400")
@@ -396,9 +419,11 @@ def _validate_portal_redirect_url(raw_url: Any, fallback_url: str, request: Requ
 def _verify_csrf_origin(request: Request) -> None:
     """Rejects cross-site browser requests on cookie-authenticated mutations."""
     origin = request.headers.get("origin", "").strip()
-    if not origin:
+    referer = request.headers.get("referer", "").strip()
+    source_url = origin or referer
+    if not source_url:
         return
-    origin_netloc = urllib.parse.urlparse(origin).netloc.lower()
+    origin_netloc = urllib.parse.urlparse(source_url).netloc.lower()
     base_netloc = urllib.parse.urlparse(_resolve_public_base_url(request)).netloc.lower()
     req_netloc = urllib.parse.urlparse(str(request.base_url).rstrip("/")).netloc.lower()
     allowed = {base_netloc, req_netloc}
@@ -706,14 +731,9 @@ def _is_ultra_request(request: Request) -> Optional[Dict[str, Any]]:
 
 
 def _get_client_ip(request: Request) -> str:
-    """Extracts client IP cleanly, respecting proxy headers when present."""
-    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    xri = (request.headers.get("x-real-ip") or "").strip()
-    if xff:
-        return xff[:64]
-    if xri:
-        return xri[:64]
-    return request.client.host if request.client else "unknown"
+    """Extracts client IP cleanly using the hardened proxy-aware extractor."""
+    from auth_manager import _get_anon_client_ip
+    return _get_anon_client_ip(request)
 
 
 def _check_and_consume_free_daily_pdf(request: Request) -> bool:
@@ -1470,6 +1490,10 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
 @app.post("/api/v1/telegram/webhook", tags=["Telegram Bot"])
 async def telegram_webhook(request: Request):
     """Receives and processes incoming Telegram user actions (button taps, slash commands, callbacks)."""
+    expected_secret = _get_telegram_webhook_secret()
+    provided_secret = (request.headers.get("x-telegram-bot-api-secret-token") or "").strip()
+    if not provided_secret or not hmac.compare_digest(provided_secret, expected_secret):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid Telegram webhook secret token.")
     try:
         payload = await request.json()
         from bot_service import process_telegram_update
@@ -1480,8 +1504,10 @@ async def telegram_webhook(request: Request):
 
 
 @app.get("/api/v1/telegram/bot-info", tags=["Telegram Bot"])
-def telegram_bot_info():
-    """Returns live diagnostic telemetry from Telegram Bot API (getMe, getWebhookInfo, runtime state)."""
+def telegram_bot_info(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """(Admin Only) Returns live diagnostic telemetry from Telegram Bot API (getMe, getWebhookInfo, runtime state)."""
+    if auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     from bot_service import get_bot_token, get_api_base, get_bot_runtime_state
     token = get_bot_token()
     if not token:
@@ -1512,21 +1538,45 @@ def telegram_bot_info():
     }
 
 
+_LAST_PIPELINE_TRIGGER_TS: float = 0.0
+
+
 @app.post("/api/v1/telegram/elevate", tags=["Telegram Bot"])
-@app.get("/api/v1/telegram/elevate", tags=["Telegram Bot"])
-def elevate_telegram_user(user_id: Optional[int] = None, tier: str = "pro", duration_days: int = 365):
-    """Elevates a user to Pro/VIP tier for testing or administrative provisioning."""
+def elevate_telegram_user(
+    user_id: Optional[int] = None,
+    tier: str = "pro",
+    duration_days: int = 365,
+    auth: Dict[str, Any] = Depends(authenticate_api_key),
+):
+    """(Admin Only) Elevates a user to Pro/VIP tier for administrative provisioning."""
+    if auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     if not user_id:
         raise HTTPException(status_code=400, detail="Query parameter user_id is required.")
+    clean_tier = str(tier or "pro").strip().lower()
+    if clean_tier not in ("free", "pro", "ultra", "vip"):
+        raise HTTPException(status_code=400, detail="Invalid tier. Must be one of: free, pro, ultra, vip.")
+    safe_days = max(1, min(3650, int(duration_days)))
     from platforms.telegram_pro.subscription_engine import set_user_subscription
-    sub = set_user_subscription(int(user_id), tier=tier, duration_days=duration_days)
+    sub = set_user_subscription(int(user_id), tier=clean_tier, duration_days=safe_days)
     return {"ok": True, "subscription": sub}
 
 
-@app.get("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
 @app.post("/api/v1/pipeline/trigger", tags=["Autonomous Pipeline"])
-def trigger_pipeline_run(background_tasks: BackgroundTasks, force: bool = False):
-    """Triggers an immediate autonomous intelligence ingestion, refinement, and Telegram dispatch cycle."""
+def trigger_autonomous_pipeline(
+    background_tasks: BackgroundTasks,
+    force: bool = False,
+    auth: Dict[str, Any] = Depends(authenticate_api_key),
+):
+    """(Admin Only) Triggers an immediate autonomous intelligence ingestion, refinement, and Telegram dispatch cycle."""
+    global _LAST_PIPELINE_TRIGGER_TS
+    if auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
+    now_ts = time.time()
+    if not force and (now_ts - _LAST_PIPELINE_TRIGGER_TS) < 60.0:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Pipeline recently triggered; wait 60s.")
+    _LAST_PIPELINE_TRIGGER_TS = now_ts
+
     def _run_job():
         try:
             from autonomous_engine import run_autonomous_cycle, check_and_dispatch_scheduled_editions
@@ -2085,14 +2135,30 @@ def upsert_agency_workspace(payload: Dict[str, Any], auth: Dict[str, Any] = Depe
     brand_name = str(payload.get("brand_name", "")).strip()
     if not ws_id or not brand_name:
         raise HTTPException(status_code=400, detail="workspace_id and brand_name are required.")
+    from webhook_engine import validate_webhook_url
+    slack_url = str(payload.get("slack_webhook_url", "")).strip()
+    if slack_url:
+        try:
+            slack_url = validate_webhook_url(slack_url)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"Invalid slack_webhook_url: {ve}")
+    clean_feeds: List[str] = []
+    for feed_url in (payload.get("custom_feeds") or []):
+        f_str = str(feed_url or "").strip()
+        if not f_str:
+            continue
+        try:
+            clean_feeds.append(validate_webhook_url(f_str))
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"Invalid custom_feeds URL: {ve}")
     return create_or_update_workspace(
         workspace_id=ws_id,
         brand_name=brand_name,
         brand_tagline=str(payload.get("brand_tagline", "Institutional Tech Intelligence")),
         footer_text=str(payload.get("footer_text", "")),
         accent_color=str(payload.get("accent_color", "#38bdf8")),
-        custom_feeds=payload.get("custom_feeds") or [],
-        slack_webhook_url=str(payload.get("slack_webhook_url", "")),
+        custom_feeds=clean_feeds,
+        slack_webhook_url=slack_url,
         require_approval=bool(payload.get("require_approval", True))
     )
 
@@ -2139,6 +2205,32 @@ _SECTOR_KEYWORDS = {
 }
 
 
+def _attach_lead_badges(stories: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    try:
+        sids = [str(s.get("id") or "") for s in stories if s.get("id")]
+        if not sids:
+            return stories
+        conn_lt = get_db_connection()
+        ph = ",".join("?" for _ in sids)
+        lt_rows = conn_lt.execute(
+            f"""
+            SELECT early_story_id, mainstream_source, MAX(lead_time_hours)
+            FROM story_lead_times
+            WHERE early_story_id IN ({ph})
+            GROUP BY early_story_id
+            """,
+            sids,
+        ).fetchall()
+        conn_lt.close()
+        lt_map = {str(r[0]): f"SPOTTED +{float(r[2]):.1f}H BEFORE {str(r[1]).split(',')[0].strip().upper()}" for r in lt_rows}
+        for s in stories:
+            if str(s.get("id") or "") in lt_map:
+                s["lead_badge"] = lt_map[str(s["id"])]
+    except Exception:
+        pass
+    return stories
+
+
 def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0) -> List[Dict[str, Any]]:
     """Queries deduplicated, 48h-recency-boosted stories for the public website."""
     from vault import _dedupe_story_rows
@@ -2173,7 +2265,7 @@ def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0)
     deduped = _dedupe_story_rows(raw_rows)
     stories_out = [serialize_story_row(r) for r in deduped[offset:offset + limit]]
     from ripple_engine import attach_lightweight_ripples
-    return attach_lightweight_ripples(stories_out)
+    return _attach_lead_badges(attach_lightweight_ripples(stories_out))
 
 
 @app.get("/api/v1/public/intel", tags=["Institutional Intelligence"])
@@ -2326,27 +2418,6 @@ def web_dashboard(request: Request):
         trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
     top_stories = _query_public_stories(sector="all", limit=12, offset=0)
-    try:
-        sids = [str(s.get("id") or "") for s in top_stories if s.get("id")]
-        if sids:
-            conn_lt = get_db_connection()
-            ph = ",".join("?" for _ in sids)
-            lt_rows = conn_lt.execute(
-                f"""
-                SELECT early_story_id, mainstream_source, MAX(lead_time_hours)
-                FROM story_lead_times
-                WHERE early_story_id IN ({ph})
-                GROUP BY early_story_id
-                """,
-                sids,
-            ).fetchall()
-            conn_lt.close()
-            lt_map = {str(r[0]): f"SPOTTED +{float(r[2]):.1f}H BEFORE {str(r[1]).split(',')[0].strip().upper()}" for r in lt_rows}
-            for s in top_stories:
-                if str(s.get("id") or "") in lt_map:
-                    s["lead_badge"] = lt_map[str(s["id"])]
-    except Exception:
-        pass
     from ripple_engine import get_daily_diff_summary
     daily_diff = get_daily_diff_summary()
 

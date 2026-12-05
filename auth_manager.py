@@ -2,6 +2,7 @@ import os
 import json
 import time
 import secrets
+import threading
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from fastapi import Header, Query, HTTPException, Request, status
@@ -9,6 +10,7 @@ from config import DATA_DIR
 from vault import get_db_connection
 
 KEYS_FILE = os.path.join(DATA_DIR, "api_keys.json")
+_KEYS_LOCK = threading.Lock()
 
 # Default Tier Limits (Daily Request Quotas)
 TIER_LIMITS = {
@@ -124,10 +126,15 @@ def _load_keys() -> Dict[str, Dict[str, Any]]:
 
 
 def _save_keys(keys_data: Dict[str, Dict[str, Any]]):
-    """Safely writes API keys to data/api_keys.json."""
+    """Safely writes API keys to data/api_keys.json with owner-only permissions."""
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(KEYS_FILE, "w", encoding="utf-8") as f:
-        json.dump(keys_data, f, indent=2)
+    with _KEYS_LOCK:
+        with open(KEYS_FILE, "w", encoding="utf-8") as f:
+            json.dump(keys_data, f, indent=2)
+        try:
+            os.chmod(KEYS_FILE, 0o600)
+        except OSError:
+            pass
 
 
 def generate_new_api_key(tier: str = "free", owner: str = "new_user@example.com") -> Dict[str, Any]:
@@ -176,14 +183,22 @@ def get_or_create_user_api_key(owner: str, tier: str = "pro", rotate: bool = Fal
 
 
 def _get_anon_client_ip(request: Optional[Request]) -> str:
+    """Extracts client IP without trusting leftmost client-spoofable X-Forwarded-For entries."""
     if request is None:
         return "local"
-    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    xri = (request.headers.get("x-real-ip") or "").strip()
-    if xff:
-        return xff[:64]
-    if xri:
-        return xri[:64]
+    trust_proxy = (
+        os.getenv("TRUSTED_PROXY", "").lower() in ("true", "1")
+        or os.getenv("ENV", "dev").lower() == "production"
+    )
+    if trust_proxy:
+        xff_raw = (request.headers.get("x-forwarded-for") or "").strip()
+        if xff_raw:
+            parts = [p.strip() for p in xff_raw.split(",") if p.strip()]
+            if parts:
+                return parts[-1][:64]
+        xri = (request.headers.get("x-real-ip") or "").strip()
+        if xri:
+            return xri[:64]
     return request.client.host if request.client else "unknown"
 
 

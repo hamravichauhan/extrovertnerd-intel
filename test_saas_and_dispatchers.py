@@ -960,7 +960,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # 5. CSP frame-ancestors header present
         res_home = self.client.get("/")
-        self.assertEqual(res_home.headers.get("Content-Security-Policy"), "frame-ancestors 'none'")
+        self.assertIn("frame-ancestors 'none'", res_home.headers.get("Content-Security-Policy", ""))
 
     def test_22_multipage_navigation_and_zero_emojis(self):
         """Verify all multi-page SaaS routes render 200 OK with shared navigation and zero emojis."""

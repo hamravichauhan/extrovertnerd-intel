@@ -414,24 +414,6 @@
             document.documentElement.setAttribute('data-theme', next);
             localStorage.setItem('en_theme', next);
             syncThemeButton();
-        updateSavedCountBadge();
-
-        // Global keyboard shortcuts: '/' search, 'D' dark mode, 'N'/'P' next/prev story
-        document.addEventListener('keydown', (e) => {
-            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
-            if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
-            if (e.key === '/') {
-                const inp = document.getElementById('searchInput');
-                if (inp) { e.preventDefault(); inp.focus(); }
-            } else if (e.key === 'd' || e.key === 'D') {
-                toggleTheme();
-            } else if (e.key === 'n' || e.key === 'N') {
-                const nextEl = document.getElementById('nextSignalCard');
-                if (nextEl && nextEl.href) window.location.href = nextEl.href;
-            } else if (e.key === 'p' || e.key === 'P') {
-                if (window.location.pathname.startsWith('/story/')) window.history.back();
-            }
-        });
         }
         syncThemeButton();
         updateSavedCountBadge();

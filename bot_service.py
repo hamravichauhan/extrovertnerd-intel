@@ -613,7 +613,7 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
         msg = f"<b>TECHNICAL TEARDOWN & DEEP ARCHITECTURE</b>\n"
         msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
         msg += f"<b>{title}</b>\n"
-        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+        msg += f"<i>{cat} | Signal: {score}/100 | {source}</i>\n\n"
 
         if key_devs and isinstance(key_devs, list):
             msg += "<b>KEY DEVELOPMENTS:</b>\n"
@@ -625,7 +625,7 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
 
         if metrics:
             clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
-            msg += f"<b>EXTRACTED METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+            msg += f"<b>EXTRACTED METRICS:</b> {' • '.join(clean_m)}\n\n"
 
         if quotes and len(quotes) > 0:
             msg += f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
@@ -649,11 +649,11 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
         msg = f"<b>MARKET, VC VALUATIONS & COMPETITIVE IMPACT</b>\n"
         msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
         msg += f"<b>{title}</b>\n"
-        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+        msg += f"<i>{cat} | Signal: {score}/100 | {source}</i>\n\n"
 
         if metrics:
             clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
-            msg += f"<b>DEAL & RUN-RATE SIGNALS:</b>\n{' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+            msg += f"<b>DEAL & RUN-RATE SIGNALS:</b>\n{' • '.join(clean_m)}\n\n"
 
         if isinstance(exec_impact, dict) and exec_impact.get("business_investor"):
             msg += f"<b>INVESTOR / VC PERSPECTIVE:</b>\n{html.escape(str(exec_impact['business_investor']))}\n\n"
@@ -670,14 +670,14 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
         msg = f"<b>EXECUTIVE 30-SEC BRIEFING</b>\n"
         msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
         msg += f"<b>{title}</b>\n"
-        msg += f"<i>{cat} &nbsp;|&nbsp; Signal: {score}/100 &nbsp;|&nbsp; {source}</i>\n\n"
+        msg += f"<i>{cat} | Signal: {score}/100 | {source}</i>\n\n"
 
         if summary:
             msg += f"<b>TAKEAWAYS:</b>\n{html.escape(summary)}\n\n"
 
         if metrics:
             clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
-            msg += f"<b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+            msg += f"<b>KEY METRICS:</b> {' • '.join(clean_m)}\n\n"
 
         if why:
             msg += f"<b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
@@ -720,7 +720,7 @@ def handle_paged_top(
             role_block = f"\n\n<b>{html.escape(format_role_takeaway(r, u_role))}</b>"
     except Exception:
         pass
-    header_line = f"<b>STORY [{page + 1} / {total}]</b> &nbsp;|&nbsp; <i>Perspective: {perspective.upper()}</i>\n\n"
+    header_line = f"<b>STORY [{page + 1} / {total}]</b> | <i>Perspective: {perspective.upper()}</i>\n\n"
     full_msg = header_line + msg_body + role_block
 
     # Navigation indices
@@ -779,7 +779,7 @@ def handle_daily_briefing(chat_id: Any):
     date_str = time.strftime("%A, %d %B %Y", time.gmtime())
     msg = (
         f"<b>[EXTROVERTNERD MORNING PULSE]</b>\n"
-        f"<i>{date_str} &nbsp;|&nbsp; Morning Executive Briefing</i>\n"
+        f"<i>{date_str} | Morning Executive Briefing</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<i>5 Core Verticals. 5 Verified Breakthroughs. Zero Noise.</i>\n\n"
     )
@@ -811,14 +811,14 @@ def handle_daily_briefing(chat_id: Any):
                 m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
                 if m_list:
                     clean_m = [f"<code>{html.escape(str(m))}</code>" for m in m_list[:3]]
-                    msg += f"   [Metrics: {' &nbsp;•&nbsp; '.join(clean_m)}]\n"
+                    msg += f"   [Metrics: {' • '.join(clean_m)}]\n"
             except Exception:
                 pass
 
         if u_role and u_role != "general":
             msg += f"   <i>Role Takeaway: {html.escape(format_role_takeaway(dict(r), u_role)[:140])}</i>\n"
 
-        msg += f"   <i>Signal: {score}/100 &nbsp;|&nbsp; Source: {source_anchor}</i>\n\n"
+        msg += f"   <i>Signal: {score}/100 | Source: {source_anchor}</i>\n\n"
 
     msg += (
         "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -908,7 +908,7 @@ def handle_voice_podcast(chat_id: Any):
     date_str = time.strftime("%A, %d %b %Y", time.gmtime())
     caption = (
         f"<b>[EXTROVERTNERD MORNING PULSE PODCAST]</b>\n"
-        f"<i>{date_str} &nbsp;|&nbsp; 60-Second Audio Intelligence</i>\n"
+        f"<i>{date_str} | 60-Second Audio Intelligence</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<i>Executive spoken summary of today's top 5 sector breakthroughs across AI, Cybersecurity, Startups, Cloud, and DeepTech.</i>\n\n"
         f"<i>ExtrovertNerd Audio Intelligence</i>"
@@ -953,7 +953,7 @@ def handle_card_preview(chat_id: Any, story_token: str):
     caption = (
         f"<b>EXTROVERTNERD VISUAL INTELLIGENCE CARD</b>\n\n"
         f"<b>{html.escape(story.get('title', ''))}</b>\n\n"
-        f"<i>Signal: {story.get('virality_score', 95)}/100 &nbsp;|&nbsp; {story.get('category', 'Tech')}</i>\n"
+        f"<i>Signal: {story.get('virality_score', 95)}/100 | {story.get('category', 'Tech')}</i>\n"
         f"<a href='{story.get('link', '')}'>Source Wire</a>"
     )
 
@@ -1383,14 +1383,14 @@ def handle_account_status(chat_id: Any):
         msg += (
             "<b>WEB / STRIPE SYNC:</b>\n"
             "If you subscribed on the web portal via Stripe, run:\n"
-            "<code>/link_email your@email.com CODE</code>\n\n"
-            "<i>Testing ExtrovertNerd? Tap below to activate Pro test mode instantly:</i>"
+            "<code>/link_email your@email.com CODE</code>\n"
         )
         buttons = [
-            [{"text": "[Activate Pro Test Mode]", "callback_data": "test_activate_pro"}],
             [{"text": "[Upgrade to Pro / VIP (Stars)]", "callback_data": "buy_vip"}],
             [{"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}, {"text": "[Back to Main Menu]", "callback_data": "menu_main"}]
         ]
+        if is_telegram_admin(chat_id):
+            buttons.insert(0, [{"text": "[Activate Pro Test Mode]", "callback_data": "test_activate_pro"}])
 
     send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
 
@@ -1932,6 +1932,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                     threading.Thread(target=_run_tg_ask, daemon=True).start()
 
         elif cb_data == "test_activate_pro":
+            if not is_telegram_admin(sender_id):
+                send_tg_message(sender_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
+                return
             activate_test_pro(sender_id, cb["from"].get("first_name", "Nerd"), cb["from"].get("username", ""))
             return
 
@@ -2090,6 +2093,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             else:
                 send_tg_message(chat_id, "Usage: <code>/grant &lt;user_id&gt; [pro|vip]</code>")
         elif text.startswith("/test_pro") or text.startswith("/claim_pro") or text.startswith("/pro_me"):
+            if not is_telegram_admin(user.get("id", chat_id)):
+                send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required. Use /upgrade for Pro access.")
+                return
             activate_test_pro(chat_id, user_first, username)
         elif text.startswith("/upgrade") or text.startswith("/pro"):
             paywall_text = format_paywall_card("ExtrovertNerd Pro Intelligence Membership", chat_id)

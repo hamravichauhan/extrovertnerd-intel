@@ -125,10 +125,13 @@
             ? items.map(b => `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line);">
                     <a href="/story/${encodeURIComponent(b.id)}" class="text-link">${escapeHtml(b.title)}</a>
-                    <button type="button" class="tag" onclick="removePortalBookmark('${escapeHtml(b.id)}')">Remove</button>
+                    <button type="button" class="tag bookmark-remove-btn" data-story-id="${escapeHtml(b.id)}">Remove</button>
                 </div>
             `).join('')
             : 'No saved bookmarks yet.';
+        box.querySelectorAll('.bookmark-remove-btn').forEach(btn => {
+            btn.addEventListener('click', () => removePortalBookmark(btn.dataset.storyId || ''));
+        });
     }
 
     async function removePortalBookmark(storyId) {
@@ -172,7 +175,7 @@
         const data = await res.json();
         msg.innerHTML = (res.ok && data.api_key)
             ? `Pro API key: <code>${escapeHtml(data.api_key)}</code>`
-            : (data.detail || 'Pro subscription required for personal API keys.');
+            : escapeHtml(data.detail || 'Pro subscription required for personal API keys.');
     }
 
     async function generateTelegramCode() {
@@ -181,7 +184,7 @@
         const data = await res.json();
         msg.innerHTML = (res.ok && data.instruction)
             ? `Send in Telegram bot: <code>${escapeHtml(data.instruction)}</code>`
-            : (data.detail || 'Pro subscription required to link Telegram.');
+            : escapeHtml(data.detail || 'Pro subscription required to link Telegram.');
     }
 
     async function openBillingPortal() {
@@ -208,9 +211,12 @@
         const items = data.keywords || [];
         box.innerHTML = items.length
             ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">` + items.map(it =>
-                `<span class="tag" style="display:inline-flex; align-items:center; gap:6px;">${escapeHtml(it.keyword)} <button type="button" onclick="removePortalWatchlist('${escapeHtml(it.keyword)}')" aria-label="Remove" style="font-weight:700;">x</button></span>`
+                `<span class="tag" style="display:inline-flex; align-items:center; gap:6px;">${escapeHtml(it.keyword)} <button type="button" class="watchlist-remove-btn" data-keyword="${escapeHtml(it.keyword)}" aria-label="Remove" style="font-weight:700;">x</button></span>`
               ).join('') + `</div>`
             : 'No tracked keywords yet. Add a company or stack above.';
+        box.querySelectorAll('.watchlist-remove-btn').forEach(btn => {
+            btn.addEventListener('click', () => removePortalWatchlist(btn.dataset.keyword || ''));
+        });
     }
 
     async function addPortalWatchlist(e) {
