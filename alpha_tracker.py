@@ -161,7 +161,12 @@ EARLY_SOURCE_HINTS = (
 )
 MAINSTREAM_SOURCE_HINTS = (
     "techcrunch", "the verge", "verge", "wired", "ars technica", "arstechnica",
-    "reuters", "bloomberg", "cnbc", "financial times", "engadget", "venturebeat"
+    "reuters", "bloomberg", "cnbc", "financial times", "engadget", "venturebeat",
+    "the register", "the next web", "mashable", "tom's hardware", "electrek",
+    "spacenews", "bleepingcomputer", "dark reading", "krebs", "inc42",
+    "tech in asia", "technode", "tech.eu", "yourstory", "e27", "rest of world",
+    "coindesk", "cointelegraph", "decrypt", "polygon", "pc gamer", "ign",
+    "gamespot", "9to5mac", "9to5google", "marktechpost", "mit news"
 )
 
 
@@ -454,8 +459,8 @@ def get_lead_time_analytics(days: int = 30) -> Dict[str, Any]:
             "top_pickup_sector": by_sec[0]["sector"] if by_sec else "—",
         },
         "recent_matches": matches[:20],
-        "by_early_source": by_early[:8],
-        "by_mainstream_outlet": by_ms[:8],
+        "by_early_source": by_early[:12],
+        "by_mainstream_outlet": by_ms[:25],
         "by_sector": by_sec,
         "unpicked_alpha": unpicked_alpha,
     }
