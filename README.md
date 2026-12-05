@@ -2,7 +2,7 @@
 title: ExtrovertNerd Tech Intelligence
 emoji: ⚡
 colorFrom: indigo
-colorTo: slate
+colorTo: gray
 sdk: gradio
 sdk_version: 6.33.0
 python_version: '3.12'
