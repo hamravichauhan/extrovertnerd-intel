@@ -261,6 +261,10 @@ _ENDPOINT_RATE_CACHE: Dict[str, List[float]] = {}
 def _check_endpoint_rate_limit(bucket: str, max_calls: int = 10, window_seconds: int = 60) -> None:
     """In-process sliding-window rate limiter for sensitive auth/billing endpoints."""
     now = time.time()
+    if len(_ENDPOINT_RATE_CACHE) > 256:
+        stale = [k for k, ts_list in _ENDPOINT_RATE_CACHE.items() if not ts_list or (now - ts_list[-1]) >= 3600]
+        for k in stale:
+            _ENDPOINT_RATE_CACHE.pop(k, None)
     hits = [t for t in _ENDPOINT_RATE_CACHE.get(bucket, []) if now - t < window_seconds]
     if len(hits) >= max_calls:
         raise HTTPException(
@@ -679,6 +683,8 @@ def download_story_pdf(story_id: str, request: Request):
     else:
         try:
             pdf_path = generate_story_pdf_dossier(story_id)
+            import gc
+            gc.collect()
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
         except Exception as e:

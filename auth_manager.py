@@ -4,7 +4,7 @@ import time
 import secrets
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
-from fastapi import Header, Query, HTTPException, status
+from fastapi import Header, Query, HTTPException, Request, status
 from config import DATA_DIR
 from vault import get_db_connection
 
@@ -175,7 +175,20 @@ def get_or_create_user_api_key(owner: str, tier: str = "pro", rotate: bool = Fal
     return generate_new_api_key(tier=tier, owner=clean_owner)
 
 
+def _get_anon_client_ip(request: Optional[Request]) -> str:
+    if request is None:
+        return "local"
+    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    xri = (request.headers.get("x-real-ip") or "").strip()
+    if xff:
+        return xff[:64]
+    if xri:
+        return xri[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def authenticate_api_key(
+    request: Request,
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     api_key_query: Optional[str] = Query(None, alias="api_key"),
     min_tier: str = "free"
@@ -187,23 +200,25 @@ def authenticate_api_key(
     """
     key = x_api_key or api_key_query
 
-    # Allow public unauthenticated access for standard sample discovery
+    # Allow public unauthenticated access with per-IP daily quota (not shared globally)
     if not key:
-        # Default unauthenticated anonymous client (simulates free tier with strict 30 req/day cap)
+        anon_limit = int(os.getenv("ANON_DAILY_LIMIT", "200"))
+        client_ip = _get_anon_client_ip(request)
+        anon_bucket = f"anon:{client_ip}"
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        used = _get_daily_usage("anon_public", today_str)
-        if used >= 30:
+        used = _get_daily_usage(anon_bucket, today_str)
+        if used >= anon_limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Public anonymous rate limit exceeded (30 req/day). Pass an X-API-Key header to unlock higher limits."
+                detail=f"Public anonymous rate limit exceeded ({anon_limit} req/day per IP). Pass an X-API-Key header to unlock higher limits."
             )
-        new_used = _increment_daily_usage("anon_public", today_str)
+        new_used = _increment_daily_usage(anon_bucket, today_str)
         return {
             "tier": "free",
             "owner": "anonymous_public",
-            "daily_limit": 30,
+            "daily_limit": anon_limit,
             "used_today": new_used,
-            "remaining": max(0, 30 - new_used)
+            "remaining": max(0, anon_limit - new_used)
         }
 
     keys = _load_keys()

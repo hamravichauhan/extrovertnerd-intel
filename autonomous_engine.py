@@ -387,6 +387,12 @@ def run_autonomous_cycle(
         notify_admin_failure(str(e))
 
     update_health_telemetry(stats)
+    if not dry_run:
+        try:
+            from hf_vault_sync import backup_vault_to_hf
+            backup_vault_to_hf()
+        except Exception as hf_err:
+            print(f"    [HF Sync Notice] {hf_err}")
     try:
         from ripple_engine import invalidate_intel_cache
         invalidate_intel_cache()

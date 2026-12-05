@@ -95,11 +95,11 @@ jobs:
             python autonomous_engine.py --once
           fi
 
-      - name: Trigger Render Cloud Intelligence Synchronization
-        if: always()
+      - name: Trigger Cloud Intelligence Synchronization (Optional)
+        if: always() && secrets.PIPELINE_TRIGGER_URL != ''
         run: |
-          echo "Pinging live Render cloud pipeline trigger..."
-          curl -s -X POST "https://news-data-ebkz.onrender.com/api/v1/pipeline/trigger?force=true" || true
+          echo "Pinging live cloud pipeline trigger..."
+          curl -s -X POST "${{ secrets.PIPELINE_TRIGGER_URL }}" || true
 
       - name: Run System Post-Flight Health Audit
         if: always()
@@ -126,4 +126,4 @@ jobs:
             data/visuals/
             instagram_posts/
             data/health_status.json
-          retention-days: 14
+          retention-days: 2

@@ -2,11 +2,7 @@ requests
 feedparser
 beautifulsoup4
 pillow
-pandas
-pytrends
-praw
 lxml
-scikit-learn
 python-dotenv
 instagrapi>=3.2.2
 fastapi
@@ -15,3 +11,4 @@ cryptography
 reportlab
 jinja2
 stripe
+huggingface_hub

@@ -25,8 +25,13 @@ SERVICES: List[Dict[str, Any]] = [
         "cmd": [
             sys.executable, "-m", "uvicorn", "api:app",
             "--host", "0.0.0.0",
-            "--port", os.getenv("PORT", "8080")
+            "--port", os.getenv("PORT", "7860")
         ],
+        # Prevent FastAPI lifespan from spawning duplicate bot/daemon threads
+        "env": {
+            "ENABLE_BOT_SERVICE": "false",
+            "ENABLE_AUTONOMOUS_DAEMON": "false",
+        },
     },
     {
         "name": "telegram_bot",
@@ -44,10 +49,19 @@ SERVICES: List[Dict[str, Any]] = [
 
 def start_process(service: Dict[str, Any]) -> subprocess.Popen:
     print(f"[SUPERVISOR] Starting service '{service['name']}': {' '.join(service['cmd'])}")
-    return subprocess.Popen(service["cmd"], cwd=BASE_DIR)
+    env = os.environ.copy()
+    if service.get("env"):
+        env.update(service["env"])
+    return subprocess.Popen(service["cmd"], cwd=BASE_DIR, env=env)
 
 
 def supervise_all(poll_interval: float = 3.0) -> None:
+    try:
+        from hf_vault_sync import restore_vault_from_hf
+        restore_vault_from_hf()
+    except Exception as hf_err:
+        print(f"[SUPERVISOR] HF vault restore notice: {hf_err}")
+
     running: Dict[str, subprocess.Popen] = {}
     stop_requested = False
 
