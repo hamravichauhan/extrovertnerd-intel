@@ -471,9 +471,17 @@ def handle_start(chat_id: Any, user_first_name: str, payload_arg: str = ""):
         elif p_arg.startswith("ask_"):
             story_token = p_arg[4:].strip()
             story_obj = get_story_by_id(story_token)
+            if not story_obj:
+                # Fallback to latest top story if ID wasn't found
+                conn = get_db_connection()
+                row = conn.execute("SELECT * FROM stories ORDER BY harvested_at DESC, virality_score DESC LIMIT 1").fetchone()
+                conn.close()
+                story_obj = dict(row) if row else None
             if story_obj:
                 menu_text = format_interrogation_menu(story_obj)
-                send_tg_message(chat_id, menu_text, reply_markup=build_interrogation_keyboard(story_token))
+                send_tg_message(chat_id, menu_text, reply_markup=build_interrogation_keyboard(str(story_obj.get("id", story_token))))
+            else:
+                send_tg_message(chat_id, "<b>[INTERROGATION]</b> No stories available in vault yet. Try <code>/top</code>.")
             return
         elif p_arg.startswith("pdf_"):
             story_token = p_arg[4:].strip()
@@ -1914,8 +1922,14 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 if story_obj:
                     if access["tier"] == "free":
                         increment_user_query_count(sender_id)
-                    ans_text = answer_interrogation_vector(story_obj, vec_k)
-                    send_tg_message(sender_id, ans_text, reply_markup=build_interrogation_keyboard(sid_token))
+                    def _run_tg_ask(uid=sender_id, st=story_obj, vk=vec_k, sid_tok=sid_token):
+                        try:
+                            ans_text = answer_interrogation_vector(st, vk)
+                            send_tg_message(uid, ans_text, reply_markup=build_interrogation_keyboard(sid_tok))
+                        except Exception as ask_err:
+                            print(f"[BOT ASK ERROR] {ask_err}")
+                    import threading
+                    threading.Thread(target=_run_tg_ask, daemon=True).start()
 
         elif cb_data == "test_activate_pro":
             activate_test_pro(sender_id, cb["from"].get("first_name", "Nerd"), cb["from"].get("username", ""))

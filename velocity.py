@@ -1,8 +1,11 @@
 import re
+import time
 import sqlite3
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
 from vault import get_db_connection
+
+_VELOCITY_CACHE: Dict[str, Any] = {"ts": 0.0, "key": None, "data": None}
 
 STOPWORDS = {
     "with", "that", "this", "from", "have", "more", "their", "about", "which",
@@ -23,9 +26,13 @@ def extract_keywords(text: str) -> List[str]:
 
 def compute_trend_velocity(hours_recent: int = 48, hours_baseline: int = 168) -> List[Dict[str, Any]]:
     """
-    Computes keyword velocity acceleration across time windows.
+    Computes keyword velocity acceleration across time windows (180s TTL cache).
     Ratio = (Mentions in recent window) / (Mentions in baseline window)
     """
+    cache_key = (hours_recent, hours_baseline)
+    now_ts = time.time()
+    if _VELOCITY_CACHE["data"] is not None and _VELOCITY_CACHE["key"] == cache_key and (now_ts - _VELOCITY_CACHE["ts"]) < 180:
+        return _VELOCITY_CACHE["data"]
     conn = get_db_connection()
     cursor = conn.cursor()
 
@@ -105,7 +112,11 @@ def compute_trend_velocity(hours_recent: int = 48, hours_baseline: int = 168) ->
             "sources": list(recent_sources[token])[:3]
         })
 
-    return sorted(trends, key=lambda x: (x["velocity_ratio"], x["momentum_index"]), reverse=True)
+    result = sorted(trends, key=lambda x: (x["velocity_ratio"], x["momentum_index"]), reverse=True)
+    _VELOCITY_CACHE["ts"] = time.time()
+    _VELOCITY_CACHE["key"] = cache_key
+    _VELOCITY_CACHE["data"] = result
+    return result
 
 
 def get_pre_viral_alerts(min_velocity: float = 1.5, limit: int = 5) -> List[Dict[str, Any]]:

@@ -156,6 +156,9 @@ def get_investor_metrics() -> Dict[str, Any]:
     }
 
 
+_LEAD_TIME_CACHE: Dict[str, Any] = {"ts": 0.0, "days": None, "data": None}
+
+
 EARLY_SOURCE_HINTS = (
     "hacker news", "arxiv", "hugging face", "github", "cisa", "lobste.rs", "dev.to", "nasa", "noaa"
 )
@@ -350,7 +353,12 @@ def get_story_lead_badge(story_id: str) -> Optional[str]:
 
 
 def get_lead_time_analytics(days: int = 30) -> Dict[str, Any]:
-    """Returns lead-time comparisons, outlet/sector breakdowns, and unpicked early alpha."""
+    """Returns lead-time comparisons, outlet/sector breakdowns, and unpicked early alpha (300s TTL cache)."""
+    import time as _t
+    global _LEAD_TIME_CACHE
+    now_ts = _t.time()
+    if _LEAD_TIME_CACHE["data"] is not None and _LEAD_TIME_CACHE["days"] == days and (now_ts - _LEAD_TIME_CACHE["ts"]) < 300:
+        return _LEAD_TIME_CACHE["data"]
     init_alpha_tables()
     from datetime import timedelta
 
@@ -450,7 +458,7 @@ def get_lead_time_analytics(days: int = 30) -> Dict[str, Any]:
         reverse=True,
     )
 
-    return {
+    res = {
         "summary": {
             "total_matches": total,
             "avg_lead_hours": avg_lead,
@@ -464,3 +472,7 @@ def get_lead_time_analytics(days: int = 30) -> Dict[str, Any]:
         "by_sector": by_sec,
         "unpicked_alpha": unpicked_alpha,
     }
+    _LEAD_TIME_CACHE["ts"] = _t.time()
+    _LEAD_TIME_CACHE["days"] = days
+    _LEAD_TIME_CACHE["data"] = res
+    return res

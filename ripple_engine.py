@@ -360,7 +360,7 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
         SELECT * FROM stories
         WHERE substr(harvested_at, 1, 10) >= ?
         ORDER BY harvested_at DESC, virality_score DESC
-        LIMIT 2000
+        LIMIT 800
     """, (fourteen_days_ago,))
     all_rows = _dedupe_story_rows([dict(r) for r in cur.fetchall()])
     conn.close()
