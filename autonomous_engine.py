@@ -408,8 +408,10 @@ def run_autonomous_cycle(
         except Exception as hf_err:
             print(f"    [HF Sync Notice] {hf_err}")
     try:
-        from ripple_engine import invalidate_intel_cache
+        from ripple_engine import invalidate_intel_cache, warm_all_intel_caches
         invalidate_intel_cache()
+        if not dry_run:
+            warm_all_intel_caches()
     except Exception:
         pass
     import gc

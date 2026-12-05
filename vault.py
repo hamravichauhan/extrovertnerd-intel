@@ -18,6 +18,9 @@ def get_db_connection():
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=15000;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA mmap_size=67108864;")
+        conn.execute("PRAGMA cache_size=-16000;")
     except sqlite3.OperationalError:
         pass
     return conn

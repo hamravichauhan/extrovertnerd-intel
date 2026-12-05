@@ -132,6 +132,11 @@ async def lifespan(_app: FastAPI):
                 track_story_lead_times(lookback_hours=360)
             except Exception as lt_err:
                 print(f"[LIFESPAN] Lead-time backfill notice: {lt_err}")
+            try:
+                from ripple_engine import warm_all_intel_caches
+                warm_all_intel_caches()
+            except Exception as w_err:
+                print(f"[LIFESPAN] Cache warmup notice: {w_err}")
         threading.Thread(target=_backfill_embeddings, daemon=True).start()
 
     # Self-healing check: if database is completely empty on startup, trigger initial background harvest
@@ -247,6 +252,15 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
             response.headers.setdefault("Cache-Control", "public, max-age=86400")
         elif p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/")):
             response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+            try:
+                h_path = os.path.join(DATA_DIR, "health_status.json")
+                mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
+                etag = f'W/"{mtime}-{hash(request.url.path) & 0xffff:x}"'
+                response.headers.setdefault("ETag", etag)
+                if request.headers.get("if-none-match") == etag:
+                    return Response(status_code=304, headers={"ETag": etag, "Cache-Control": response.headers["Cache-Control"]})
+            except Exception:
+                pass
     if os.getenv("ENV", "dev").lower() == "production":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")

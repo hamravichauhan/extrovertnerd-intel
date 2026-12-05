@@ -289,13 +289,14 @@ def get_daily_diff_summary() -> Dict[str, Any]:
     conn = get_db_connection()
     cur = conn.cursor()
 
+    cutoff_2d = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%d")
     cur.execute("""
         SELECT id, title, summary, source, category, metrics, virality_score, harvested_at, link
         FROM stories
-        WHERE substr(harvested_at, 1, 10) >= date('now', '-2 days')
+        WHERE harvested_at >= ?
         ORDER BY harvested_at DESC, virality_score DESC
         LIMIT 250
-    """)
+    """, (cutoff_2d,))
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
 
@@ -357,8 +358,9 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
     now_dt = datetime.now(timezone.utc)
     fourteen_days_ago = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
     cur.execute("""
-        SELECT * FROM stories
-        WHERE substr(harvested_at, 1, 10) >= ?
+        SELECT id, title, summary, source, category, metrics, harvested_at, link, virality_score, primary_entity
+        FROM stories
+        WHERE harvested_at >= ?
         ORDER BY harvested_at DESC, virality_score DESC
         LIMIT 800
     """, (fourteen_days_ago,))
@@ -549,3 +551,16 @@ def get_entity_dossier(entity_name: str) -> Dict[str, Any]:
         "related_entities": related_entities[:8],
         "stories": stories[:30],
     }
+
+
+def warm_all_intel_caches() -> None:
+    """Pre-warms all dashboard caches in background so visitors never hit cold latency."""
+    try:
+        get_daily_diff_summary()
+        get_intel_dashboard_data()
+        from velocity import compute_trend_velocity
+        compute_trend_velocity()
+        from alpha_tracker import get_lead_time_analytics
+        get_lead_time_analytics(days=30)
+    except Exception as err:
+        print(f"[CACHE WARMUP] Notice: {err}")
