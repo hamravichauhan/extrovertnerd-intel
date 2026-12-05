@@ -17,6 +17,13 @@ except Exception as sync_err:
 import gradio as gr
 import uvicorn
 
+try:
+    import spaces
+    _gpu_decorator = spaces.GPU
+except Exception:
+    def _gpu_decorator(fn):
+        return fn
+
 from api import app as fastapi_app
 from vault import get_vault_stats
 
@@ -30,12 +37,17 @@ def _status_snapshot() -> str:
     )
 
 
+@_gpu_decorator
+def _gpu_health_check() -> str:
+    return _status_snapshot()
+
+
 with gr.Blocks(title="ExtrovertNerd Engine Console") as gradio_console:
     gr.Markdown("## ExtrovertNerd Tech Intelligence — Engine Console")
     gr.Markdown("Main web portal is served at `/` and REST API at `/api/v1/*`.")
     status_box = gr.Textbox(label="Vault Telemetry", value=_status_snapshot, lines=4)
     refresh_btn = gr.Button("Refresh Vault Stats")
-    refresh_btn.click(fn=_status_snapshot, outputs=status_box)
+    refresh_btn.click(fn=_gpu_health_check, outputs=status_box)
 
 
 # Keep '/' serving templates/index.html; mount Gradio cleanly at '/gradio'
