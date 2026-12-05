@@ -331,10 +331,13 @@ def dispatch_public_breaking_news(
             continue
 
         text = format_public_breaking_alert(s)
+        portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+        full_sid = str(s.get("id") or "")
+        web_url = f"{portal_base}/story/{full_sid}" if full_sid else portal_base
         kb = {
             "inline_keyboard": [[
-                {"text": "[Read Full Story]", "url": (s.get("link") or s.get("primary_url") or "https://t.me/extrovertNerd_news_bot")},
-                {"text": "[Get Daily Pulse]", "url": "https://t.me/extrovertNerd_news_bot?start=today"},
+                {"text": "[Read on Web]", "url": web_url},
+                {"text": "[Ask AI]", "url": f"https://t.me/extrovertNerd_news_bot?start=ask_{sid}"},
             ]]
         }
 

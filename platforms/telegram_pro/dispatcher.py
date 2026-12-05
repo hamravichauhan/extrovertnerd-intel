@@ -71,29 +71,20 @@ def get_niche_key_for_channel_id(ch_id: str) -> str:
 
 
 def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
-    """Builds interactive community reaction, audio briefing, bookmark, and 1-tap share buttons for channel posts."""
+    """Builds minimal 1-row inline buttons: Ask AI, Read on Web, and PDF Dossier."""
     title = story.get("title", "Tech News")
-    link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
-    sid = str(story.get("id") or str(abs(hash(title))))[:12]
-    share_payloads = build_share_payloads(story)
+    full_sid = str(story.get("id") or str(abs(hash(title))))
+    sid = full_sid[:12]
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    story_url = f"{portal_base}/story/{full_sid}" if story.get("id") else portal_base
 
-    buttons = [
-        [
-            {"text": "[High Signal]", "callback_data": f"rx_fire_{sid}"},
-            {"text": "[Breakthrough]", "callback_data": f"rx_bulb_{sid}"},
-            {"text": "[Overhyped]", "callback_data": f"rx_hype_{sid}"}
-        ],
-        [
-            {"text": "[Audio Briefing]", "url": f"https://t.me/extrovertNerd_news_bot?start=audio_{sid}"},
-            {"text": "[Deep Dive Dossier]", "url": f"https://t.me/extrovertNerd_news_bot?start=story_{sid}"}
-        ],
-        [
-            {"text": "[1-Tap Share]", "url": share_payloads["telegram_url"]},
-            {"text": "[Bookmark]", "callback_data": f"bmk_{sid}"},
-            {"text": "[Source Wire]", "url": link}
-        ]
-    ]
-    return {"inline_keyboard": buttons}
+    return {
+        "inline_keyboard": [[
+            {"text": "[Ask AI]", "url": f"https://t.me/extrovertNerd_news_bot?start=ask_{sid}"},
+            {"text": "[Read on Web]", "url": story_url},
+            {"text": "[PDF]", "url": f"https://t.me/extrovertNerd_news_bot?start=pdf_{sid}"},
+        ]]
+    }
 
 
 def send_telegram_alert(
@@ -178,37 +169,29 @@ def send_telegram_document(
 
 
 def format_pro_alert(story: Dict[str, Any]) -> str:
-    """Formats an executive real-time intelligence card for private Telegram subscribers."""
-    cat = story.get("category", "TECH INTELLIGENCE").upper()
-    title = story.get("title", "")
-    summary = story.get("summary", "")
+    """Formats a crisp, mobile-first Axios/Bloomberg intelligence card for Telegram subscribers."""
+    cat = (story.get("category") or "TECH").upper()
+    title = (story.get("title") or "").strip()
+    summary = (story.get("summary") or "").strip()
     covered_by = story.get("covered_by", story.get("source", "Verified Wire"))
     score = story.get("virality_score", 0)
-    why = story.get("why_it_matters", "")
-    link = story.get("link", "")
+    why = (story.get("why_it_matters") or "").strip()
+    link = (story.get("link") or "").strip()
     urgency = story.get("urgency", "STANDARD")
-    event_type = story.get("event_type", "ANALYSIS")
-    tags = story.get("tech_tags", [])
     key_devs = story.get("key_developments", [])
     exec_impact = story.get("executive_impact", {})
 
-    urgency_badge = "<b>[CRITICAL INTELLIGENCE]</b>" if urgency == "CRITICAL" else f"<b>[{cat.upper()}]</b>"
-
-    msg = f"{urgency_badge} &nbsp;|&nbsp; <code>Signal {score}/100</code> &nbsp;|&nbsp; <i>{event_type}</i>\n"
-    msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
+    badge = "<b>CRITICAL</b>" if urgency == "CRITICAL" else f"<b>{html.escape(cat)}</b>"
+    msg = f"{badge} · <code>Signal {score}/100</code>\n"
     msg += f"<b>{html.escape(title)}</b>\n\n"
 
-    # 30-Second Briefing / TL;DR
-    briefing_text = ""
+    # 1. What happened (concise bullets or 2-sentence summary)
     if key_devs and isinstance(key_devs, list):
-        briefing_text = "\n".join([f"• {html.escape(str(d))}" for d in key_devs[:3]])
+        msg += "\n".join(f"• {html.escape(str(d))}" for d in key_devs[:2]) + "\n"
     elif summary:
-        briefing_text = html.escape(summary)
+        msg += f"{html.escape(summary[:280])}\n"
 
-    if briefing_text:
-        msg += f"<b>30-SEC BRIEFING:</b>\n{briefing_text}\n\n"
-
-    # Extracted Hard Metrics (Clean structured badges)
+    # 2. Inline extracted hard metrics
     metrics = story.get("metrics")
     if isinstance(metrics, str):
         try:
@@ -216,32 +199,21 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         except Exception:
             metrics = [metrics]
     if metrics:
-        clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:4]]
-        msg += f"<b>KEY METRICS:</b> {' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+        clean_m = [f"<code>{html.escape(str(m))}</code>" for m in metrics[:3]]
+        msg += f"<b>Numbers:</b> {' · '.join(clean_m)}\n"
 
-    # Direct Executive Quotes
-    quotes = story.get("key_quotes")
-    if isinstance(quotes, str):
-        try:
-            quotes = json.loads(quotes)
-        except Exception:
-            quotes = [quotes]
-    if quotes and len(quotes) > 0:
-        msg += f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
-
-    # Strategic / Engineering Impact
+    # 3. Highlighted AI Takeaway (prioritize ZeroGPU why_it_matters over static template)
     if isinstance(exec_impact, str):
         try:
             exec_impact = json.loads(exec_impact)
         except Exception:
             exec_impact = None
 
-    if isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
-        msg += f"<b>ENGINEERING TAKEAWAY:</b>\n{html.escape(str(exec_impact['developer_engineer']))}\n\n"
-    elif why:
-        msg += f"<b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
+    takeaway = why or (exec_impact.get("developer_engineer") if isinstance(exec_impact, dict) else "")
+    if takeaway:
+        msg += f"\n<blockquote><b>Why it matters:</b> {html.escape(str(takeaway)[:360])}</blockquote>\n"
 
-    # Story Arc Tracker
+    # 4. Compact Story Arc line (only if multi-chapter)
     arc_timeline = story.get("arc_timeline")
     if isinstance(arc_timeline, str):
         try:
@@ -250,18 +222,14 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
             arc_timeline = []
     if arc_timeline and len(arc_timeline) > 1:
         chapter = story.get("arc_chapter", len(arc_timeline))
-        msg += f"<b>STORY SAGA:</b> Chapter {chapter} of {len(arc_timeline)}\n"
-        for ch in arc_timeline[-2:]:
-            if isinstance(ch, dict):
-                msg += f"   └ <i>{ch.get('date', 'Prior')}: {html.escape(str(ch.get('title', ''))[:50])}...</i>\n"
-        msg += "\n"
+        msg += f"\n<i>Saga: Chapter {chapter} of {len(arc_timeline)}</i>"
 
-    msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
-    msg += f"<b>Source:</b> {html.escape(covered_by)}"
+    # 5. Clean source attribution
     if link:
-        msg += f" &nbsp;|&nbsp; <a href='{link}'>Direct Wire Link</a>"
-    msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
-    return msg
+        msg += f"\nSource: <a href='{link}'>{html.escape(covered_by)}</a>"
+    else:
+        msg += f"\nSource: {html.escape(covered_by)}"
+    return msg.strip()
 
 
 def dispatch_high_signal_stories(

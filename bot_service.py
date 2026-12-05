@@ -303,35 +303,20 @@ def get_back_button(target: str = "menu_main", include_deck: bool = True) -> Dic
 
 
 def get_main_menu_keyboard() -> Dict[str, Any]:
-    """Builds interactive inline keyboard for ExtrovertNerd bot."""
+    """Builds clean 6-button interactive inline keyboard for ExtrovertNerd bot."""
     return {
         "inline_keyboard": [
             [
-                {"text": "[Morning Pulse]", "callback_data": "menu_briefing"},
-                {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}
+                {"text": "[Today's Pulse]", "callback_data": "menu_briefing"},
+                {"text": "[Top Stories]", "callback_data": "page_top_0_scan"}
             ],
             [
-                {"text": "[Audio Podcast]", "callback_data": "menu_podcast"},
-                {"text": "[Download PDF]", "callback_data": "download_pdf"}
+                {"text": "[Story Arcs]", "callback_data": "menu_arcs"},
+                {"text": "[Funding & CVEs]", "callback_data": "menu_funding"}
             ],
             [
-                {"text": "[Story Arcs (Sagas)]", "callback_data": "menu_arcs"},
-                {"text": "[Venture Funding Deals]", "callback_data": "menu_funding"}
-            ],
-            [
-                {"text": "[Critical CVE Zero-Days]", "callback_data": "menu_cve"},
-                {"text": "[Pre-Viral Radar]", "callback_data": "menu_velocity"}
-            ],
-            [
-                {"text": "[Saved Bookmarks]", "callback_data": "menu_saved"},
-                {"text": "[Alert Preferences]", "callback_data": "menu_alerts"}
-            ],
-            [
-                {"text": "[All 6 Niche Channels]", "callback_data": "menu_channels"},
-                {"text": "[Join VIP Radar (Stars)]", "callback_data": "buy_vip"}
-            ],
-            [
-                {"text": "[Support & Inquiries]", "callback_data": "menu_support"}
+                {"text": "[Alerts & Watchlist]", "callback_data": "menu_alerts"},
+                {"text": "[All Channels]", "callback_data": "menu_channels"}
             ]
         ]
     }
