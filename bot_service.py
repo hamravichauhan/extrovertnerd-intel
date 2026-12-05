@@ -2240,6 +2240,11 @@ def run_bot_service():
             BOT_RUNTIME_STATE["last_poll_ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             url = f"{get_api_base()}/getUpdates?offset={offset}&timeout=20"
             resp = requests.get(url, timeout=25)
+            if resp.status_code == 409:
+                BOT_RUNTIME_STATE["last_error"] = "409 Conflict (another poller or webhook active)"
+                print("[-] Bot polling 409 Conflict; backing off 15s...")
+                time.sleep(15)
+                continue
             if resp.status_code != 200:
                 time.sleep(2)
                 continue

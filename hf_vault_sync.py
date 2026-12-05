@@ -12,7 +12,7 @@ from typing import Dict, Any
 
 from config import DATA_DIR
 
-SYNC_FILES = ("tech_vault.db", "health_status.json", "posted_history.json")
+SYNC_FILES = ("tech_vault.db", "health_status.json", "posted_history.json", "api_keys.json", ".vault_key")
 
 
 def _get_hf_config():
@@ -108,7 +108,7 @@ def backup_vault_to_hf() -> Dict[str, Any]:
             except Exception as db_err:
                 print(f"[HF SYNC] DB backup error: {db_err}")
 
-        for fname in ("health_status.json", "posted_history.json"):
+        for fname in ("health_status.json", "posted_history.json", "api_keys.json", ".vault_key"):
             fpath = os.path.join(DATA_DIR, fname)
             if os.path.exists(fpath):
                 try:

@@ -5,6 +5,7 @@ import csv
 import html as html_lib
 import hmac
 import time
+import zlib
 import json
 import base64
 import hashlib
@@ -22,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from config import DATA_DIR
 from vault import (
     init_vault,
@@ -118,6 +120,15 @@ async def lifespan(_app: FastAPI):
     init_alpha_tables()
     init_webhooks_table()
 
+    if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
+        try:
+            conn_clean = get_db_connection()
+            conn_clean.execute("DELETE FROM stories WHERE id LIKE 'saas_test_story_%'")
+            conn_clean.commit()
+            conn_clean.close()
+        except Exception:
+            pass
+
     # Backfill semantic embeddings for historical stories in background
     if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
         import threading
@@ -160,15 +171,32 @@ async def lifespan(_app: FastAPI):
         or ""
     ).strip()
     if bot_token and os.getenv("ENABLE_BOT_SERVICE", "true").lower() in ("true", "1"):
-        import threading
-        def _start_bot():
-            try:
-                from bot_service import run_bot_service
-                print("[LIFESPAN] Starting ExtrovertNerd Interactive Telegram Bot Service...")
-                run_bot_service()
-            except Exception as e:
-                print(f"[LIFESPAN] Telegram Bot service notice: {e}")
-        threading.Thread(target=_start_bot, daemon=True).start()
+        use_webhook = os.getenv("TELEGRAM_USE_WEBHOOK", "false").lower() in ("true", "1")
+        portal_url = (os.getenv("PUBLIC_PORTAL_URL") or "").strip().rstrip("/")
+        if use_webhook and portal_url.startswith("https://"):
+            import threading
+            def _register_webhook():
+                try:
+                    wh_url = f"{portal_url}/api/v1/telegram/webhook"
+                    r = requests.post(
+                        f"https://api.telegram.org/bot{bot_token}/setWebhook",
+                        json={"url": wh_url},
+                        timeout=10,
+                    )
+                    print(f"[LIFESPAN] Telegram Webhook registered ({r.status_code}): {wh_url}")
+                except Exception as we:
+                    print(f"[LIFESPAN] Telegram Webhook registration notice: {we}")
+            threading.Thread(target=_register_webhook, daemon=True).start()
+        else:
+            import threading
+            def _start_bot():
+                try:
+                    from bot_service import run_bot_service
+                    print("[LIFESPAN] Starting ExtrovertNerd Interactive Telegram Bot Service...")
+                    run_bot_service()
+                except Exception as e:
+                    print(f"[LIFESPAN] Telegram Bot service notice: {e}")
+            threading.Thread(target=_start_bot, daemon=True).start()
 
     # Start Autonomous 24/7 Intelligence Scheduler in background daemon thread
     if os.getenv("ENABLE_AUTONOMOUS_DAEMON", "true").lower() in ("true", "1"):
@@ -238,29 +266,51 @@ app.add_middleware(
 )
 
 
+_HTML_PAGE_CACHE: Dict[str, Any] = {}
+
+
+def _compute_public_etag(path: str) -> str:
+    h_path = os.path.join(DATA_DIR, "health_status.json")
+    mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
+    total = get_vault_stats().get("total_stories", 0)
+    path_crc = zlib.crc32(path.encode("utf-8")) & 0xFFFF
+    return f'W/"{mtime}-{total}-{path_crc:x}"'
+
+
 @app.middleware("http")
 async def add_rate_limit_and_security_headers(request: Request, call_next):
-    """Injects standard security headers and X-RateLimit headers for authenticated callers."""
+    """Injects standard security headers, early 304 ETag short-circuit, and X-RateLimit headers."""
+    p = request.url.path
+    is_cacheable_public = request.method == "GET" and (
+        p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/"))
+    )
+    etag = None
+    if is_cacheable_public:
+        try:
+            etag = _compute_public_etag(p)
+            if request.headers.get("if-none-match") == etag:
+                return Response(
+                    status_code=304,
+                    headers={
+                        "ETag": etag,
+                        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+                    },
+                )
+        except Exception:
+            etag = None
+
     response: Response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
     if request.method == "GET":
-        p = request.url.path
         if p.startswith("/static/"):
             response.headers.setdefault("Cache-Control", "public, max-age=86400")
-        elif p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/")):
+        elif is_cacheable_public:
             response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
-            try:
-                h_path = os.path.join(DATA_DIR, "health_status.json")
-                mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
-                etag = f'W/"{mtime}-{hash(request.url.path) & 0xffff:x}"'
+            if etag:
                 response.headers.setdefault("ETag", etag)
-                if request.headers.get("if-none-match") == etag:
-                    return Response(status_code=304, headers={"ETag": etag, "Cache-Control": response.headers["Cache-Control"]})
-            except Exception:
-                pass
     if os.getenv("ENV", "dev").lower() == "production":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")
@@ -467,7 +517,7 @@ def api_health():
             "database": {
                 "status": "connected",
                 "indexed_stories": stats.get("total_stories", 0),
-                "categories": len(stats.get("categories", {}))
+                "categories": len(stats.get("by_category", {}))
             },
             "telegram": {
                 "bot_token_configured": bool(
@@ -830,12 +880,12 @@ def get_single_story(
 
 
 @app.post("/api/v1/stories/{story_id}/ask", tags=["Stories & Radar"])
-def ask_story_ai(
+async def ask_story_ai(
     story_id: str,
     payload: Dict[str, Any],
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
-    """Runs ZeroGPU AI analysis or custom Q&A grounded in a specific story."""
+    """Runs ZeroGPU AI analysis or custom Q&A grounded in a specific story (non-blocking)."""
     if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
         raise HTTPException(status_code=400, detail="Invalid story ID format.")
     conn = get_db_connection()
@@ -849,7 +899,7 @@ def ask_story_ai(
     question = str(payload.get("question") or "").strip()[:300] or None
 
     from platforms.telegram_pro.interrogate_engine import answer_story_question
-    res = answer_story_question(story_dict, vector_key=vector, question=question)
+    res = await run_in_threadpool(answer_story_question, story_dict, vector_key=vector, question=question)
     return {
         "story_id": story_id,
         "answer": res["answer"],
@@ -2146,19 +2196,27 @@ def api_intel_lead_time(days: int = Query(30, ge=1, le=90)):
 def web_intel_hub(request: Request):
     """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems; Lead-Time lazy-loaded)."""
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    now_ts = time.time()
+    cached = _HTML_PAGE_CACHE.get("/intel")
+    if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
+        return HTMLResponse(content=cached["html"])
+
     from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
     intel = get_intel_dashboard_data()
     daily_diff = get_daily_diff_summary()
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="intel.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "intel": intel,
             "daily_diff": daily_diff,
             "lead_time": None,
         },
     )
+    _HTML_PAGE_CACHE["/intel"] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    return resp
 
 
 @app.get("/entity/{entity_name}", response_class=HTMLResponse, tags=["Web Dashboard"])
@@ -2253,6 +2311,12 @@ def root_head():
 def web_dashboard(request: Request):
     """Renders the ExtrovertNerd Tech Intelligence Subscriber Portal."""
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    now_ts = time.time()
+    cached = _HTML_PAGE_CACHE.get("/")
+    if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
+        return HTMLResponse(content=cached["html"])
+
     raw_trends = compute_trend_velocity()[:6]
     emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
     trends = []
@@ -2299,11 +2363,11 @@ def web_dashboard(request: Request):
     except Exception:
         latest_audio_url = None
 
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="index.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "trends": trends,
             "arcs": arcs,
             "stories": top_stories,
@@ -2311,6 +2375,8 @@ def web_dashboard(request: Request):
             "latest_audio_url": latest_audio_url,
         }
     )
+    _HTML_PAGE_CACHE["/"] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    return resp
 
 
 @app.get("/arcs", response_class=HTMLResponse, tags=["Web Dashboard"])

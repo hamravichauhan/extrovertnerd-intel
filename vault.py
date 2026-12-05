@@ -2,12 +2,22 @@ import os
 import re
 import json
 import html
+import time
 import sqlite3
+import threading
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from config import DATA_DIR, get_deterministic_id
 
 DB_PATH = os.path.join(DATA_DIR, "tech_vault.db")
+_VAULT_INIT_LOCK = threading.Lock()
+_VAULT_INITIALIZED_PATH: Optional[str] = None
+_VAULT_STATS_CACHE: Dict[str, Any] = {"ts": 0.0, "db_path": None, "data": None}
+
+
+def invalidate_vault_stats_cache() -> None:
+    _VAULT_STATS_CACHE["ts"] = 0.0
+    _VAULT_STATS_CACHE["data"] = None
 
 
 def get_db_connection():
@@ -15,11 +25,8 @@ def get_db_connection():
     conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
-        conn.execute("PRAGMA mmap_size=67108864;")
         conn.execute("PRAGMA cache_size=-16000;")
     except sqlite3.OperationalError:
         pass
@@ -27,8 +34,25 @@ def get_db_connection():
 
 
 def init_vault():
-    """Initializes the permanent intelligence database."""
+    """Initializes the permanent intelligence database (once per DB_PATH)."""
+    global _VAULT_INITIALIZED_PATH
+    if _VAULT_INITIALIZED_PATH == DB_PATH and os.path.exists(DB_PATH):
+        return
+    with _VAULT_INIT_LOCK:
+        if _VAULT_INITIALIZED_PATH == DB_PATH and os.path.exists(DB_PATH):
+            return
+        _init_vault_impl()
+        _VAULT_INITIALIZED_PATH = DB_PATH
+
+
+def _init_vault_impl():
     conn = get_db_connection()
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA mmap_size=67108864;")
+    except sqlite3.OperationalError:
+        pass
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -486,6 +510,7 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
 
     conn.commit()
     conn.close()
+    invalidate_vault_stats_cache()
 
     return {
         "inserted": inserted_count,
@@ -561,7 +586,15 @@ def get_categorized_digest(hours: int = 24, per_category_limit: int = 5) -> Dict
 
 
 def get_vault_stats() -> Dict[str, Any]:
-    """Returns real-time analytics on the accumulated intelligence vault."""
+    """Returns real-time analytics on the accumulated intelligence vault (30s TTL cache)."""
+    now_ts = time.time()
+    if (
+        _VAULT_STATS_CACHE["data"] is not None
+        and _VAULT_STATS_CACHE["db_path"] == DB_PATH
+        and (now_ts - _VAULT_STATS_CACHE["ts"]) < 30.0
+    ):
+        return _VAULT_STATS_CACHE["data"]
+
     init_vault()
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -576,12 +609,16 @@ def get_vault_stats() -> Dict[str, Any]:
     top_sources = {r["source"]: r["count"] for r in cursor.fetchall()}
 
     conn.close()
-    return {
+    res = {
         "total_stories": total_stories,
         "by_category": by_category,
         "top_sources": top_sources,
         "db_location": DB_PATH
     }
+    _VAULT_STATS_CACHE["ts"] = time.time()
+    _VAULT_STATS_CACHE["db_path"] = DB_PATH
+    _VAULT_STATS_CACHE["data"] = res
+    return res
 
 
 def save_story_arc(arc_data: Dict[str, Any]) -> None:
