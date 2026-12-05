@@ -1,11 +1,15 @@
 """
 Hugging Face Spaces (Gradio / ZeroGPU SDK) entrypoint for ExtrovertNerd Tech Intelligence.
-Imports `spaces` first, restores the persisted SQLite vault from HF Dataset (if configured),
+Imports `spaces` first, disables Gradio SSR mode so it does not pre-bind port 7860,
+restores the persisted SQLite vault from HF Dataset (if configured),
 mounts a lightweight Gradio control panel at /gradio onto the main FastAPI portal (/),
 and starts Uvicorn on the Space-assigned port.
 """
 
 import os
+import inspect
+
+os.environ["GRADIO_SSR_MODE"] = "false"
 
 try:
     import spaces
@@ -53,7 +57,10 @@ with gr.Blocks(title="ExtrovertNerd Engine Console") as gradio_console:
 
 
 # Keep '/' serving templates/index.html; mount Gradio cleanly at '/gradio'
-app = gr.mount_gradio_app(fastapi_app, gradio_console, path="/gradio")
+mount_kwargs = {"path": "/gradio"}
+if "ssr_mode" in inspect.signature(gr.mount_gradio_app).parameters:
+    mount_kwargs["ssr_mode"] = False
+app = gr.mount_gradio_app(fastapi_app, gradio_console, **mount_kwargs)
 
 
 if __name__ == "__main__":
@@ -62,4 +69,4 @@ if __name__ == "__main__":
         f"[HF BOOT] Binding Uvicorn on 0.0.0.0:{port} "
         f"(GRADIO_SERVER_PORT={os.getenv('GRADIO_SERVER_PORT')}, PORT={os.getenv('PORT')})"
     )
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host="0.0.0.0", port=port, reload=False)
