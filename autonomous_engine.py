@@ -299,6 +299,13 @@ def run_autonomous_cycle(
         vault_res = save_stories_to_vault(processed_stories)
         stats["vault_inserted"] = vault_res.get("inserted", 0)
         print(f"    [Vault] Indexed {vault_res.get('inserted', 0)} new stories, updated {vault_res.get('updated', 0)} (Total: {vault_res.get('total', 0)})")
+        try:
+            from alpha_tracker import track_story_lead_times
+            lt_res = track_story_lead_times(lookback_hours=168)
+            if lt_res.get("new_matches", 0) > 0:
+                print(f"    [Lead-Time] Logged {lt_res['new_matches']} new early-vs-mainstream speed comparisons.")
+        except Exception as lt_err:
+            print(f"    [Lead-Time Notice] {lt_err}")
 
         # Step 5: Multi-Channel Telegram Dispatch & Pager Delivery
         print("\n[Phase 5/5] Executing tailored channel dispatch & Bespoke Signal Pagers...")

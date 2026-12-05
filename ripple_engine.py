@@ -229,9 +229,16 @@ def attach_lightweight_ripples(stories: List[Dict[str, Any]]) -> List[Dict[str, 
 
 def get_early_signal_lead_time(story: Dict[str, Any]) -> Optional[str]:
     """
-    Checks whether a story's entity/topic appeared on early research/dev feeds
-    (arXiv, GitHub, HN, Hugging Face) before mainstream press coverage.
+    Checks whether a story was spotted early before mainstream press coverage
+    or originated on primary research/dev feeds (arXiv, GitHub, HN, Hugging Face).
     """
+    try:
+        from alpha_tracker import get_story_lead_badge
+        badge = get_story_lead_badge(str(story.get("id") or ""))
+        if badge:
+            return badge
+    except Exception:
+        pass
     sid = str(story.get("id") or "").lower()
     src = str(story.get("source") or "").lower()
     if sid.startswith(("arxiv_", "hf_", "gh_", "hn_", "cisa_")) or any(

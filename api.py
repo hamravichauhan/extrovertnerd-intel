@@ -127,6 +127,11 @@ async def lifespan(_app: FastAPI):
                 backfill_missing_embeddings(batch_limit=2500)
             except Exception as bf_err:
                 print(f"[LIFESPAN] Embedding backfill notice: {bf_err}")
+            try:
+                from alpha_tracker import track_story_lead_times
+                track_story_lead_times(lookback_hours=360)
+            except Exception as lt_err:
+                print(f"[LIFESPAN] Lead-time backfill notice: {lt_err}")
         threading.Thread(target=_backfill_embeddings, daemon=True).start()
 
     # Self-healing check: if database is completely empty on startup, trigger initial background harvest
@@ -2116,13 +2121,22 @@ def get_public_intel_api():
     return data
 
 
+@app.get("/api/v1/intel/lead-time", tags=["Institutional Intelligence"])
+def api_intel_lead_time(days: int = Query(30, ge=1, le=90)):
+    """Returns ExtrovertNerd vs. Mainstream Media lead-time analytics and unpicked early alpha."""
+    from alpha_tracker import get_lead_time_analytics
+    return get_lead_time_analytics(days=days)
+
+
 @app.get("/intel", response_class=HTMLResponse, tags=["Web Dashboard"])
 def web_intel_hub(request: Request):
-    """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems)."""
+    """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems, Lead-Time)."""
     stats = get_vault_stats()
     from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
+    from alpha_tracker import get_lead_time_analytics
     intel = get_intel_dashboard_data()
     daily_diff = get_daily_diff_summary()
+    lead_time = get_lead_time_analytics(days=30)
     return templates.TemplateResponse(
         request=request,
         name="intel.html",
@@ -2130,6 +2144,7 @@ def web_intel_hub(request: Request):
             "total_stories": stats.get("total_stories", 0),
             "intel": intel,
             "daily_diff": daily_diff,
+            "lead_time": lead_time,
         },
     )
 
