@@ -117,6 +117,14 @@ def init_vault():
     """)
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS story_embeddings (
+        story_id TEXT PRIMARY KEY,
+        embedding BLOB NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS trends_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         keyword TEXT NOT NULL,
@@ -318,6 +326,26 @@ def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
         """, (term, term, term, term, limit))
         rows = [dict(r) for r in cursor.fetchall()]
 
+    # Hybrid Semantic Fallback / Augmentation
+    try:
+        from semantic_engine import semantic_search_candidates
+        sem_hits = semantic_search_candidates(clean_q, conn, limit=limit, min_sim=0.48)
+        if sem_hits:
+            existing_ids = {str(r.get("id", "")) for r in rows}
+            missing_ids = [sid for sid, _ in sem_hits if sid not in existing_ids]
+            if missing_ids:
+                placeholders = ",".join("?" for _ in missing_ids)
+                sem_rows = conn.execute(
+                    f"SELECT * FROM stories WHERE id IN ({placeholders})",
+                    missing_ids,
+                ).fetchall()
+                by_id = {str(r["id"]): dict(r) for r in sem_rows}
+                for sid in missing_ids:
+                    if sid in by_id:
+                        rows.append(by_id[sid])
+    except Exception:
+        pass
+
     conn.close()
     return _dedupe_story_rows(rows)[:limit]
 
@@ -370,7 +398,10 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         quotes_json = json.dumps(story.get("key_quotes", []), ensure_ascii=False)
         arc_id = story.get("arc_id")
         arc_timeline_json = json.dumps(story.get("arc_timeline", []), ensure_ascii=False) if story.get("arc_timeline") else None
-        raw_json = json.dumps(story, ensure_ascii=False)
+        raw_json = json.dumps(
+            {k: v for k, v in story.items() if not str(k).startswith("_")},
+            ensure_ascii=False,
+        )
 
         if link:
             cursor.execute("SELECT id FROM stories WHERE id = ? OR link = ? LIMIT 1", (sid, link))
@@ -433,6 +464,12 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
             ))
             inserted_count += 1
 
+    try:
+        from semantic_engine import store_story_embeddings
+        store_story_embeddings(stories, conn)
+    except Exception:
+        pass
+
     conn.commit()
     conn.close()
 
@@ -457,6 +494,26 @@ def get_stories_by_tier(tier: str = "TOP_10", hours: int = 24, limit: int = 10) 
     """, (tier, cutoff, limit))
 
     rows = [dict(r) for r in cursor.fetchall()]
+    # Hybrid Semantic Fallback / Augmentation
+    try:
+        from semantic_engine import semantic_search_candidates
+        sem_hits = semantic_search_candidates(clean_q, conn, limit=limit, min_sim=0.48)
+        if sem_hits:
+            existing_ids = {str(r.get("id", "")) for r in rows}
+            missing_ids = [sid for sid, _ in sem_hits if sid not in existing_ids]
+            if missing_ids:
+                placeholders = ",".join("?" for _ in missing_ids)
+                sem_rows = conn.execute(
+                    f"SELECT * FROM stories WHERE id IN ({placeholders})",
+                    missing_ids,
+                ).fetchall()
+                by_id = {str(r["id"]): dict(r) for r in sem_rows}
+                for sid in missing_ids:
+                    if sid in by_id:
+                        rows.append(by_id[sid])
+    except Exception:
+        pass
+
     conn.close()
     return _dedupe_story_rows(rows)[:limit]
 
@@ -610,6 +667,26 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
     """, (entity, cutoff, limit))
 
     rows = [dict(r) for r in cursor.fetchall()]
+    # Hybrid Semantic Fallback / Augmentation
+    try:
+        from semantic_engine import semantic_search_candidates
+        sem_hits = semantic_search_candidates(clean_q, conn, limit=limit, min_sim=0.48)
+        if sem_hits:
+            existing_ids = {str(r.get("id", "")) for r in rows}
+            missing_ids = [sid for sid, _ in sem_hits if sid not in existing_ids]
+            if missing_ids:
+                placeholders = ",".join("?" for _ in missing_ids)
+                sem_rows = conn.execute(
+                    f"SELECT * FROM stories WHERE id IN ({placeholders})",
+                    missing_ids,
+                ).fetchall()
+                by_id = {str(r["id"]): dict(r) for r in sem_rows}
+                for sid in missing_ids:
+                    if sid in by_id:
+                        rows.append(by_id[sid])
+    except Exception:
+        pass
+
     conn.close()
     return _dedupe_story_rows(rows)[:limit]
 

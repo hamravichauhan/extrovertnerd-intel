@@ -83,6 +83,17 @@ def is_story_part_of_arc(current: Dict[str, Any], past: Dict[str, Any]) -> Tuple
     if len(shared_tokens) >= 2 and token_sim >= 0.18:
         return True, 0.75 + (token_sim * 0.25)
 
+    # Rule 3: Semantic similarity for evolving chapters with differently worded headlines
+    try:
+        from semantic_engine import embed_texts, get_story_text, cosine_similarity
+        vecs = embed_texts([get_story_text(current), get_story_text(past)])
+        if vecs and len(vecs) == 2:
+            sem_sim = cosine_similarity(vecs[0], vecs[1])
+            if 0.68 <= sem_sim < 0.94:
+                return True, round(0.75 + (sem_sim - 0.68) * 0.8, 3)
+    except Exception:
+        pass
+
     return False, 0.0
 
 

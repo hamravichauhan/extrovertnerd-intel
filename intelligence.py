@@ -185,6 +185,29 @@ def calculate_story_similarity(story_a: Dict[str, Any], story_b: Dict[str, Any])
     tokens_b = get_token_set(title_b)
     shared_tokens = tokens_a.intersection(tokens_b)
 
+    # Optional Semantic Similarity (fastembed BGE-small)
+    sem_sim = 0.0
+    vec_a = story_a.get("_semantic_vec")
+    vec_b = story_b.get("_semantic_vec")
+    if vec_a is not None and vec_b is not None:
+        try:
+            from semantic_engine import cosine_similarity
+            sem_sim = cosine_similarity(vec_a, vec_b)
+        except Exception:
+            sem_sim = 0.0
+
+    # High semantic similarity catches differently worded coverage of the same event
+    if sem_sim >= 0.80:
+        return min(0.99, 0.72 + (sem_sim - 0.80) * 1.2)
+
+    entities_a = extract_entities(title_a)
+    entities_b = extract_entities(title_b)
+    shared_entities = entities_a.intersection(entities_b) if (entities_a and entities_b) else set()
+    has_entity_match = len(shared_entities) > 0
+
+    if has_entity_match and sem_sim >= 0.68:
+        return min(0.95, 0.64 + (sem_sim - 0.68) * 1.0)
+
     # Hard Guardrail 1: Cannot be the same breaking news event if fewer than 2 content words match
     if len(shared_tokens) < 2:
         return 0.0
@@ -194,11 +217,6 @@ def calculate_story_similarity(story_a: Dict[str, Any], story_b: Dict[str, Any])
     # Rule 1: High true token similarity (>= 0.35 true Jaccard) is a direct event match
     if token_sim >= 0.35:
         return 0.70 + (token_sim * 0.25)
-
-    entities_a = extract_entities(title_a)
-    entities_b = extract_entities(title_b)
-    shared_entities = entities_a.intersection(entities_b) if (entities_a and entities_b) else set()
-    has_entity_match = len(shared_entities) > 0
 
     actions_a = extract_event_actions(title_a)
     actions_b = extract_event_actions(title_b)
@@ -554,6 +572,16 @@ def cluster_and_enrich_stories(stories: List[Dict[str, Any]], trends=None) -> Li
 
     tagged = verify_and_tag(clean_candidates)
     scored = [calculate_virality_score(s, trends) for s in tagged]
+
+    # Precompute batch semantic vectors for clustering (no-op if fastembed unavailable)
+    try:
+        from semantic_engine import embed_texts, get_story_text
+        vecs = embed_texts([get_story_text(s) for s in scored])
+        if vecs and len(vecs) == len(scored):
+            for s, v in zip(scored, vecs):
+                s["_semantic_vec"] = v
+    except Exception:
+        pass
 
     clusters = []
 
