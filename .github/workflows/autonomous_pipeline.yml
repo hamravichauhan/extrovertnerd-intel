@@ -1,129 +1,21 @@
-name: Autonomous News & Intelligence Pipeline
+name: Keep-Alive Ping (Hugging Face Space)
 
 on:
   schedule:
-    # 4 runs daily: 03:00, 08:00, 14:00, 17:00 UTC (08:30 AM, 01:30 PM, 07:30 PM, 10:30 PM IST)
-    - cron: '0 3,8,14,17 * * *'
+    # Ping every 6 hours to prevent Hugging Face Spaces 48h inactivity sleep
+    - cron: '0 */6 * * *'
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Run pipeline in dry-run mode (no external social posts)'
-        required: false
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
-
-permissions:
-  contents: write
-
-concurrency:
-  group: news-intelligence-pipeline
-  cancel-in-progress: false
 
 jobs:
-  run-pipeline:
-    name: Execute Autonomous Intelligence Cycle
+  keep-alive:
+    name: Ping Hugging Face Space Health
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
 
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install Dependencies
+      - name: Ping Space /api/v1/health
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Prepare Local Storage Directories
-        run: |
-          mkdir -p data data/downloads data/visuals data/exports instagram_posts
-
-      - name: Run System Pre-Flight Health Check
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python watchdog.py check --silent || true
-
-      - name: Run Autonomous Intelligence Pipeline
-        env:
-          # Telegram Multi-Channel Infrastructure (supports both naming styles)
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_PRO_BOT_TOKEN }}
-          TELEGRAM_PRO_BOT_TOKEN: ${{ secrets.TELEGRAM_PRO_BOT_TOKEN || secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_VIP_CHANNEL_ID: ${{ secrets.TELEGRAM_VIP_CHANNEL_ID || secrets.TELEGRAM_CHANNEL_VIP }}
-          TELEGRAM_CHANNEL_VIP: ${{ secrets.TELEGRAM_CHANNEL_VIP || secrets.TELEGRAM_VIP_CHANNEL_ID }}
-          TELEGRAM_CHANNEL_AI: ${{ secrets.TELEGRAM_CHANNEL_AI || secrets.TELEGRAM_AI_CHANNEL_ID }}
-          TELEGRAM_CHANNEL_SECURITY: ${{ secrets.TELEGRAM_CHANNEL_SECURITY || secrets.TELEGRAM_CYBER_CHANNEL_ID }}
-          TELEGRAM_CHANNEL_SPACE: ${{ secrets.TELEGRAM_CHANNEL_SPACE || secrets.TELEGRAM_SPACE_CHANNEL_ID }}
-          TELEGRAM_CHANNEL_DEV: ${{ secrets.TELEGRAM_CHANNEL_DEV || secrets.TELEGRAM_INFRA_CHANNEL_ID }}
-          TELEGRAM_CHANNEL_STARTUPS: ${{ secrets.TELEGRAM_CHANNEL_STARTUPS || secrets.TELEGRAM_VENTURE_CHANNEL_ID }}
-          
-          # Social Media & Multi-Platform APIs
-          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
-          INSTAGRAM_ACCOUNT_ID: ${{ secrets.INSTAGRAM_ACCOUNT_ID }}
-          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
-          LINKEDIN_PERSON_URN: ${{ secrets.LINKEDIN_PERSON_URN }}
-          TWITTER_BEARER_TOKEN: ${{ secrets.TWITTER_BEARER_TOKEN }}
-          TWITTER_API_KEY: ${{ secrets.TWITTER_API_KEY }}
-          TWITTER_API_SECRET: ${{ secrets.TWITTER_API_SECRET }}
-          TWITTER_ACCESS_TOKEN: ${{ secrets.TWITTER_ACCESS_TOKEN }}
-          TWITTER_ACCESS_TOKEN_SECRET: ${{ secrets.TWITTER_ACCESS_TOKEN_SECRET }}
-          BEEHIIV_API_KEY: ${{ secrets.BEEHIIV_API_KEY }}
-          BEEHIIV_PUBLICATION_ID: ${{ secrets.BEEHIIV_PUBLICATION_ID }}
-          
-          # Visual API Keys (Optional Fallbacks)
-          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-        run: |
-          echo "Starting Autonomous Intelligence Pipeline Execution..."
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
-            python autonomous_engine.py --once --dry-run
-          else
-            python autonomous_engine.py --once
-          fi
-
-      - name: Trigger Cloud Intelligence Synchronization (Optional)
-        if: always() && secrets.PIPELINE_TRIGGER_URL != ''
-        run: |
-          echo "Pinging live cloud pipeline trigger..."
-          curl -s -X POST "${{ secrets.PIPELINE_TRIGGER_URL }}" || true
-
-      - name: Run System Post-Flight Health Audit
-        if: always()
-        run: |
-          python watchdog.py status
-
-      - name: Persist Intelligence Vault & Health Telemetry
-        if: always()
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git pull origin main --rebase || true
-          git add data/tech_vault.db data/health_status.json data/posted_history.json || true
-          git diff --staged --quiet || git commit -m "chore(vault): persist autonomous intelligence vault & dispatches [skip ci]"
-          git push origin main || true
-
-      - name: Upload Generated Creative Artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: intelligence-exports-${{ github.run_number }}
-          path: |
-            data/exports/
-            data/visuals/
-            instagram_posts/
-            data/health_status.json
-          retention-days: 2
+          SPACE_URL="${{ vars.HF_SPACE_URL || 'https://ravi486chauhan-new-gen-data.hf.space' }}"
+          echo "Pinging ${SPACE_URL}/api/v1/health ..."
+          curl -fsS --max-time 25 "${SPACE_URL}/api/v1/health"
+          echo ""

@@ -29,3 +29,46 @@ jobs:
       - name: Run Enterprise API Audit
         run: |
           python test_api.py
+
+  deploy-hf:
+    name: Sync Code to Hugging Face Space
+    needs: test-and-lint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Deploy tracked files to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN secret not set in GitHub Actions; skipping Hugging Face Space deploy."
+            exit 0
+          fi
+          pip install -q huggingface_hub
+          python -c "
+          import os, shutil, subprocess, tempfile
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ['HF_TOKEN'])
+          space_id = 'Ravi486chauhan/NEW_gen_data'
+          files = [f for f in subprocess.check_output(['git', 'ls-files']).decode().splitlines() if f and f != 'data/tech_vault.db' and os.path.isfile(f)]
+          with tempfile.TemporaryDirectory() as stage:
+              for rel in files:
+                  dst = os.path.join(stage, rel)
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  shutil.copy2(rel, dst)
+              info = api.upload_folder(
+                  folder_path=stage,
+                  repo_id=space_id,
+                  repo_type='space',
+                  commit_message='ci(deploy): sync main from GitHub Actions',
+                  delete_patterns=['*.py', 'templates/*', 'platforms/*', 'static/*'],
+              )
+              print('Synced to HF Space:', info.commit_url)
+          "
