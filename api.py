@@ -118,6 +118,17 @@ async def lifespan(_app: FastAPI):
     init_alpha_tables()
     init_webhooks_table()
 
+    # Backfill semantic embeddings for historical stories in background
+    if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
+        import threading
+        def _backfill_embeddings():
+            try:
+                from semantic_engine import backfill_missing_embeddings
+                backfill_missing_embeddings(batch_limit=2500)
+            except Exception as bf_err:
+                print(f"[LIFESPAN] Embedding backfill notice: {bf_err}")
+        threading.Thread(target=_backfill_embeddings, daemon=True).start()
+
     # Self-healing check: if database is completely empty on startup, trigger initial background harvest
     stats = get_vault_stats()
     if stats.get("total_stories", 0) == 0:
@@ -2149,6 +2160,60 @@ def get_public_feed(
     """Public unauthenticated feed endpoint for website sector tabs and pagination."""
     stories = _query_public_stories(sector=sector, limit=limit, offset=offset)
     return {"count": len(stories), "sector": sector, "offset": offset, "stories": stories}
+
+
+@app.get("/rss.xml", tags=["Stories & Radar"])
+def public_rss_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=50)):
+    """Public RSS 2.0 feed of curated ExtrovertNerd intelligence signals."""
+    base_url = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    stories = _query_public_stories(sector=sector, limit=limit, offset=0)
+    items_xml = []
+    for s in stories:
+        title = html_lib.escape(str(s.get("title") or ""))
+        sid = str(s.get("id") or "")
+        link = html_lib.escape(f"{base_url}/story/{sid}" if sid else str(s.get("link") or base_url))
+        desc = html_lib.escape(str(s.get("why_it_matters") or s.get("summary") or "")[:500])
+        cat = html_lib.escape(str(s.get("category") or "Tech"))
+        items_xml.append(
+            f"<item><title>{title}</title><link>{link}</link>"
+            f"<guid isPermaLink=\"true\">{link}</guid>"
+            f"<category>{cat}</category><description>{desc}</description></item>"
+        )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0"><channel>'
+        '<title>ExtrovertNerd Tech Intelligence</title>'
+        f'<link>{html_lib.escape(base_url)}</link>'
+        '<description>Curated multi-source AI, Security, Startups, and DeepTech intelligence.</description>'
+        + "".join(items_xml)
+        + "</channel></rss>"
+    )
+    return Response(content=xml, media_type="application/rss+xml; charset=utf-8")
+
+
+@app.get("/feed.json", tags=["Stories & Radar"])
+def public_json_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=50)):
+    """Public JSON Feed 1.1 of curated ExtrovertNerd intelligence signals."""
+    base_url = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    stories = _query_public_stories(sector=sector, limit=limit, offset=0)
+    return {
+        "version": "https://jsonfeed.org/version/1.1",
+        "title": "ExtrovertNerd Tech Intelligence",
+        "home_page_url": base_url,
+        "feed_url": f"{base_url}/feed.json",
+        "items": [
+            {
+                "id": s.get("id"),
+                "url": f"{base_url}/story/{s.get('id')}",
+                "external_url": s.get("link"),
+                "title": s.get("title"),
+                "summary": s.get("why_it_matters") or s.get("summary"),
+                "date_published": s.get("harvested_at"),
+                "tags": [s.get("category")] if s.get("category") else [],
+            }
+            for s in stories
+        ],
+    }
 
 
 @app.head("/", include_in_schema=False)

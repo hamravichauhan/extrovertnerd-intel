@@ -141,6 +141,21 @@
         </div>
         {% endif %}
 
+        <div style="border:1px solid var(--line); padding:14px; margin-top:6px;">
+            <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:8px;">ASK AI ANALYST</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'brief', '')">Exec Brief</button>
+                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'stack', '')">Stack Impact</button>
+                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'competitors', '')">Competitors</button>
+                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'moat', '')">Moat</button>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." style="flex:1; padding:7px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12.5px;">
+                <button type="button" class="button primary" style="min-height:32px; padding:0 14px; font-size:12px;" onclick="askStoryAi('{{ story.id }}', '', document.getElementById('storyAiInput').value)">Ask</button>
+            </div>
+            <div id="storyAiOutput" style="margin-top:10px; font-size:13.5px; line-height:1.55; white-space:pre-wrap; display:none;"></div>
+        </div>
+
         <div class="story-actions" style="border-top:1px solid var(--line); padding-top:16px; margin-top:6px;">
             <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button dark">Read full article at {{ story.source or 'source' }}</a>
             <div class="story-tools" style="gap:10px;">

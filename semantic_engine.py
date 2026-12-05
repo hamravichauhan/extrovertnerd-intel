@@ -211,3 +211,36 @@ def semantic_search_candidates(
         for i in top_indices
         if float(sims[i]) >= min_sim
     ]
+
+
+def backfill_missing_embeddings(batch_limit: int = 2500) -> int:
+    """Embeds any existing stories in tech_vault.db that lack a vector in story_embeddings."""
+    if not _is_enabled() or get_embedding_model() is None:
+        return 0
+    try:
+        from vault import get_db_connection
+        conn = get_db_connection()
+        rows = conn.execute(
+            """
+            SELECT s.id, s.title, s.summary
+            FROM stories s
+            LEFT JOIN story_embeddings e ON s.id = e.story_id
+            WHERE e.story_id IS NULL
+            ORDER BY s.harvested_at DESC
+            LIMIT ?
+            """,
+            (batch_limit,),
+        ).fetchall()
+        if not rows:
+            conn.close()
+            return 0
+        stories = [{"id": r[0], "title": r[1], "summary": r[2]} for r in rows]
+        inserted = store_story_embeddings(stories, conn)
+        conn.commit()
+        conn.close()
+        if inserted:
+            print(f"[SEMANTIC] Backfilled {inserted} historical story embeddings.")
+        return inserted
+    except Exception as err:
+        print(f"[SEMANTIC] Backfill notice: {err}")
+        return 0

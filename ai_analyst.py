@@ -203,3 +203,25 @@ def analyze_story_with_ai(
         _save_cached_response(story_id, cache_key, answer)
 
     return {"text": answer, "cached": False, "source": "zerogpu_ai"}
+
+
+def enrich_top_stories_with_ai(stories: list, top_n: int = 8) -> int:
+    """Generates AI executive takeaways (why_it_matters) for the top N stories of a cycle."""
+    if not stories or not _is_enabled():
+        return 0
+    ranked = sorted(
+        stories,
+        key=lambda s: int(s.get("virality_score", s.get("score", 0)) or 0),
+        reverse=True,
+    )[:top_n]
+    enriched_count = 0
+    for story in ranked:
+        res = analyze_story_with_ai(story, vector_key="brief")
+        if res.get("text"):
+            clean_brief = " ".join(line.strip("-• ").strip() for line in res["text"].splitlines() if line.strip())
+            if clean_brief:
+                story["why_it_matters"] = clean_brief[:600]
+                enriched_count += 1
+    if enriched_count:
+        print(f"[AI ANALYST] Enriched {enriched_count} top stories with ZeroGPU AI takeaways.")
+    return enriched_count

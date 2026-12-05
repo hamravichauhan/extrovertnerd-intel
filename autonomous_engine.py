@@ -287,6 +287,13 @@ def run_autonomous_cycle(
         print("\n[Phase 3/5] Linking chronological story arcs & predecessor context...")
         processed_stories = link_chronological_story_arcs(refined)
 
+        if not dry_run:
+            try:
+                from ai_analyst import enrich_top_stories_with_ai
+                enrich_top_stories_with_ai(processed_stories, top_n=8)
+            except Exception as ai_err:
+                print(f"    [AI Analyst Notice] {ai_err}")
+
         # Step 4: Permanent Vault Storage
         print("\n[Phase 4/5] Preserving intelligence into SQLite Tech Vault...")
         vault_res = save_stories_to_vault(processed_stories)
