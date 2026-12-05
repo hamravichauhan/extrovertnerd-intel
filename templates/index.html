@@ -190,7 +190,9 @@
             <div class="story-card-content">
                 <div class="story-badges">
                     <span class="category-tag">{{ s.category or 'Tech' }}</span>
-                    {% if s.convergence_count and s.convergence_count > 1 %}
+                    {% if s.lead_badge %}
+                    <span class="tag accent-tag">{{ s.lead_badge }}</span>
+                    {% elif s.convergence_count and s.convergence_count > 1 %}
                     <span class="tag accent-tag">CONVERGENCE · {{ s.convergence_count }} SOURCES</span>
                     {% elif s.signal_origin and s.signal_origin != 'VERIFIED WIRE' %}
                     <span class="tag accent-tag">{{ s.signal_origin }}</span>

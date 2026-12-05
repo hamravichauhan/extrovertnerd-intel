@@ -313,7 +313,7 @@
                             <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('${escapeHtml(s.id)}', 'moat', '')">Moat</button>
                         </div>
                         <div style="display:flex; gap:6px;">
-                            <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." style="flex:1; padding:6px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12px;">
+                            <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." onkeydown="if(event.key==='Enter'){event.preventDefault();askStoryAi('${escapeHtml(s.id)}', '', this.value);}" style="flex:1; padding:6px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12px;">
                             <button type="button" class="button primary" style="min-height:30px; padding:0 12px; font-size:12px;" onclick="askStoryAi('${escapeHtml(s.id)}', '', document.getElementById('storyAiInput').value)">Ask</button>
                         </div>
                         <div id="storyAiOutput" style="margin-top:10px; font-size:13px; white-space:pre-wrap; display:none;"></div>
@@ -481,6 +481,30 @@
                 });
             } catch (e) {}
         }
+    </script>
+    <script>
+        (function initLiveSignalWatcher() {
+            const initialCount = {{ total_stories or 0 }};
+            if (!initialCount) return;
+            setInterval(async () => {
+                try {
+                    const res = await fetch('/api/v1/health');
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const liveCount = (data.database && data.database.indexed_stories) || 0;
+                    if (liveCount > initialCount && !document.getElementById('newSignalsPill')) {
+                        const pill = document.createElement('button');
+                        pill.id = 'newSignalsPill';
+                        pill.type = 'button';
+                        pill.className = 'button primary';
+                        pill.style.cssText = 'position:fixed; top:14px; right:16px; z-index:9999; min-height:32px; padding:0 14px; font-size:12px; box-shadow:0 4px 14px rgba(0,0,0,0.22);';
+                        pill.innerText = `+${liveCount - initialCount} new signals — Refresh`;
+                        pill.onclick = () => window.location.reload();
+                        document.body.appendChild(pill);
+                    }
+                } catch (e) {}
+            }, 300000);
+        })();
     </script>
     {% block extra_js %}{% endblock %}
 </body>

@@ -2144,13 +2144,11 @@ def api_intel_lead_time(days: int = Query(30, ge=1, le=90)):
 
 @app.get("/intel", response_class=HTMLResponse, tags=["Web Dashboard"])
 def web_intel_hub(request: Request):
-    """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems, Lead-Time)."""
+    """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems; Lead-Time lazy-loaded)."""
     stats = get_vault_stats()
     from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
-    from alpha_tracker import get_lead_time_analytics
     intel = get_intel_dashboard_data()
     daily_diff = get_daily_diff_summary()
-    lead_time = get_lead_time_analytics(days=30)
     return templates.TemplateResponse(
         request=request,
         name="intel.html",
@@ -2158,7 +2156,7 @@ def web_intel_hub(request: Request):
             "total_stories": stats.get("total_stories", 0),
             "intel": intel,
             "daily_diff": daily_diff,
-            "lead_time": lead_time,
+            "lead_time": None,
         },
     )
 
@@ -2264,6 +2262,27 @@ def web_dashboard(request: Request):
         trends.append(t_clean)
     arcs = list_recent_arcs(limit=3)
     top_stories = _query_public_stories(sector="all", limit=12, offset=0)
+    try:
+        sids = [str(s.get("id") or "") for s in top_stories if s.get("id")]
+        if sids:
+            conn_lt = get_db_connection()
+            ph = ",".join("?" for _ in sids)
+            lt_rows = conn_lt.execute(
+                f"""
+                SELECT early_story_id, mainstream_source, MAX(lead_time_hours)
+                FROM story_lead_times
+                WHERE early_story_id IN ({ph})
+                GROUP BY early_story_id
+                """,
+                sids,
+            ).fetchall()
+            conn_lt.close()
+            lt_map = {str(r[0]): f"SPOTTED +{float(r[2]):.1f}H BEFORE {str(r[1]).split(',')[0].strip().upper()}" for r in lt_rows}
+            for s in top_stories:
+                if str(s.get("id") or "") in lt_map:
+                    s["lead_badge"] = lt_map[str(s["id"])]
+    except Exception:
+        pass
     from ripple_engine import get_daily_diff_summary
     daily_diff = get_daily_diff_summary()
 

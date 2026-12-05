@@ -182,106 +182,6 @@
     </div>
 </section>
 
-<!-- TAB 5: LEAD-TIME VS. MAINSTREAM MEDIA -->
-<section id="intel-leadtime" class="intel-panel" style="display:none; margin-bottom: 56px;">
-    <div id="leadtime" class="section-heading" style="margin-bottom: 16px;">
-        <div>
-            <span class="eyebrow"><span class="tiny-square"></span> SPEED &amp; MEDIA PICKUP ANALYTICS</span>
-            <h2>ExtrovertNerd vs. Mainstream Media</h2>
-        </div>
-        <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('leadTimeTable', 'extrovertnerd_lead_times.csv')">Export CSV</button>
-    </div>
-
-    {% if lead_time %}
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:24px;">
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">CAUGHT BEFORE MAINSTREAM</div>
-            <strong style="font-size:26px; display:block; margin-top:4px;">{{ lead_time.summary.total_matches }}</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">AVG LEAD TIME</div>
-            <strong style="font-size:26px; display:block; margin-top:4px; color:var(--accent);">+{{ lead_time.summary.avg_lead_hours }}h</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">FASTEST EARLY WIRE</div>
-            <strong style="font-size:18px; display:block; margin-top:8px;">{{ lead_time.summary.fastest_early_wire }}</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">TOP MAINSTREAM PICKUP</div>
-            <strong style="font-size:18px; display:block; margin-top:8px;">{{ lead_time.summary.top_pickup_sector }}</strong>
-        </div>
-    </div>
-
-    {% if lead_time.by_sector or lead_time.by_mainstream_outlet %}
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:24px;">
-        <div style="border:1px solid var(--line); background:var(--paper); padding:18px;">
-            <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">WHAT MAINSTREAM PICKS UP (BY SECTOR)</div>
-            {% for s in lead_time.by_sector %}
-            <div style="display:grid; grid-template-columns: 120px 1fr 78px; align-items:center; gap:8px; margin-bottom:8px;">
-                <span class="mono" style="font-size:11.5px;">{{ s.sector }}</span>
-                <div style="height:8px; background:var(--line);"><div style="height:100%; width:{{ s.pct }}%; background:var(--accent);"></div></div>
-                <span class="mono" style="font-size:11px; text-align:right;">{{ s.count }} (+{{ s.avg_lead_hours }}h)</span>
-            </div>
-            {% endfor %}
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:18px;">
-            <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">MAINSTREAM OUTLET LAG</div>
-            {% for o in lead_time.by_mainstream_outlet %}
-            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--line); padding:6px 0; font-size:12.5px;">
-                <strong>{{ o.outlet }}</strong>
-                <span class="mono">{{ o.pickups }} pickups · +{{ o.avg_delay_hours }}h lag</span>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-
-    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white); margin-bottom:28px;">
-        <table id="leadTimeTable" style="width:100%; border-collapse:collapse; font-size:13px;">
-            <thead>
-                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
-                    <th style="padding:12px 14px;">Story</th>
-                    <th style="padding:12px 14px;">ExtrovertNerd First</th>
-                    <th style="padding:12px 14px;">Mainstream Pickup</th>
-                    <th style="padding:12px 14px;">Sector</th>
-                    <th style="padding:12px 14px;">Lead Time</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for m in lead_time.recent_matches %}
-                <tr style="border-bottom:1px solid var(--line);">
-                    <td style="padding:12px 14px;"><a href="/story/{{ m.early_story_id }}" style="color:var(--ink); font-weight:600; text-decoration:none;">{{ m.early_title[:75] }}</a></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.early_source[:24] }}<br><span class="muted" style="font-size:11px;">{{ m.early_seen_at[:16].replace('T', ' ') }}</span></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.mainstream_source[:24] }}<br><span class="muted" style="font-size:11px;">{{ m.mainstream_seen_at[:16].replace('T', ' ') }}</span></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.sector }}</td>
-                    <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">+{{ m.lead_time_hours }}h</strong></td>
-                </tr>
-                {% else %}
-                <tr><td colspan="5" style="padding:18px; color:var(--muted);">Collecting early-vs-mainstream comparisons across upcoming cycles.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    {% if lead_time.unpicked_alpha %}
-    <div class="section-heading" style="margin-bottom:12px;">
-        <div>
-            <span class="eyebrow"><span class="tiny-square"></span> EARLY ALPHA RADAR</span>
-            <h3 style="font-size:20px; margin-top:4px;">Not Yet Covered by Mainstream (Last 48h)</h3>
-        </div>
-    </div>
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
-        {% for u in lead_time.unpicked_alpha %}
-        <a href="/story/{{ u.id }}" class="story-card" style="padding:16px; display:flex; flex-direction:column; gap:6px;">
-            <span class="mono" style="font-size:11px; color:var(--accent);">{{ u.source }} · Signal {{ u.virality_score }}/100</span>
-            <strong style="font-size:14px; line-height:1.35; color:var(--ink);">{{ u.title }}</strong>
-        </a>
-        {% endfor %}
-    </div>
-    {% endif %}
-    {% endif %}
-</section>
-
 <!-- TAB 4: UNDER-REPORTED GEMS -->
 <section id="intel-gems" class="intel-panel" style="display:none; margin-bottom: 48px;">
     <div class="section-heading" style="margin-bottom: 16px;">
@@ -309,7 +209,7 @@
     </div>
 </section>
 
-<!-- TAB 5: LEAD-TIME VS. MAINSTREAM MEDIA -->
+<!-- TAB 5: LEAD-TIME VS. MAINSTREAM MEDIA (LAZY-LOADED) -->
 <section id="intel-leadtime" class="intel-panel" style="display:none; margin-bottom: 56px;">
     <div id="leadtime" class="section-heading" style="margin-bottom: 16px;">
         <div>
@@ -318,98 +218,63 @@
         </div>
         <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('leadTimeTable', 'extrovertnerd_lead_times.csv')">Export CSV</button>
     </div>
-
-    {% if lead_time %}
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:24px;">
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">CAUGHT BEFORE MAINSTREAM</div>
-            <strong style="font-size:26px; display:block; margin-top:4px;">{{ lead_time.summary.total_matches }}</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">AVG LEAD TIME</div>
-            <strong style="font-size:26px; display:block; margin-top:4px; color:var(--accent);">+{{ lead_time.summary.avg_lead_hours }}h</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">FASTEST EARLY WIRE</div>
-            <strong style="font-size:18px; display:block; margin-top:8px;">{{ lead_time.summary.fastest_early_wire }}</strong>
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
-            <div class="mono muted" style="font-size:11px;">TOP MAINSTREAM PICKUP</div>
-            <strong style="font-size:18px; display:block; margin-top:8px;">{{ lead_time.summary.top_pickup_sector }}</strong>
-        </div>
+    <div id="leadtimeLazyBody" class="mono muted" style="padding:18px; border:1px solid var(--line); background:var(--paper);">
+        Loading Lead-Time &amp; Mainstream Media analytics...
     </div>
-
-    {% if lead_time.by_sector or lead_time.by_mainstream_outlet %}
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:24px;">
-        <div style="border:1px solid var(--line); background:var(--paper); padding:18px;">
-            <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">WHAT MAINSTREAM PICKS UP (BY SECTOR)</div>
-            {% for s in lead_time.by_sector %}
-            <div style="display:grid; grid-template-columns: 120px 1fr 78px; align-items:center; gap:8px; margin-bottom:8px;">
-                <span class="mono" style="font-size:11.5px;">{{ s.sector }}</span>
-                <div style="height:8px; background:var(--line);"><div style="height:100%; width:{{ s.pct }}%; background:var(--accent);"></div></div>
-                <span class="mono" style="font-size:11px; text-align:right;">{{ s.count }} (+{{ s.avg_lead_hours }}h)</span>
-            </div>
-            {% endfor %}
-        </div>
-        <div style="border:1px solid var(--line); background:var(--paper); padding:18px;">
-            <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">MAINSTREAM OUTLET LAG</div>
-            {% for o in lead_time.by_mainstream_outlet %}
-            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--line); padding:6px 0; font-size:12.5px;">
-                <strong>{{ o.outlet }}</strong>
-                <span class="mono">{{ o.pickups }} pickups · +{{ o.avg_delay_hours }}h lag</span>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-
-    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white); margin-bottom:28px;">
-        <table id="leadTimeTable" style="width:100%; border-collapse:collapse; font-size:13px;">
-            <thead>
-                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
-                    <th style="padding:12px 14px;">Story</th>
-                    <th style="padding:12px 14px;">ExtrovertNerd First</th>
-                    <th style="padding:12px 14px;">Mainstream Pickup</th>
-                    <th style="padding:12px 14px;">Sector</th>
-                    <th style="padding:12px 14px;">Lead Time</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for m in lead_time.recent_matches %}
-                <tr style="border-bottom:1px solid var(--line);">
-                    <td style="padding:12px 14px;"><a href="/story/{{ m.early_story_id }}" style="color:var(--ink); font-weight:600; text-decoration:none;">{{ m.early_title[:75] }}</a></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.early_source[:24] }}<br><span class="muted" style="font-size:11px;">{{ m.early_seen_at[:16].replace('T', ' ') }}</span></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.mainstream_source[:24] }}<br><span class="muted" style="font-size:11px;">{{ m.mainstream_seen_at[:16].replace('T', ' ') }}</span></td>
-                    <td style="padding:12px 14px;" class="mono">{{ m.sector }}</td>
-                    <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">+{{ m.lead_time_hours }}h</strong></td>
-                </tr>
-                {% else %}
-                <tr><td colspan="5" style="padding:18px; color:var(--muted);">Collecting early-vs-mainstream comparisons across upcoming cycles.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    {% if lead_time.unpicked_alpha %}
-    <div class="section-heading" style="margin-bottom:12px;">
-        <div>
-            <span class="eyebrow"><span class="tiny-square"></span> EARLY ALPHA RADAR</span>
-            <h3 style="font-size:20px; margin-top:4px;">Not Yet Covered by Mainstream (Last 48h)</h3>
-        </div>
-    </div>
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
-        {% for u in lead_time.unpicked_alpha %}
-        <a href="/story/{{ u.id }}" class="story-card" style="padding:16px; display:flex; flex-direction:column; gap:6px;">
-            <span class="mono" style="font-size:11px; color:var(--accent);">{{ u.source }} · Signal {{ u.virality_score }}/100</span>
-            <strong style="font-size:14px; line-height:1.35; color:var(--ink);">{{ u.title }}</strong>
-        </a>
-        {% endfor %}
-    </div>
-    {% endif %}
-    {% endif %}
 </section>
 
 <script>
+let leadTimeLoaded = false;
+async function loadLeadTimePanel() {
+    if (leadTimeLoaded) return;
+    const box = document.getElementById('leadtimeLazyBody');
+    if (!box) return;
+    try {
+        const res = await fetch('/api/v1/intel/lead-time');
+        if (!res.ok) { box.innerText = 'Failed to load Lead-Time analytics.'; return; }
+        const lt = await res.json();
+        leadTimeLoaded = true;
+        const s = lt.summary || {};
+        const secBars = (lt.by_sector || []).map(x => `
+            <div style="display:grid; grid-template-columns:120px 1fr 78px; align-items:center; gap:8px; margin-bottom:8px;">
+                <span class="mono" style="font-size:11.5px;">${escapeHtml(x.sector)}</span>
+                <div style="height:8px; background:var(--line);"><div style="height:100%; width:${x.pct}%; background:var(--accent);"></div></div>
+                <span class="mono" style="font-size:11px; text-align:right;">${x.count} (+${x.avg_lead_hours}h)</span>
+            </div>`).join('');
+        const outlets = (lt.by_mainstream_outlet || []).slice(0, 10).map(o => `
+            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--line); padding:6px 0; font-size:12.5px;">
+                <strong>${escapeHtml(o.outlet)}</strong>
+                <span class="mono">${o.pickups} pickups · +${o.avg_delay_hours}h lag</span>
+            </div>`).join('');
+        const rows = (lt.recent_matches || []).map(m => `
+            <tr style="border-bottom:1px solid var(--line);">
+                <td style="padding:12px 14px;"><a href="/story/${encodeURIComponent(m.early_story_id)}" style="color:var(--ink); font-weight:600; text-decoration:none;">${escapeHtml((m.early_title || '').slice(0, 75))}</a></td>
+                <td style="padding:12px 14px;" class="mono">${escapeHtml((m.early_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.early_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
+                <td style="padding:12px 14px;" class="mono">${escapeHtml((m.mainstream_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.mainstream_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
+                <td style="padding:12px 14px;" class="mono">${escapeHtml(m.sector || '')}</td>
+                <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">+${m.lead_time_hours}h</strong></td>
+            </tr>`).join('') || '<tr><td colspan="5" style="padding:18px;">No lead-time comparisons yet.</td></tr>';
+        box.outerHTML = `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:24px;">
+                <div style="border:1px solid var(--line); background:var(--paper); padding:16px;"><div class="mono muted" style="font-size:11px;">CAUGHT BEFORE MAINSTREAM</div><strong style="font-size:26px; display:block; margin-top:4px;">${s.total_matches || 0}</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:16px;"><div class="mono muted" style="font-size:11px;">AVG LEAD TIME</div><strong style="font-size:26px; display:block; margin-top:4px; color:var(--accent);">+${s.avg_lead_hours || 0}h</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:16px;"><div class="mono muted" style="font-size:11px;">FASTEST EARLY WIRE</div><strong style="font-size:18px; display:block; margin-top:8px;">${escapeHtml(s.fastest_early_wire || '—')}</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:16px;"><div class="mono muted" style="font-size:11px;">TOP MAINSTREAM PICKUP</div><strong style="font-size:18px; display:block; margin-top:8px;">${escapeHtml(s.top_pickup_sector || '—')}</strong></div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:24px;">
+                <div style="border:1px solid var(--line); background:var(--paper); padding:18px;"><div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">WHAT MAINSTREAM PICKS UP (BY SECTOR)</div>${secBars}</div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:18px;"><div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">MAINSTREAM OUTLET LAG</div>${outlets}</div>
+            </div>
+            <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white); margin-bottom:28px;">
+                <table id="leadTimeTable" style="width:100%; border-collapse:collapse; font-size:13px;">
+                    <thead><tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;"><th style="padding:12px 14px;">Story</th><th style="padding:12px 14px;">ExtrovertNerd First</th><th style="padding:12px 14px;">Mainstream Pickup</th><th style="padding:12px 14px;">Sector</th><th style="padding:12px 14px;">Lead Time</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>`;
+    } catch (e) {
+        box.innerText = 'Connection error while loading Lead-Time analytics.';
+    }
+}
 function showIntelTab(tabName, btn) {
     document.querySelectorAll('.intel-panel').forEach(p => p.style.display = 'none');
     const target = document.getElementById('intel-' + tabName);
@@ -418,6 +283,7 @@ function showIntelTab(tabName, btn) {
         btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
     }
+    if (tabName === 'leadtime') loadLeadTimePanel();
     if (window.location.hash !== '#' + tabName) {
         window.history.replaceState({}, '', '#' + tabName);
     }
