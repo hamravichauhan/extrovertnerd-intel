@@ -55,5 +55,6 @@ app = gr.mount_gradio_app(fastapi_app, gradio_console, path="/gradio")
 
 
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", os.getenv("GRADIO_SERVER_PORT", "7860")))
+    port = int(os.getenv("GRADIO_SERVER_PORT") or os.getenv("PORT") or "7860")
+    print(f"[HF BOOT] Binding Uvicorn on 0.0.0.0:{port} (GRADIO_SERVER_PORT={os.getenv('GRADIO_SERVER_PORT')}, PORT={os.getenv('PORT')})")
     uvicorn.run(app, host="0.0.0.0", port=port)
