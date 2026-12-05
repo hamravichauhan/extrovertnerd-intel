@@ -128,7 +128,7 @@ def send_telegram_alert(
         "chat_id": channel_id,
         "text": text[:4000],
         "parse_mode": "HTML",
-        "disable_web_page_preview": False
+        "disable_web_page_preview": True
     }
     if reply_markup:
         payload["reply_markup"] = reply_markup

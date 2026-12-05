@@ -210,8 +210,7 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     key_devs = story.get("key_developments", [])
     exec_impact = story.get("executive_impact", {})
 
-    header = f"{profile['header_tag']} &nbsp;|&nbsp; <code>Signal {score}/100</code> &nbsp;|&nbsp; <i>{event_type}</i>\n"
-    header += "━━━━━━━━━━━━━━━━━━━━━━\n"
+    header = f"{profile['header_tag']} | <code>Signal {score}/100</code>\n"
     header += f"<b>{html.escape(title)}</b>\n\n"
 
     msg = header
@@ -219,111 +218,64 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
     # Tailored Metrics Section (Formatted as highlighted badge pills)
     domain_metrics = extract_domain_metrics(story, channel_key)
     if domain_metrics:
-        clean_m = [f"<code>{html.escape(str(m))}</code>" for m in domain_metrics]
-        msg += f"<b>{profile['metric_title']}:</b>\n{' &nbsp;•&nbsp; '.join(clean_m)}\n\n"
+        clean_m = [f"<code>{html.escape(str(m))}</code>" for m in domain_metrics[:3]]
+        msg += f"<b>{profile['metric_title']}:</b> {' · '.join(clean_m)}\n\n"
 
-    # Section 1: The Core Breakthrough / Thesis
+    # Section 1: What Happened (Concise 280-char brief)
     section_1_body = ""
     if summary:
-        section_1_body = html.escape(summary)
+        section_1_body = html.escape(summary[:280])
     elif key_devs and isinstance(key_devs, list):
-        section_1_body = html.escape(str(key_devs[0]))
+        section_1_body = html.escape(str(key_devs[0])[:280])
     if section_1_body:
         msg += f"<b>{profile['section_1_title']}:</b>\n{section_1_body}\n\n"
 
-    # Section 2: Technical Specs / Benchmark / Traction
+    # Section 2: Key Developments / Specs
     section_2_body = ""
     if key_devs and isinstance(key_devs, list) and len(key_devs) > 1:
-        section_2_body = "\n".join([f"• {html.escape(str(d))}" for d in key_devs[1:3]])
+        section_2_body = "\n".join([f"• {html.escape(str(d)[:140])}" for d in key_devs[1:3]])
     elif isinstance(exec_impact, dict) and exec_impact.get("developer_engineer"):
-        section_2_body = html.escape(str(exec_impact["developer_engineer"]))
+        section_2_body = html.escape(str(exec_impact["developer_engineer"])[:220])
     if section_2_body:
         msg += f"<b>{profile['section_2_title']}:</b>\n{section_2_body}\n\n"
 
-    # Embedded Monospace ASCII Blueprint
-    ascii_diagram = get_ascii_diagram_for_channel(channel_key, story)
-    msg += f"<b>SYSTEM BLUEPRINT:</b>\n{ascii_diagram}\n\n"
-
-    # Section 3: Strategic Impact / Disrupted Incumbents / Mitigation
+    # Section 3: AI Takeaway (prioritize ZeroGPU why_it_matters over static template)
     section_3_body = ""
-    if isinstance(exec_impact, dict) and exec_impact.get("business_investor"):
-        section_3_body = html.escape(str(exec_impact["business_investor"]))
-    elif why:
-        section_3_body = html.escape(why)
+    if why:
+        section_3_body = html.escape(str(why)[:360])
+    elif isinstance(exec_impact, dict) and exec_impact.get("business_investor"):
+        section_3_body = html.escape(str(exec_impact["business_investor"])[:280])
     if section_3_body:
-        msg += f"<b>{profile['section_3_title']}:</b>\n{section_3_body}\n\n"
+        msg += f"<blockquote><b>{profile['section_3_title']}:</b> {section_3_body}</blockquote>\n\n"
 
-    # Direct Executive Voice
-    quotes = story.get("key_quotes")
-    if isinstance(quotes, str):
-        try:
-            quotes = json.loads(quotes)
-        except Exception:
-            quotes = [quotes]
-    if quotes and len(quotes) > 0:
-        msg += f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
-
-    # Source Wire & ExtrovertNerd Footer
-    msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
-    msg += f"<b>Source:</b> {html.escape(covered_by)}"
+    # Source Wire & ExtrovertNerd Footer (no literal &nbsp;)
+    msg += f"Source: {html.escape(covered_by)}"
     if link:
-        msg += f" &nbsp;|&nbsp; <a href='{link}'>Direct Wire Link</a>"
+        msg += f" | <a href='{link}'>Direct Wire</a>"
     msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
 
 def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCESS") -> Dict[str, Any]:
-    """
-    Builds customized inline keyboard for the channel (Zero emojis, clean brackets):
-    - 1-Tap button to request entire Day Deal / Threat / Benchmark digest
-    - 1-Tap button to request 30-Day Historical Sector Analysis
-    - Live institutional consensus conviction polling
-    - Interrogate intelligence & Executive PDF Dossier triggers
-    - Chronological saga stepper & perspective switcher
-    """
+    """Builds clean 2-row inline keyboard (Roundup Triggers + Ask AI / Read on Web / PDF)."""
     profile = get_profile(channel_key)
-    sid = str(story.get("id") or str(abs(hash(story.get("title", "")))))[:12]
-    link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
+    full_sid = str(story.get("id") or str(abs(hash(story.get("title", "")))))
+    sid = full_sid[:12]
     date_code = time.strftime("%Y%m%d")
 
-    # Deep links into the bot
     bot_base = "https://t.me/extrovertNerd_news_bot"
-    day_deep_link = f"{bot_base}?start=req_day_{channel_key.lower()}_{date_code}"
-    month_deep_link = f"{bot_base}?start=req_month_{channel_key.lower()}_{date_code}"
-    ask_deep_link = f"{bot_base}?start=ask_{sid}"
-    pdf_deep_link = f"{bot_base}?start=pdf_{sid}"
-    saga_deep_link = f"{bot_base}?start=saga_{sid}"
-    persp_deep_link = f"{bot_base}?start=persp_{sid}"
-
-    share_payloads = build_share_payloads(story)
-    conv_stats = get_conviction_stats(sid)
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    story_url = f"{portal_base}/story/{full_sid}" if story.get("id") else portal_base
 
     buttons = [
-        # Row 1: Tailored On-Demand Analysis Triggers
         [
-            {"text": profile["day_button"], "url": day_deep_link},
-            {"text": profile["month_button"], "url": month_deep_link}
+            {"text": profile["day_button"], "url": f"{bot_base}?start=req_day_{channel_key.lower()}_{date_code}"},
+            {"text": profile["month_button"], "url": f"{bot_base}?start=req_month_{channel_key.lower()}_{date_code}"},
         ],
-        # Row 2: Live Institutional Conviction (Clean percentages)
         [
-            {"text": conv_stats["signal_label"], "callback_data": f"conv_sig_{sid}"},
-            {"text": conv_stats["overhype_label"], "callback_data": f"conv_hyp_{sid}"}
+            {"text": "[Ask AI]", "url": f"{bot_base}?start=ask_{sid}"},
+            {"text": "[Read on Web]", "url": story_url},
+            {"text": "[PDF]", "url": f"{bot_base}?start=pdf_{sid}"},
         ],
-        # Row 3: Context Interrogation & Executive PDF Dossier
-        [
-            {"text": "[Interrogate Intelligence]", "url": ask_deep_link},
-            {"text": "[Download PDF Dossier]", "url": pdf_deep_link}
-        ],
-        # Row 4: Chronological Saga Stepper & Multi-Perspective Switcher
-        [
-            {"text": "[Story Saga Timeline]", "url": saga_deep_link},
-            {"text": "[Perspective Switcher]", "url": persp_deep_link}
-        ],
-        # Row 5: Omni-Platform Sharing & Direct Source
-        [
-            {"text": "[1-Tap Share]", "url": share_payloads["telegram_url"]},
-            {"text": "[Source Wire]", "url": link}
-        ]
     ]
-
     return {"inline_keyboard": buttons}
