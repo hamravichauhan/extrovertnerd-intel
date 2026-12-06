@@ -153,7 +153,7 @@
                 <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." onkeydown="if(event.key==='Enter'){event.preventDefault();askStoryAi('{{ story.id }}', '', this.value);}" style="flex:1; padding:7px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12.5px;">
                 <button type="button" class="button primary" style="min-height:32px; padding:0 14px; font-size:12px;" onclick="askStoryAi('{{ story.id }}', '', document.getElementById('storyAiInput').value)">Ask</button>
             </div>
-            <div id="storyAiOutput" style="margin-top:10px; font-size:13.5px; line-height:1.55; white-space:pre-wrap; display:none;"></div>
+            <div id="storyAiOutput" style="margin-top:12px; font-size:13.5px; line-height:1.55; padding:12px 14px; border-left:2px solid var(--accent); background:var(--paper); display:none;"></div>
         </div>
 
         <div class="story-actions" style="border-top:1px solid var(--line); padding-top:16px; margin-top:6px;">

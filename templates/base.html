@@ -316,7 +316,7 @@
                             <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." onkeydown="if(event.key==='Enter'){event.preventDefault();askStoryAi('${escapeHtml(s.id)}', '', this.value);}" style="flex:1; padding:6px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12px;">
                             <button type="button" class="button primary" style="min-height:30px; padding:0 12px; font-size:12px;" onclick="askStoryAi('${escapeHtml(s.id)}', '', document.getElementById('storyAiInput').value)">Ask</button>
                         </div>
-                        <div id="storyAiOutput" style="margin-top:10px; font-size:13px; white-space:pre-wrap; display:none;"></div>
+                        <div id="storyAiOutput" style="margin-top:12px; font-size:13px; line-height:1.55; padding:12px 14px; border-left:2px solid var(--accent); background:var(--paper); display:none;"></div>
                     </div>
                     <div style="display:flex; gap:12px; margin-top:18px; flex-wrap:wrap;">
                         <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="button outline">Read original source</a>
@@ -332,12 +332,52 @@
             document.getElementById('storyModal').classList.remove('open');
         }
 
+        function formatAiAnswerHtml(rawText) {
+            const lines = String(rawText || '').replace(/\r/g, '').split('\n');
+            const formatInline = (txt) => escapeHtml(txt).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            let htmlOut = '<div class="mono" style="font-size:10.5px; letter-spacing:0.06em; color:var(--accent); font-weight:700; margin-bottom:8px;">EXTROVERTNERD ANALYST BRIEF</div>';
+            let inList = false;
+            const closeList = () => {
+                if (inList) {
+                    htmlOut += '</ul>';
+                    inList = false;
+                }
+            };
+            for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line) {
+                    closeList();
+                    continue;
+                }
+                if (/^[-*•]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+                    if (!inList) {
+                        htmlOut += '<ul style="margin:4px 0 10px 18px; padding:0; display:flex; flex-direction:column; gap:5px;">';
+                        inList = true;
+                    }
+                    const itemText = line.replace(/^([-*•]|\d+\.)\s+/, '');
+                    htmlOut += `<li>${formatInline(itemText)}</li>`;
+                    continue;
+                }
+                closeList();
+                const headingMatch = line.match(/^([A-Z][A-Z0-9 &/]{2,28}:)\s*(.*)$/);
+                if (headingMatch) {
+                    const label = escapeHtml(headingMatch[1]);
+                    const rest = headingMatch[2] ? ` ${formatInline(headingMatch[2])}` : '';
+                    htmlOut += `<div style="margin:6px 0;"><strong class="mono" style="font-size:11px; letter-spacing:0.04em; color:var(--ink);">${label}</strong>${rest}</div>`;
+                } else {
+                    htmlOut += `<p style="margin:0 0 8px 0;">${formatInline(line)}</p>`;
+                }
+            }
+            closeList();
+            return htmlOut;
+        }
+
         async function askStoryAi(storyId, vector, question) {
             const out = document.getElementById('storyAiOutput');
             if (!out) return;
             if (!vector && (!question || !question.trim())) return;
             out.style.display = 'block';
-            out.innerText = 'Analyzing story with ExtrovertNerd AI...';
+            out.innerHTML = '<span class="mono muted" style="font-size:12px;">Analyzing story...</span>';
             try {
                 const res = await fetch(`/api/v1/stories/${encodeURIComponent(storyId)}/ask`, {
                     method: 'POST',
@@ -349,8 +389,7 @@
                     out.innerText = data.detail || 'AI analysis failed.';
                     return;
                 }
-                const badge = data.source === 'zerogpu_ai' ? (data.cached ? '[ZeroGPU AI · Cached]' : '[ZeroGPU AI]') : '[Structured Analysis]';
-                out.innerText = `${badge}\n${data.answer || ''}`;
+                out.innerHTML = formatAiAnswerHtml(data.answer || '');
             } catch (e) {
                 out.innerText = 'Connection error while running AI analysis.';
             }

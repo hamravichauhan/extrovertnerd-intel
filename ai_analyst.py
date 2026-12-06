@@ -180,7 +180,7 @@ def analyze_story_with_ai(
     story_id = str(story.get("id", "")).strip()
     clean_q = (custom_question or "").strip()
     vkey = (vector_key or "brief").strip().lower()
-    cache_key = f"q:{clean_q.lower()[:120]}" if clean_q else f"vec:{vkey}"
+    cache_key = f"v2:q:{clean_q.lower()[:120]}" if clean_q else f"v2:vec:{vkey}"
 
     if story_id:
         cached = _get_cached_response(story_id, cache_key)
@@ -189,9 +189,15 @@ def analyze_story_with_ai(
 
     directive = clean_q or VECTOR_PROMPTS.get(vkey, VECTOR_PROMPTS["brief"])
     system_prompt = (
-        "You are an institutional technology analyst at ExtrovertNerd. "
-        "Answer strictly using the provided story facts—never invent numbers or quotes. "
-        "Be concise (3 to 5 crisp bullet points or short paragraphs), plain text, zero emojis."
+        "You are a senior technology intelligence analyst at ExtrovertNerd. "
+        "Answer strictly using the provided story facts—never invent numbers, dates, or quotes. "
+        "Avoid generic filler. Format your response cleanly using this exact structure, plain text, zero emojis:\n"
+        "BOTTOM LINE: <1 crisp sentence>\n"
+        "KEY TAKEAWAYS:\n"
+        "- <concrete point 1>\n"
+        "- <concrete point 2>\n"
+        "- <concrete point 3>\n"
+        "WATCH NEXT: <1 concrete technical or market implication>"
     )
     user_prompt = f"{_build_story_context(story)}\n\nQuestion/Task: {directive}"
 
