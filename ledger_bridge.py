@@ -1,0 +1,243 @@
+"""
+Isolated Subprocess Bridge & Reverse Proxy for mounting Tech Promise Ledger (/ledger)
+inside ExtrovertNerd without module collisions (both repos have config.py / app.py)
+and without sharing SQLite databases.
+"""
+
+import atexit
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from typing import Optional
+
+import requests
+from fastapi import Request, Response
+from starlette.concurrency import run_in_threadpool
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+_LEDGER_REPO_URL = os.getenv("LEDGER_REPO_URL", "https://github.com/hamravichauhan/faker.git").strip()
+_LEDGER_ZIP_URL = os.getenv("LEDGER_ZIP_URL", "https://github.com/hamravichauhan/faker/archive/refs/heads/main.zip").strip()
+_LEDGER_PORT = int(os.getenv("LEDGER_INTERNAL_PORT", "8781"))
+
+_PROC_LOCK = threading.Lock()
+_PROC: Optional[subprocess.Popen] = None
+
+_HOP_BY_HOP = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "content-length",
+    "content-encoding",
+}
+
+
+def resolve_ledger_dir() -> Optional[str]:
+    env_dir = (os.getenv("LEDGER_DIR") or "").strip()
+    if env_dir and os.path.exists(os.path.join(env_dir, "app.py")):
+        return env_dir
+
+    in_repo = os.path.join(BASE_DIR, "ledger_repo")
+    if os.path.exists(os.path.join(in_repo, "app.py")):
+        return in_repo
+
+    sibling = os.path.abspath(os.path.join(BASE_DIR, "..", "Tech_Promise_Ledger"))
+    if os.path.exists(os.path.join(sibling, "app.py")):
+        return sibling
+    return None
+
+
+def _ensure_ledger_checkout() -> Optional[str]:
+    found = resolve_ledger_dir()
+    if found:
+        return found
+
+    target = os.path.join(BASE_DIR, "ledger_repo")
+    try:
+        res = subprocess.run(
+            ["git", "clone", "--depth", "1", _LEDGER_REPO_URL, target],
+            timeout=60,
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0 and os.path.exists(os.path.join(target, "app.py")):
+            return target
+    except Exception:
+        pass
+
+    # Clean fallback if git binary is absent: download GitHub main zipball
+    try:
+        r = requests.get(_LEDGER_ZIP_URL, timeout=30)
+        if r.status_code == 200:
+            with tempfile.TemporaryDirectory(prefix="tpl_zip_") as tmpd:
+                with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                    zf.extractall(tmpd)
+                extracted = [
+                    os.path.join(tmpd, d)
+                    for d in os.listdir(tmpd)
+                    if os.path.isdir(os.path.join(tmpd, d))
+                ]
+                if extracted and os.path.exists(os.path.join(extracted[0], "app.py")):
+                    if os.path.exists(target):
+                        shutil.rmtree(target, ignore_errors=True)
+                    shutil.copytree(extracted[0], target)
+                    return target
+    except Exception:
+        pass
+    return None
+
+
+def _is_healthy() -> bool:
+    try:
+        r = requests.get(f"http://127.0.0.1:{_LEDGER_PORT}/api/v1/health", timeout=1.5)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
+def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
+    global _PROC
+    if _is_healthy():
+        return True
+    with _PROC_LOCK:
+        if _is_healthy():
+            return True
+        ledger_dir = _ensure_ledger_checkout()
+        if not ledger_dir:
+            return False
+
+        if _PROC is None or _PROC.poll() is not None:
+            env = os.environ.copy()
+            env["PORT"] = str(_LEDGER_PORT)
+            env["LEDGER_BASE_PATH"] = "/ledger"
+            if env.get("LEDGER_ADMIN_API_KEY"):
+                env["ADMIN_API_KEY"] = env["LEDGER_ADMIN_API_KEY"]
+            env.setdefault("EXTROVERTNERD_DB_PATH", os.path.join(BASE_DIR, "data", "tech_vault.db"))
+            env.setdefault("LEDGER_HF_DATASET_REPO", "Ravi486chauhan/promise-ledger-vault")
+            env.setdefault("AUTO_SEED_ON_BOOT", "true")
+            env.setdefault(
+                "ENABLE_LEDGER_DAEMON",
+                os.getenv("ENABLE_AUTONOMOUS_DAEMON", "false"),
+            )
+            # Inside the unified container, query localhost FastAPI first for zero Worker latency
+            local_api = f"http://127.0.0.1:{os.getenv('PORT', '7860')}"
+            cur_bases = env.get("EXTROVERTNERD_API_BASES", "").strip()
+            if cur_bases:
+                if local_api not in cur_bases:
+                    env["EXTROVERTNERD_API_BASES"] = f"{local_api},{cur_bases}"
+            else:
+                env["EXTROVERTNERD_API_BASES"] = f"{local_api},https://ravi486chauhan-new-gen-data.hf.space"
+
+            _PROC = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "app:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(_LEDGER_PORT),
+                ],
+                cwd=ledger_dir,
+                env=env,
+            )
+
+    deadline = time.time() + max(1.0, wait_ready_s)
+    while time.time() < deadline:
+        if _is_healthy():
+            return True
+        if _PROC is not None and _PROC.poll() is not None:
+            return False
+        time.sleep(0.25)
+    return _is_healthy()
+
+
+def shutdown_ledger_process() -> None:
+    global _PROC
+    with _PROC_LOCK:
+        if _PROC is not None and _PROC.poll() is None:
+            _PROC.terminate()
+            try:
+                _PROC.wait(timeout=5)
+            except Exception:
+                _PROC.kill()
+        _PROC = None
+
+
+atexit.register(shutdown_ledger_process)
+
+
+def _sync_forward(
+    method: str,
+    subpath: str,
+    query: str,
+    body: bytes,
+    headers: dict,
+) -> tuple[int, dict, bytes]:
+    if not ensure_ledger_started(wait_ready_s=12.0):
+        return (
+            503,
+            {"content-type": "application/json"},
+            b'{"detail":"Tech Promise Ledger backend is initializing or unavailable."}',
+        )
+
+    clean_sub = "/" + subpath.lstrip("/") if subpath else "/"
+    url = f"http://127.0.0.1:{_LEDGER_PORT}{clean_sub}"
+    if query:
+        url = f"{url}?{query}"
+
+    fwd_headers = {}
+    for k, v in headers.items():
+        kl = k.lower()
+        if kl in _HOP_BY_HOP or kl == "host":
+            continue
+        fwd_headers[k] = v
+    fwd_headers["X-Forwarded-Prefix"] = "/ledger"
+
+    try:
+        upstream = requests.request(
+            method=method,
+            url=url,
+            headers=fwd_headers,
+            data=body if method in ("POST", "PUT", "PATCH") else None,
+            timeout=30,
+            allow_redirects=False,
+        )
+        out_headers = {
+            k: v
+            for k, v in upstream.headers.items()
+            if k.lower() not in _HOP_BY_HOP
+        }
+        return upstream.status_code, out_headers, upstream.content
+    except Exception as ex:
+        return (
+            502,
+            {"content-type": "application/json"},
+            f'{{"detail":"Ledger upstream proxy error: {str(ex)[:120]}"}}'.encode("utf-8"),
+        )
+
+
+async def proxy_ledger_request(request: Request, subpath: str = "") -> Response:
+    body = await request.body()
+    if len(body) > 2 * 1024 * 1024:
+        return Response(status_code=413, content=b'{"detail":"Payload too large."}', media_type="application/json")
+    status_code, out_headers, content = await run_in_threadpool(
+        _sync_forward,
+        request.method,
+        subpath,
+        request.url.query,
+        body,
+        dict(request.headers),
+    )
+    return Response(content=content, status_code=status_code, headers=out_headers)

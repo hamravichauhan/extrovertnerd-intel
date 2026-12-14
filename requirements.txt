@@ -16,3 +16,4 @@ numpy
 fastembed
 transformers
 accelerate
+scikit-learn

@@ -244,7 +244,27 @@ async def lifespan(_app: FastAPI):
                 print(f"[LIFESPAN] Autonomous Daemon notice: {e}")
         threading.Thread(target=_start_autonomous_daemon, daemon=True).start()
 
+    if (
+        os.getenv("ENV", "dev").lower() == "production"
+        or os.getenv("ENABLE_LEDGER_MOUNT", "false").lower() in ("true", "1")
+    ):
+        import threading
+        def _warmup_ledger():
+            time.sleep(2)
+            try:
+                from ledger_bridge import ensure_ledger_started
+                ok = ensure_ledger_started(wait_ready_s=15.0)
+                print(f"[LIFESPAN] Tech Promise Ledger (/ledger) mount status: {'ONLINE' if ok else 'DEFERRED'}")
+            except Exception as le:
+                print(f"[LIFESPAN] Ledger warmup notice: {le}")
+        threading.Thread(target=_warmup_ledger, daemon=True).start()
+
     yield
+    try:
+        from ledger_bridge import shutdown_ledger_process
+        shutdown_ledger_process()
+    except Exception:
+        pass
 
 
 app = FastAPI(
@@ -287,6 +307,7 @@ app.add_middleware(
 
 
 _HTML_PAGE_CACHE: Dict[str, Any] = {}
+_API_BOOT_STAMP: int = int(time.time())
 
 
 def _compute_public_etag(path: str) -> str:
@@ -294,7 +315,7 @@ def _compute_public_etag(path: str) -> str:
     mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
     total = get_vault_stats().get("total_stories", 0)
     path_crc = zlib.crc32(path.encode("utf-8")) & 0xFFFF
-    return f'W/"{mtime}-{total}-{path_crc:x}"'
+    return f'W/"{_API_BOOT_STAMP}-{mtime}-{total}-{path_crc:x}"'
 
 
 @app.middleware("http")
@@ -320,12 +341,15 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
             etag = None
 
     response: Response = await call_next(request)
+    is_ledger_embed = p.startswith("/ledger/embed/")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
+    if not is_ledger_embed:
+        response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    csp_ancestors = "*" if is_ledger_embed else "'none'"
     response.headers.setdefault(
         "Content-Security-Policy",
-        "object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'",
+        f"object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors {csp_ancestors}",
     )
     if request.method == "GET":
         if p.startswith("/static/"):
@@ -2626,6 +2650,14 @@ def privacy_policy(request: Request):
             ]
         }
     )
+
+
+@app.api_route("/ledger", methods=["GET", "POST", "HEAD", "OPTIONS"], include_in_schema=False)
+@app.api_route("/ledger/{subpath:path}", methods=["GET", "POST", "HEAD", "OPTIONS"], include_in_schema=False)
+async def mount_tech_promise_ledger(request: Request, subpath: str = ""):
+    """Proxies isolated Tech Promise Ledger app seamlessly under /ledger."""
+    from ledger_bridge import proxy_ledger_request
+    return await proxy_ledger_request(request, subpath)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 {% block title %}Intelligence Hub | ExtrovertNerd{% endblock %}
 
 {% block content %}
-<section class="hero" style="padding: 36px 0 24px;">
+<section class="hero" style="display: block; padding: 36px 0 24px;">
     <span class="eyebrow"><span class="tiny-square"></span> LIVE ANALYTICS &amp; CROSS-SECTOR INTEL</span>
     <h1 style="font-size: clamp(28px, 4vw, 44px); margin: 10px 0 12px;">Intelligence Hub</h1>
     <p class="hero-description" style="max-width: 680px;">
@@ -22,12 +22,13 @@
     </div>
     {% endif %}
 
-    <div class="topic-tabs" style="margin-top: 20px;">
+    <div class="topic-tabs" style="margin-top: 20px; flex-wrap: wrap; gap: 18px;">
         <button type="button" class="active" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
         <button type="button" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
         <button type="button" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
         <button type="button" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
         <button type="button" onclick="showIntelTab('leadtime', this)">Lead-Time vs. Mainstream</button>
+        <button type="button" onclick="showIntelTab('ledger', this)">Vendor Promise Ledger</button>
     </div>
 </section>
 
@@ -223,6 +224,23 @@
     </div>
 </section>
 
+<!-- TAB 6: TECH PROMISE LEDGER (LAZY-LOADED FROM /ledger) -->
+<section id="intel-ledger" class="intel-panel" style="display:none; margin-bottom: 56px;">
+    <div id="ledger-tab" class="section-heading" style="margin-bottom: 16px;">
+        <div>
+            <span class="eyebrow"><span class="tiny-square"></span> POINT-IN-TIME VENDOR ACCOUNTABILITY</span>
+            <h2>Tech Promise Ledger — Promises vs. Receipts</h2>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/ledger/insights" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;">Reality Check</a>
+            <a href="/ledger" class="button dark" style="min-height:32px; padding:0 14px; font-size:12px;">Open Full Ledger &rarr;</a>
+        </div>
+    </div>
+    <div id="ledgerLazyBody" class="mono muted" style="padding:18px; border:1px solid var(--line); background:var(--paper);">
+        Loading live vendor track records and contradiction signals...
+    </div>
+</section>
+
 <script>
 let leadTimeLoaded = false;
 async function loadLeadTimePanel() {
@@ -284,8 +302,60 @@ function showIntelTab(tabName, btn) {
         btn.classList.add('active');
     }
     if (tabName === 'leadtime') loadLeadTimePanel();
+    if (tabName === 'ledger') loadLedgerIntelPanel();
     if (window.location.hash !== '#' + tabName) {
         window.history.replaceState({}, '', '#' + tabName);
+    }
+}
+let ledgerIntelLoaded = false;
+async function loadLedgerIntelPanel() {
+    if (ledgerIntelLoaded) return;
+    const box = document.getElementById('ledgerLazyBody');
+    if (!box) return;
+    try {
+        const res = await fetch('/ledger/api/v1/insights');
+        if (!res.ok) { box.innerText = 'Promise Ledger is warming up. Visit /ledger directly in a few seconds.'; return; }
+        const data = await res.json();
+        ledgerIntelLoaded = true;
+        const t = data.totals || {};
+        const countries = (data.country_showdown || []).slice(0, 6).map(cb => `
+            <tr style="border-bottom:1px solid var(--line);">
+                <td style="padding:10px 12px;"><a href="/ledger/?country=${encodeURIComponent(cb.code)}" style="color:var(--ink); font-weight:700;">${escapeHtml(cb.name)}</a></td>
+                <td style="padding:10px 12px;" class="mono">${cb.entities || 0}</td>
+                <td style="padding:10px 12px;" class="mono"><strong>${cb.total || 0}</strong></td>
+                <td style="padding:10px 12px;" class="mono">${cb.kept || 0}</td>
+                <td style="padding:10px 12px;" class="mono">${(cb.broken || 0) + (cb.disputed || 0)}</td>
+            </tr>`).join('');
+        const gaps = (data.reality_gaps || []).slice(0, 4).map(c => `
+            <div style="border-top:1px dashed var(--line); padding:10px 0;">
+                <div style="display:flex; justify-content:space-between; gap:8px;">
+                    <a href="/ledger/entity/${encodeURIComponent(c.entity_slug)}" style="font-weight:700; color:var(--ink);">${escapeHtml(c.entity_name)}</a>
+                    <span class="mono" style="font-size:11px; color:var(--accent);">${escapeHtml(String(c.verdict || '').toUpperCase())} · ${c.contradict_count || 0} contradicting</span>
+                </div>
+                <div style="font-size:13px; margin-top:4px;"><a href="/ledger/claim/${c.id}" style="color:var(--ink); text-decoration:underline;">${escapeHtml(c.claim_text)}</a></div>
+            </div>`).join('') || '<div class="muted" style="font-size:13px;">No contradicted claims flagged yet.</div>';
+        box.outerHTML = `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:20px;">
+                <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">GLOBAL COMPANIES</div><strong style="font-size:24px; display:block; margin-top:4px;">${t.core_entities || 0}</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">PROMISES TRACKED</div><strong style="font-size:24px; display:block; margin-top:4px;">${t.total_claims || 0}</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">CONTRADICTION SIGNALS</div><strong style="font-size:24px; display:block; margin-top:4px; color:var(--accent);">${t.contradiction_signals || 0}</strong></div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">OPEN-WEIGHT PLEDGES</div><strong style="font-size:24px; display:block; margin-top:4px;">${t.open_pledges || 0}</strong></div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px;">
+                <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
+                    <table style="width:100%; border-collapse:collapse; font-size:13px;">
+                        <thead><tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;"><th style="padding:10px 12px;">Ecosystem</th><th style="padding:10px 12px;">Cos</th><th style="padding:10px 12px;">Promises</th><th style="padding:10px 12px;">Kept</th><th style="padding:10px 12px;">Broken</th></tr></thead>
+                        <tbody>${countries}</tbody>
+                    </table>
+                </div>
+                <div style="border:1px solid var(--line); background:var(--paper); padding:16px;">
+                    <div class="mono muted" style="font-size:11px; margin-bottom:8px;">RECENT HYPE VS. RECEIPTS SIGNALS</div>
+                    ${gaps}
+                    <div style="margin-top:12px;"><a href="/ledger/#scan" style="color:var(--accent); font-weight:700; text-decoration:underline; font-size:12.5px;">Missing a vendor? Run On-Demand Scan &rarr;</a></div>
+                </div>
+            </div>`;
+    } catch (e) {
+        box.innerText = 'Error connecting to Promise Ledger (/ledger).';
     }
 }
 function filterDealsTable() {
@@ -313,7 +383,7 @@ function exportTableCsv(tableId, filename) {
     a.click();
 }
 const hashTab = (window.location.hash || '').replace('#', '');
-if (['funding', 'cves', 'heatmap', 'gems', 'leadtime'].includes(hashTab)) {
+if (['funding', 'cves', 'heatmap', 'gems', 'leadtime', 'ledger'].includes(hashTab)) {
     const btn = document.querySelector(`[onclick*="'${hashTab}'"]`);
     if (btn) showIntelTab(hashTab, btn);
 }

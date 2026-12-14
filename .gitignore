@@ -13,6 +13,7 @@ api_keys.json
 **/api_keys.json
 
 # Databases and Local Storage
+ledger_repo/
 *.db-journal
 *.db-wal
 *.sqlite
