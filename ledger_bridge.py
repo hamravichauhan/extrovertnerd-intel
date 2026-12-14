@@ -27,6 +27,8 @@ _LEDGER_PORT = int(os.getenv("LEDGER_INTERNAL_PORT", "8781"))
 
 _PROC_LOCK = threading.Lock()
 _PROC: Optional[subprocess.Popen] = None
+_LAST_BOOT_ERROR: str = ""
+_BOOT_LOG_PATH = os.path.join(tempfile.gettempdir(), "tech_promise_ledger_boot.log")
 
 _HOP_BY_HOP = {
     "connection",
@@ -58,6 +60,7 @@ def resolve_ledger_dir() -> Optional[str]:
 
 
 def _ensure_ledger_checkout() -> Optional[str]:
+    global _LAST_BOOT_ERROR
     found = resolve_ledger_dir()
     if found:
         return found
@@ -81,9 +84,14 @@ def _ensure_ledger_checkout() -> Optional[str]:
             with zipfile.ZipFile(zip_path, "r") as zf:
                 zf.extractall(target)
             if os.path.exists(os.path.join(target, "app.py")):
+                print(f"[LEDGER BRIDGE] Extracted ledger_code.zip into {target}", flush=True)
                 return target
+            _LAST_BOOT_ERROR = f"ledger_code.zip missing app.py in {target}"
         except Exception as err:
-            print(f"[LEDGER BRIDGE] HF code bundle notice: {err}")
+            _LAST_BOOT_ERROR = f"hf_hub_download failed: {err}"
+            print(f"[LEDGER BRIDGE] HF code bundle notice: {err}", flush=True)
+    else:
+        _LAST_BOOT_ERROR = f"missing HF_TOKEN ({bool(hf_tok)}) or dataset ({hf_ds})"
 
     try:
         res = subprocess.run(
@@ -94,8 +102,9 @@ def _ensure_ledger_checkout() -> Optional[str]:
         )
         if res.returncode == 0 and os.path.exists(os.path.join(target, "app.py")):
             return target
-    except Exception:
-        pass
+        _LAST_BOOT_ERROR = f"git clone rc={res.returncode}: {(res.stderr or '')[:160]}"
+    except Exception as ex:
+        _LAST_BOOT_ERROR = f"git clone err: {ex}"
 
     # Clean fallback if git binary is absent: download GitHub main zipball
     try:
@@ -114,8 +123,9 @@ def _ensure_ledger_checkout() -> Optional[str]:
                         shutil.rmtree(target, ignore_errors=True)
                     shutil.copytree(extracted[0], target)
                     return target
-    except Exception:
-        pass
+        _LAST_BOOT_ERROR = f"zipball HTTP {r.status_code}"
+    except Exception as ex:
+        _LAST_BOOT_ERROR = f"zipball err: {ex}"
     return None
 
 
@@ -127,8 +137,18 @@ def _is_healthy() -> bool:
         return False
 
 
+def _read_boot_log_tail() -> str:
+    try:
+        if os.path.exists(_BOOT_LOG_PATH):
+            with open(_BOOT_LOG_PATH, "r", errors="replace") as lf:
+                return lf.read()[-450:].strip()
+    except Exception:
+        pass
+    return ""
+
+
 def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
-    global _PROC
+    global _PROC, _LAST_BOOT_ERROR
     if _is_healthy():
         return True
     with _PROC_LOCK:
@@ -140,6 +160,7 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
 
         if _PROC is None or _PROC.poll() is not None:
             env = os.environ.copy()
+            env["PYTHONUNBUFFERED"] = "1"
             env["PORT"] = str(_LEDGER_PORT)
             env["LEDGER_BASE_PATH"] = "/ledger"
             if env.get("LEDGER_ADMIN_API_KEY"):
@@ -151,8 +172,7 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
                 "ENABLE_LEDGER_DAEMON",
                 os.getenv("ENABLE_AUTONOMOUS_DAEMON", "false"),
             )
-            # Inside the unified container, query localhost FastAPI first for zero Worker latency
-            local_api = f"http://127.0.0.1:{os.getenv('PORT', '7860')}"
+            local_api = f"http://127.0.0.1:{os.getenv('PORT') or '7860'}"
             cur_bases = env.get("EXTROVERTNERD_API_BASES", "").strip()
             if cur_bases:
                 if local_api not in cur_bases:
@@ -160,6 +180,7 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
             else:
                 env["EXTROVERTNERD_API_BASES"] = f"{local_api},https://ravi486chauhan-new-gen-data.hf.space"
 
+            log_fh = open(_BOOT_LOG_PATH, "w")
             _PROC = subprocess.Popen(
                 [
                     sys.executable,
@@ -173,16 +194,27 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
                 ],
                 cwd=ledger_dir,
                 env=env,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
             )
 
     deadline = time.time() + max(1.0, wait_ready_s)
     while time.time() < deadline:
         if _is_healthy():
+            _LAST_BOOT_ERROR = ""
             return True
         if _PROC is not None and _PROC.poll() is not None:
+            tail = _read_boot_log_tail()
+            _LAST_BOOT_ERROR = f"child exited rc={_PROC.returncode}: {tail}"
+            print(f"[LEDGER BRIDGE] {_LAST_BOOT_ERROR}", flush=True)
             return False
         time.sleep(0.25)
-    return _is_healthy()
+    if not _is_healthy():
+        tail = _read_boot_log_tail()
+        _LAST_BOOT_ERROR = f"timeout waiting for port {_LEDGER_PORT}: {tail}"
+        print(f"[LEDGER BRIDGE] {_LAST_BOOT_ERROR}", flush=True)
+        return False
+    return True
 
 
 def shutdown_ledger_process() -> None:
@@ -208,10 +240,15 @@ def _sync_forward(
     headers: dict,
 ) -> tuple[int, dict, bytes]:
     if not ensure_ledger_started(wait_ready_s=12.0):
+        import json as _json
+        payload = {
+            "detail": "Tech Promise Ledger backend is initializing or unavailable.",
+            "reason": _LAST_BOOT_ERROR or _read_boot_log_tail() or "startup pending",
+        }
         return (
             503,
             {"content-type": "application/json"},
-            b'{"detail":"Tech Promise Ledger backend is initializing or unavailable."}',
+            _json.dumps(payload).encode("utf-8"),
         )
 
     clean_sub = "/" + subpath.lstrip("/") if subpath else "/"
