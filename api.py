@@ -253,7 +253,7 @@ async def lifespan(_app: FastAPI):
             time.sleep(2)
             try:
                 from ledger_bridge import ensure_ledger_started
-                ok = ensure_ledger_started(wait_ready_s=15.0)
+                ok = ensure_ledger_started(wait_ready_s=28.0)
                 print(f"[LIFESPAN] Tech Promise Ledger (/ledger) mount status: {'ONLINE' if ok else 'DEFERRED'}")
             except Exception as le:
                 print(f"[LIFESPAN] Ledger warmup notice: {le}")

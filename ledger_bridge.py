@@ -63,6 +63,28 @@ def _ensure_ledger_checkout() -> Optional[str]:
         return found
 
     target = os.path.join(BASE_DIR, "ledger_repo")
+
+    # Priority 1: Pull private code bundle directly from HF Dataset using existing HF_TOKEN
+    hf_tok = (os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN") or "").strip()
+    hf_ds = (os.getenv("LEDGER_HF_DATASET_REPO") or "Ravi486chauhan/promise-ledger-vault").strip()
+    if hf_tok and hf_ds:
+        try:
+            from huggingface_hub import hf_hub_download
+            zip_path = hf_hub_download(
+                repo_id=hf_ds,
+                filename="ledger_code.zip",
+                repo_type="dataset",
+                token=hf_tok,
+                local_dir=tempfile.mkdtemp(prefix="tpl_code_"),
+            )
+            os.makedirs(target, exist_ok=True)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(target)
+            if os.path.exists(os.path.join(target, "app.py")):
+                return target
+        except Exception as err:
+            print(f"[LEDGER BRIDGE] HF code bundle notice: {err}")
+
     try:
         res = subprocess.run(
             ["git", "clone", "--depth", "1", _LEDGER_REPO_URL, target],
