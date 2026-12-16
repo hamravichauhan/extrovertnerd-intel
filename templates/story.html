@@ -1,18 +1,51 @@
 {% extends "base.html" %}
 {% set active_nav = 'feed' %}
 
-{% block title %}{{ story.title }} | ExtrovertNerd Tech Intelligence{% endblock %}
+{% block title %}{{ story.title }} | ExtrovertNerd Intelligence{% endblock %}
+{% block meta_description %}{{ ((story.summary or story.why_it_matters or story.title or '') | replace('\n', ' ') | trim)[:160] }}{% endblock %}
 
 {% block head_meta %}
+{% set _s_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
 <meta property="og:title" content="{{ story.title }}">
 <meta property="og:description" content="{{ (story.summary or story.why_it_matters or '')[:200] }}">
 <meta property="og:type" content="article">
-{% set og_img = story.image_url if (story.image_url and story.image_url.startswith('http')) else '/static/logo.jpg' %}
+<meta property="og:url" content="{{ _s_portal }}/story/{{ story.id }}">
+{% set og_img = story.image_url if (story.image_url and story.image_url.startswith('http')) else (_s_portal ~ '/static/logo.jpg') %}
 <meta property="og:image" content="{{ og_img }}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ story.title }}">
 <meta name="twitter:description" content="{{ (story.summary or story.why_it_matters or '')[:200] }}">
 <meta name="twitter:image" content="{{ og_img }}">
+{% endblock %}
+
+{% block json_ld %}
+{% set _s_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
+{% set _ld_img = story.image_url if (story.image_url and story.image_url.startswith('http')) else (_s_portal ~ '/static/logo.jpg') %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": {{ story.title | tojson }},
+  "image": [{{ _ld_img | tojson }}],
+  "datePublished": {{ (story.harvested_at or story.published_at or '') | tojson }},
+  "dateModified": {{ (story.harvested_at or story.published_at or '') | tojson }},
+  "description": {{ ((story.summary or story.why_it_matters or story.title or '') | replace('\n', ' ') | trim)[:160] | tojson }},
+  "author": {
+    "@type": "Organization",
+    "name": "ExtrovertNerd",
+    "url": {{ _s_portal | tojson }}
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ExtrovertNerd",
+    "url": {{ _s_portal | tojson }}
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": {{ (_s_portal ~ '/story/' ~ (story.id | string)) | tojson }}
+  }
+}
+</script>
 {% endblock %}
 
 {% block content %}
@@ -37,6 +70,12 @@
         {% if story.primary_entity and story.primary_entity|lower not in ['technology ecosystem', 'general', 'unknown'] %}
         <a href="/entity/{{ story.primary_entity|urlencode }}" class="tag accent-tag" style="text-decoration:none;">ENTITY: {{ story.primary_entity|upper }}</a>
         {% endif %}
+        {% if ledger_slug %}
+        <a href="/ledger/entity/{{ ledger_slug }}" class="tag accent-tag" style="text-decoration:none;">PROMISE LEDGER: {{ ledger_slug|upper }}</a>
+        {% endif %}
+        {% for cve in (cve_ids or []) %}
+        <a href="/cve/{{ cve }}" class="tag accent-tag" style="text-decoration:none;">{{ cve }}</a>
+        {% endfor %}
     </div>
 
     <h1 style="font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -0.025em; margin-bottom: 16px;">{{ story.title }}</h1>

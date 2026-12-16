@@ -1,16 +1,26 @@
 import os
 import json
 import time
+import hmac
+import hashlib
 import secrets
 import threading
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple, List
 from fastapi import Header, Query, HTTPException, Request, status
 from config import DATA_DIR
 from vault import get_db_connection
 
 KEYS_FILE = os.path.join(DATA_DIR, "api_keys.json")
 _KEYS_LOCK = threading.Lock()
+
+# Legacy hardcoded starter keys explicitly forbidden & purged on migration
+REMOVED_DEFAULT_KEYS = frozenset({
+    "agy_free_dev_001",
+    "agy_pro_live_778",
+    "agy_ent_vip_990",
+    "agy_admin_master_secret",
+})
 
 # Default Tier Limits (Daily Request Quotas)
 TIER_LIMITS = {
@@ -29,6 +39,24 @@ TIER_RANKS = {
     "admin": 5
 }
 
+_FAILED_AUTH_LOCK = threading.Lock()
+_FAILED_AUTH_HITS: Dict[str, List[float]] = {}
+_FAILED_AUTH_MAX = 20
+_FAILED_AUTH_WINDOW_S = 300
+
+
+def hash_api_key(raw_key: str) -> str:
+    """Returns canonical SHA-256 hex digest for an API key."""
+    return hashlib.sha256(str(raw_key or "").encode("utf-8")).hexdigest()
+
+
+def _removed_default_hashes() -> frozenset:
+    return frozenset(hash_api_key(k) for k in REMOVED_DEFAULT_KEYS)
+
+
+def _get_keys_file() -> str:
+    return KEYS_FILE
+
 
 def _init_usage_table():
     conn = get_db_connection()
@@ -44,141 +72,322 @@ def _init_usage_table():
     conn.close()
 
 
-def _get_daily_usage(api_key: str, usage_date: str) -> int:
+def _get_daily_usage(usage_key: str, usage_date: str) -> int:
     _init_usage_table()
     conn = get_db_connection()
     row = conn.execute(
         "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
-        (api_key, usage_date)
+        (usage_key, usage_date)
     ).fetchone()
     conn.close()
     return int(row[0]) if row else 0
 
 
-def _increment_daily_usage(api_key: str, usage_date: str) -> int:
+def _increment_daily_usage(usage_key: str, usage_date: str) -> int:
     _init_usage_table()
     conn = get_db_connection()
     conn.execute("""
         INSERT INTO api_key_usage (api_key, usage_date, count)
         VALUES (?, ?, 1)
         ON CONFLICT(api_key, usage_date) DO UPDATE SET count = count + 1
-    """, (api_key, usage_date))
+    """, (usage_key, usage_date))
     conn.commit()
     row = conn.execute(
         "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
-        (api_key, usage_date)
+        (usage_key, usage_date)
     ).fetchone()
     conn.close()
     return int(row[0]) if row else 1
 
 
-def _load_keys() -> Dict[str, Dict[str, Any]]:
-    """Loads existing API keys or initializes with pre-configured developer test keys."""
-    if os.path.exists(KEYS_FILE):
-        try:
-            with open(KEYS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+def migrate_key_store_dict(raw_data: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    Converts legacy plaintext {raw_key: meta} store into version-2 hashed store:
+      {"version": 2, "keys": {sha256_hex: {key_hash, key_prefix, tier, owner, ...}}}
+    Automatically strips legacy hardcoded default dev/admin keys.
+    """
+    dev_hashes = _removed_default_hashes()
+    if isinstance(raw_data, dict) and raw_data.get("version") == 2 and isinstance(raw_data.get("keys"), dict):
+        cleaned: Dict[str, Dict[str, Any]] = {}
+        removed_dev = 0
+        for kh, meta in raw_data["keys"].items():
+            if not isinstance(meta, dict):
+                continue
+            khash = str(meta.get("key_hash") or kh).strip().lower()
+            if khash in dev_hashes:
+                removed_dev += 1
+                continue
+            entry = dict(meta)
+            entry["key_hash"] = khash
+            entry.setdefault("key_prefix", khash[:12])
+            entry.setdefault("revoked", False)
+            entry.setdefault("revoked_at", None)
+            entry.setdefault("revoked_reason", None)
+            cleaned[khash] = entry
+        return {"version": 2, "keys": cleaned}, {
+            "already_v2": True,
+            "migrated_keys": 0,
+            "removed_dev_keys": removed_dev,
+            "total_keys": len(cleaned),
+        }
 
-    if os.getenv("ENV", "dev").lower() == "production" and os.getenv("SEED_DEV_KEYS", "false").lower() != "true":
-        admin_key = os.getenv("ADMIN_API_KEY", "").strip() or ("agy_admin_" + secrets.token_hex(24))
-        prod_keys = {
-            admin_key: {
-                "tier": "admin",
-                "owner": "system_admin@extrovertnerd.io",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "daily_limit": TIER_LIMITS["admin"]
+    new_keys: Dict[str, Dict[str, Any]] = {}
+    migrated = 0
+    removed_dev = 0
+    if isinstance(raw_data, dict):
+        for raw_key, meta in raw_data.items():
+            if not isinstance(meta, dict) or not raw_key:
+                continue
+            raw_str = str(raw_key).strip()
+            if raw_str in REMOVED_DEFAULT_KEYS:
+                removed_dev += 1
+                continue
+            # Support re-hashing only if not already a 64-char sha256 hex digest with key_hash match
+            is_prehashed = (
+                len(raw_str) == 64
+                and all(ch in "0123456789abcdef" for ch in raw_str.lower())
+                and str(meta.get("key_hash") or "").lower() == raw_str.lower()
+            )
+            khash = raw_str.lower() if is_prehashed else hash_api_key(raw_str)
+            if khash in dev_hashes:
+                removed_dev += 1
+                continue
+            tier_clean = str(meta.get("tier") or "free").lower()
+            new_keys[khash] = {
+                "key_hash": khash,
+                "key_prefix": str(meta.get("key_prefix") or (raw_str[:16] if not is_prehashed else khash[:12])),
+                "tier": tier_clean,
+                "owner": str(meta.get("owner") or ""),
+                "created_at": meta.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                "daily_limit": int(meta.get("daily_limit") or TIER_LIMITS.get(tier_clean, 100)),
+                "revoked": bool(meta.get("revoked", False)),
+                "revoked_at": meta.get("revoked_at"),
+                "revoked_reason": meta.get("revoked_reason"),
             }
-        }
-        _save_keys(prod_keys)
-        return prod_keys
+            migrated += 1
 
-    # Default starter keys for dev/test operation only
-    default_keys = {
-        "agy_free_dev_001": {
-            "tier": "free",
-            "owner": "community_dev@extrovertnerd.io",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "daily_limit": TIER_LIMITS["free"]
-        },
-        "agy_pro_live_778": {
-            "tier": "pro",
-            "owner": "pro_subscriber@techradar.io",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "daily_limit": TIER_LIMITS["pro"]
-        },
-        "agy_ent_vip_990": {
-            "tier": "enterprise",
-            "owner": "institutional_quant@venturefund.com",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "daily_limit": TIER_LIMITS["enterprise"]
-        },
-        "agy_admin_master_secret": {
-            "tier": "admin",
-            "owner": "system_admin@extrovertnerd.io",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "daily_limit": TIER_LIMITS["admin"]
-        }
+    return {"version": 2, "keys": new_keys}, {
+        "already_v2": False,
+        "migrated_keys": migrated,
+        "removed_dev_keys": removed_dev,
+        "total_keys": len(new_keys),
     }
-    _save_keys(default_keys)
-    return default_keys
 
 
-def _save_keys(keys_data: Dict[str, Dict[str, Any]]):
-    """Safely writes API keys to data/api_keys.json with owner-only permissions."""
-    os.makedirs(DATA_DIR, exist_ok=True)
+def _save_key_store(store: Dict[str, Any]) -> None:
+    """Safely writes v2 hashed API key store with owner-only (0600) permissions."""
+    keys_file = _get_keys_file()
+    os.makedirs(os.path.dirname(keys_file) or DATA_DIR, exist_ok=True)
+    tmp_path = f"{keys_file}.tmp"
     with _KEYS_LOCK:
-        with open(KEYS_FILE, "w", encoding="utf-8") as f:
-            json.dump(keys_data, f, indent=2)
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(store, f, indent=2)
+        os.replace(tmp_path, keys_file)
         try:
-            os.chmod(KEYS_FILE, 0o600)
+            os.chmod(keys_file, 0o600)
         except OSError:
             pass
 
 
+def _load_key_store() -> Dict[str, Any]:
+    """Loads hashed v2 API keys from disk; never seeds hardcoded default dev/admin keys."""
+    keys_file = _get_keys_file()
+    if not os.path.exists(keys_file):
+        return {"version": 2, "keys": {}}
+
+    try:
+        with open(keys_file, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except Exception:
+        return {"version": 2, "keys": {}}
+
+    store, summary = migrate_key_store_dict(raw)
+    auto_migrate = os.getenv("AUTO_MIGRATE_API_KEYS", "true").strip().lower() in ("true", "1", "yes")
+    if auto_migrate and (not summary["already_v2"] or summary["removed_dev_keys"] > 0):
+        _save_key_store(store)
+    return store
+
+
+def _lookup_key_record(raw_key: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """
+    Performs constant-time lookup against ADMIN_API_KEY env var and hashed v2 key store.
+    Returns (usage_key_hash, metadata_dict) or (None, None).
+    """
+    clean_key = str(raw_key or "").strip()
+    if not clean_key:
+        return None, None
+
+    env_admin = os.getenv("ADMIN_API_KEY", "").strip()
+    if env_admin and hmac.compare_digest(clean_key, env_admin):
+        khash = hash_api_key(clean_key)
+        return khash, {
+            "key_hash": khash,
+            "key_prefix": "env_admin",
+            "tier": "admin",
+            "owner": "env_admin@extrovertnerd.io",
+            "daily_limit": TIER_LIMITS["admin"],
+            "revoked": False,
+        }
+
+    if clean_key in REMOVED_DEFAULT_KEYS:
+        return None, None
+
+    store = _load_key_store()
+    req_hash = hash_api_key(clean_key)
+    matched_hash: Optional[str] = None
+    matched_meta: Optional[Dict[str, Any]] = None
+    for stored_hash, meta in (store.get("keys") or {}).items():
+        if hmac.compare_digest(str(stored_hash), req_hash):
+            matched_hash = str(stored_hash)
+            matched_meta = meta
+    if matched_meta is not None:
+        return matched_hash, matched_meta
+    return None, None
+
+
+def is_admin_configured() -> bool:
+    """Returns True if ADMIN_API_KEY env var or an active hashed admin key exists."""
+    if os.getenv("ADMIN_API_KEY", "").strip():
+        return True
+    store = _load_key_store()
+    return any(
+        meta.get("tier") == "admin" and not meta.get("revoked", False)
+        for meta in (store.get("keys") or {}).values()
+    )
+
+
 def generate_new_api_key(tier: str = "free", owner: str = "new_user@example.com") -> Dict[str, Any]:
-    """Generates a secure, cryptographically random API key and persists it."""
-    tier_clean = tier.lower()
+    """Generates a cryptographically random API key, persists ONLY its SHA-256 hash, and returns raw token once."""
+    tier_clean = tier.lower().strip()
     if tier_clean not in TIER_LIMITS:
         raise ValueError(f"Invalid tier '{tier}'. Must be one of: {list(TIER_LIMITS.keys())}")
 
-    prefix = f"agy_{tier_clean}_"
-    token = prefix + secrets.token_hex(16)
+    prefix_tag = f"agy_{tier_clean}_"
+    token = prefix_tag + secrets.token_hex(24)
+    khash = hash_api_key(token)
+    now_iso = datetime.now(timezone.utc).isoformat()
 
-    keys = _load_keys()
-    keys[token] = {
+    store = _load_key_store()
+    store["keys"][khash] = {
+        "key_hash": khash,
+        "key_prefix": token[:16],
         "tier": tier_clean,
-        "owner": owner,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "daily_limit": TIER_LIMITS[tier_clean]
+        "owner": str(owner).strip(),
+        "created_at": now_iso,
+        "daily_limit": TIER_LIMITS[tier_clean],
+        "revoked": False,
+        "revoked_at": None,
+        "revoked_reason": None,
     }
-    _save_keys(keys)
+    _save_key_store(store)
 
     return {
         "api_key": token,
+        "key_hash": khash,
+        "key_prefix": token[:16],
         "tier": tier_clean,
-        "owner": owner,
-        "daily_limit": TIER_LIMITS[tier_clean]
+        "owner": str(owner).strip(),
+        "daily_limit": TIER_LIMITS[tier_clean],
     }
 
 
+def revoke_api_key(identifier: str, reason: str = "admin_revoked") -> Optional[Dict[str, Any]]:
+    """Revokes an API key by raw token, full SHA-256 hash, or unique key_prefix."""
+    ident = str(identifier or "").strip()
+    if not ident:
+        return None
+    ident_hash = ident.lower() if (len(ident) == 64 and all(c in "0123456789abcdef" for c in ident.lower())) else hash_api_key(ident)
+
+    store = _load_key_store()
+    keys_map = store.get("keys") or {}
+    target_hash: Optional[str] = None
+    for kh, meta in keys_map.items():
+        if hmac.compare_digest(str(kh), ident_hash):
+            target_hash = kh
+            break
+    if target_hash is None:
+        prefix_matches = [kh for kh, meta in keys_map.items() if str(meta.get("key_prefix") or "") == ident]
+        if len(prefix_matches) == 1:
+            target_hash = prefix_matches[0]
+
+    if target_hash is None:
+        return None
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    meta = keys_map[target_hash]
+    meta["revoked"] = True
+    meta["revoked_at"] = now_iso
+    meta["revoked_reason"] = str(reason or "admin_revoked")[:120]
+    _save_key_store(store)
+    return dict(meta)
+
+
+def revoke_keys_by_owner(owner: str, reason: str = "subscription_revoked") -> int:
+    """Revokes all active API keys belonging to `owner` (used on subscription cancel/refund/dispute/rotation)."""
+    clean_owner = str(owner or "").strip().lower()
+    if not clean_owner or clean_owner == "anonymous_public":
+        return 0
+    store = _load_key_store()
+    keys_map = store.get("keys") or {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    count = 0
+    for meta in keys_map.values():
+        if str(meta.get("owner") or "").strip().lower() == clean_owner and not meta.get("revoked", False):
+            meta["revoked"] = True
+            meta["revoked_at"] = now_iso
+            meta["revoked_reason"] = str(reason or "subscription_revoked")[:120]
+            count += 1
+    if count:
+        _save_key_store(store)
+    return count
+
+
+def list_api_keys(include_revoked: bool = True) -> List[Dict[str, Any]]:
+    """Lists hashed API key metadata (never plaintext tokens)."""
+    store = _load_key_store()
+    out: List[Dict[str, Any]] = []
+    for meta in (store.get("keys") or {}).values():
+        if not include_revoked and meta.get("revoked"):
+            continue
+        out.append({
+            "key_hash": meta.get("key_hash"),
+            "key_prefix": meta.get("key_prefix"),
+            "tier": meta.get("tier"),
+            "owner": meta.get("owner"),
+            "created_at": meta.get("created_at"),
+            "daily_limit": meta.get("daily_limit"),
+            "revoked": bool(meta.get("revoked", False)),
+            "revoked_at": meta.get("revoked_at"),
+            "revoked_reason": meta.get("revoked_reason"),
+        })
+    return out
+
+
 def get_or_create_user_api_key(owner: str, tier: str = "pro", rotate: bool = False) -> Dict[str, Any]:
-    """Retrieves an existing API key for an owner or generates/rotates a new one."""
+    """
+    Creates a new personal hashed API key or rotates existing keys for `owner`.
+    Plaintext keys cannot be recovered after creation; non-rotated calls return metadata unless first mint.
+    """
     clean_owner = owner.strip().lower()
-    keys = _load_keys()
+    store = _load_key_store()
     if not rotate:
-        for token, info in keys.items():
-            if str(info.get("owner", "")).strip().lower() == clean_owner and info.get("tier") == tier:
+        for meta in (store.get("keys") or {}).values():
+            if (
+                str(meta.get("owner", "")).strip().lower() == clean_owner
+                and meta.get("tier") == tier
+                and not meta.get("revoked", False)
+            ):
                 return {
-                    "api_key": token,
+                    "api_key": None,
+                    "already_provisioned": True,
+                    "key_prefix": meta.get("key_prefix"),
                     "tier": tier,
                     "owner": clean_owner,
-                    "daily_limit": info.get("daily_limit", TIER_LIMITS.get(tier, 10000))
+                    "daily_limit": meta.get("daily_limit", TIER_LIMITS.get(tier, 10000)),
+                    "message": "Personal API key already exists (stored hashed). Pass rotate=true to replace it.",
                 }
     else:
-        keys = {k: v for k, v in keys.items() if str(v.get("owner", "")).strip().lower() != clean_owner}
-        _save_keys(keys)
+        revoke_keys_by_owner(clean_owner, reason="rotated")
     return generate_new_api_key(tier=tier, owner=clean_owner)
 
 
@@ -202,6 +411,31 @@ def _get_anon_client_ip(request: Optional[Request]) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _check_and_record_failed_auth(client_ip: str, record_failure: bool = False) -> None:
+    now = time.time()
+    with _FAILED_AUTH_LOCK:
+        if len(_FAILED_AUTH_HITS) > 512:
+            stale = [ip for ip, ts in _FAILED_AUTH_HITS.items() if not ts or (now - ts[-1]) > _FAILED_AUTH_WINDOW_S]
+            for ip in stale:
+                _FAILED_AUTH_HITS.pop(ip, None)
+        hits = [t for t in _FAILED_AUTH_HITS.get(client_ip, []) if now - t < _FAILED_AUTH_WINDOW_S]
+        if len(hits) >= _FAILED_AUTH_MAX:
+            _FAILED_AUTH_HITS[client_ip] = hits
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed authentication attempts. Wait before retrying.",
+            )
+        if record_failure:
+            hits.append(now)
+            _FAILED_AUTH_HITS[client_ip] = hits
+
+
+def reset_failed_auth_cache() -> None:
+    """Test helper to clear failed auth brute-force counters."""
+    with _FAILED_AUTH_LOCK:
+        _FAILED_AUTH_HITS.clear()
+
+
 def authenticate_api_key(
     request: Request,
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
@@ -209,16 +443,14 @@ def authenticate_api_key(
     min_tier: str = "free"
 ) -> Dict[str, Any]:
     """
-    FastAPI dependency that enforces API key authentication, tier gating,
-    and rolling daily rate limit quotas.
-    Returns the key metadata dict or raises HTTP 401 / 403 / 429.
+    FastAPI dependency that enforces SHA-256 hashed API key authentication, revocation checks,
+    tier gating, brute-force protection, and rolling daily rate limit quotas.
     """
-    key = x_api_key or api_key_query
+    key = (x_api_key or api_key_query or "").strip()
+    client_ip = _get_anon_client_ip(request)
 
-    # Allow public unauthenticated access with per-IP daily quota (not shared globally)
     if not key:
         anon_limit = int(os.getenv("ANON_DAILY_LIMIT", "200"))
-        client_ip = _get_anon_client_ip(request)
         anon_bucket = f"anon:{client_ip}"
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         used = _get_daily_usage(anon_bucket, today_str)
@@ -236,26 +468,31 @@ def authenticate_api_key(
             "remaining": max(0, anon_limit - new_used)
         }
 
-    keys = _load_keys()
-    if key not in keys:
+    _check_and_record_failed_auth(client_ip, record_failure=False)
+    key_hash, key_info = _lookup_key_record(key)
+    if not key_hash or not key_info:
+        _check_and_record_failed_auth(client_ip, record_failure=True)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or unrecognized API key. Check X-API-Key header or create a key."
         )
 
-    key_info = keys[key]
-    key_tier = key_info.get("tier", "free")
+    if key_info.get("revoked"):
+        _check_and_record_failed_auth(client_ip, record_failure=True)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="API key has been revoked."
+        )
 
-    # Tier Authorization Gate
+    key_tier = key_info.get("tier", "free")
     if TIER_RANKS.get(key_tier, 0) < TIER_RANKS.get(min_tier, 1):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Endpoint requires minimum tier '{min_tier.upper()}'. Your current tier is '{key_tier.upper()}'. Upgrade your subscription."
         )
 
-    # Rate Limiting Enforcement
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    used_today = _get_daily_usage(key, today_str)
+    used_today = _get_daily_usage(key_hash, today_str)
     daily_limit = key_info.get("daily_limit", TIER_LIMITS.get(key_tier, 100))
 
     if used_today >= daily_limit:
@@ -264,10 +501,10 @@ def authenticate_api_key(
             detail=f"Rate limit exceeded: You have reached your {daily_limit} requests/day limit for the '{key_tier}' tier."
         )
 
-    new_used = _increment_daily_usage(key, today_str)
-
+    new_used = _increment_daily_usage(key_hash, today_str)
     return {
-        "api_key": key,
+        "key_hash": key_hash,
+        "key_prefix": key_info.get("key_prefix", ""),
         "tier": key_tier,
         "owner": key_info.get("owner"),
         "daily_limit": daily_limit,
@@ -277,19 +514,19 @@ def authenticate_api_key(
 
 
 def get_key_quota_info(key: str) -> Optional[Dict[str, Any]]:
-    """Returns current quota status for rate-limit response headers."""
-    keys = _load_keys()
-    if key not in keys:
+    """Returns current quota status for rate-limit response headers (None if invalid/revoked)."""
+    key_hash, info = _lookup_key_record(key)
+    if not key_hash or not info or info.get("revoked"):
         return None
-    info = keys[key]
     tier = info.get("tier", "free")
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    used = _get_daily_usage(key, today_str)
+    used = _get_daily_usage(key_hash, today_str)
     limit = info.get("daily_limit", TIER_LIMITS.get(tier, 100))
     return {
+        "key_hash": key_hash,
+        "owner": info.get("owner", ""),
         "tier": tier,
         "daily_limit": limit,
         "used_today": used,
         "remaining": max(0, limit - used)
     }
-

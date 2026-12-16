@@ -27,8 +27,10 @@ Autonomous multi-source tech intelligence portal, Telegram Pro bot, and 24/7 syn
      - *(Optional)* `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `META_ACCESS_TOKEN`, `LINKEDIN_ACCESS_TOKEN`, `TWITTER_BEARER_TOKEN`, `SLACK_WEBHOOK_URL`
    - **Variables:**
      - `ENV`: `production`
-     - `PUBLIC_PORTAL_URL`: `https://ravi486chauhan-new-gen-data.hf.space`
+     - `PUBLIC_PORTAL_URL`: `https://extrovertnerd.ravichauhanbhai26.workers.dev`
      - `AUTONOMOUS_INTERVAL`: `60`
+     - *(Optional)* `INDEXNOW_KEY`: Random 16-64 char alphanumeric key served at `/indexnow-key.txt`
+     - *(Optional Secret)* `CLOUDFLARE_PROXY_SECRET`: Shared secret matching `X-ExtrovertNerd-Proxy-Secret` from Cloudflare Worker
 3. Push this repository to Hugging Face:
    ```bash
    git remote add hf https://huggingface.co/spaces/Ravi486chauhan/NEW_gen_data

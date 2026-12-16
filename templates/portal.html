@@ -169,13 +169,17 @@
         }
     }
 
-    async function fetchPersonalApiKey() {
+    async function fetchPersonalApiKey(rotate = false) {
         const msg = document.getElementById('portalActionMsg');
-        const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rotate }) });
         const data = await res.json();
-        msg.innerHTML = (res.ok && data.api_key)
-            ? `Pro API key: <code>${escapeHtml(data.api_key)}</code>`
-            : escapeHtml(data.detail || 'Pro subscription required for personal API keys.');
+        if (res.ok && data.api_key) {
+            msg.innerHTML = `Pro API key (copy now — shown once): <code>${escapeHtml(data.api_key)}</code>`;
+        } else if (res.ok && data.already_provisioned) {
+            msg.innerHTML = `Key active (<code>${escapeHtml(data.key_prefix || 'hashed')}...</code>). <button type="button" class="text-link" onclick="fetchPersonalApiKey(true)">Rotate key</button>`;
+        } else {
+            msg.innerHTML = escapeHtml(data.detail || 'Pro subscription required for personal API keys.');
+        }
     }
 
     async function generateTelegramCode() {

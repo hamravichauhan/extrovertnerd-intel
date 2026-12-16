@@ -10,16 +10,29 @@ Comprehensive Verification Suite:
 8. Strict ZERO EMOJIS and ZERO FORBIDDEN KEYWORD enforcement across all new/updated files.
 """
 
+import atexit
 import os
 import re
 import json
+import hmac
+import hashlib
 import time
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
+
+_TMP_SAAS_DIR = tempfile.mkdtemp(prefix="en_saas_test_")
+os.environ.setdefault("EXTROVERTNERD_DATA_DIR", _TMP_SAAS_DIR)
+atexit.register(shutil.rmtree, _TMP_SAAS_DIR, True)
+os.environ.setdefault("PORTAL_SESSION_SECRET", "saas_suite_portal_session_secret_0123456789")
+os.environ.setdefault("ADMIN_API_KEY", "saas_suite_admin_secret_0123456789")
+os.environ.setdefault("LOCAL_TEST_MODE", "true")
+
 from fastapi.testclient import TestClient
 
 from api import app
+from auth_manager import generate_new_api_key
 from vault import init_vault, get_db_connection
 from platforms.telegram_pro.subscription_engine import (
     init_subscription_db,
@@ -46,12 +59,29 @@ FORBIDDEN_KEYWORD = "".join(["anti", "gravity"])
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
+_TEST_FREE_KEY = ""
+_TEST_PRO_KEY = ""
+_TEST_ADMIN_KEY = ""
+
+
+def _post_stripe_webhook(client, payload: dict, secret: str = "whsec_saas_suite_secret"):
+    raw = json.dumps(payload).encode("utf-8")
+    ts = int(time.time())
+    sig = hmac.new(secret.encode("utf-8"), f"{ts}.{raw.decode('utf-8')}".encode("utf-8"), hashlib.sha256).hexdigest()
+    with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": secret}, clear=False):
+        return client.post("/api/v1/billing/webhook", content=raw, headers={"Stripe-Signature": f"t={ts},v1={sig}"})
+
+
 class TestSaaSAndDispatchers(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        global _TEST_FREE_KEY, _TEST_PRO_KEY, _TEST_ADMIN_KEY
         init_vault()
         init_subscription_db()
+        _TEST_FREE_KEY = generate_new_api_key(tier="free", owner="saas_free@extrovertnerd.com")["api_key"]
+        _TEST_PRO_KEY = generate_new_api_key(tier="pro", owner="saas_pro@extrovertnerd.com")["api_key"]
+        _TEST_ADMIN_KEY = generate_new_api_key(tier="admin", owner="saas_admin@extrovertnerd.com")["api_key"]
         cls.client = TestClient(app)
         cls.test_story_id = f"saas_test_story_{int(time.time() * 1000)}"
         conn = get_db_connection()
@@ -110,7 +140,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         # Pro API Key unlocks unlimited direct PDF downloads
         res = self.client.get(
             f"/api/v1/stories/{self.test_story_id}/pdf",
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.headers.get("content-type"), "application/pdf")
@@ -118,7 +148,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         res_404 = self.client.get(
             "/api/v1/stories/nonexistent_story_999999/pdf",
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_404.status_code, 404)
 
@@ -162,10 +192,9 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 }
             }
         }
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            res = self.client.post("/api/v1/billing/webhook", json=checkout_event)
-            self.assertEqual(res.status_code, 200)
-            self.assertEqual(res.json()["tier"], "pro")
+        res = _post_stripe_webhook(self.client, checkout_event)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["tier"], "pro")
 
         sub = get_user_subscription(tg_uid)
         self.assertTrue(sub["is_pro"])
@@ -185,10 +214,9 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 }
             }
         }
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            res_web = self.client.post("/api/v1/billing/webhook", json=web_event)
-            self.assertEqual(res_web.status_code, 200)
-            self.assertEqual(res_web.json()["tier"], "pro")
+        res_web = _post_stripe_webhook(self.client, web_event)
+        self.assertEqual(res_web.status_code, 200)
+        self.assertEqual(res_web.json()["tier"], "pro")
 
         web_sub = get_subscription_by_email_or_customer(email=web_email)
         self.assertIsNotNone(web_sub)
@@ -199,10 +227,9 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             "type": "customer.subscription.deleted",
             "data": {"object": {"customer": web_cust_id}}
         }
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            res_del = self.client.post("/api/v1/billing/webhook", json=cancel_event)
-            self.assertEqual(res_del.status_code, 200)
-            self.assertTrue(res_del.json()["deactivated"])
+        res_del = _post_stripe_webhook(self.client, cancel_event)
+        self.assertEqual(res_del.status_code, 200)
+        self.assertTrue(res_del.json()["deactivated"])
 
         web_sub_after = get_subscription_by_email_or_customer(stripe_customer_id=web_cust_id)
         self.assertEqual(web_sub_after["tier"], "free")
@@ -366,7 +393,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         conn.close()
         self.assertEqual(str(mode).lower(), "wal")
 
-        res = self.client.get("/api/v1/search?q=Cerebras&limit=5", headers={"X-API-Key": "agy_pro_live_778"})
+        res = self.client.get("/api/v1/search?q=Cerebras&limit=5", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertGreaterEqual(data["count"], 1)
@@ -376,11 +403,10 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         pro_email = f"portal_pro_{int(time.time())}@extrovertnerd.com"
         cust_id = f"cus_portal_{int(time.time())}"
         # Activate Pro via Stripe webhook
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            self.client.post("/api/v1/billing/webhook", json={
-                "type": "checkout.session.completed",
-                "data": {"object": {"customer": cust_id, "customer_email": pro_email, "subscription": "sub_p1", "metadata": {"email": pro_email}}}
-            })
+        _post_stripe_webhook(self.client, {
+            "type": "checkout.session.completed",
+            "data": {"object": {"customer": cust_id, "customer_email": pro_email, "subscription": "sub_p1", "metadata": {"email": pro_email}}}
+        })
 
         # Request magic link (only returned in response when ALLOW_DEV_MAGIC_LINK=true & ENV!=production)
         with patch.dict(os.environ, {"ALLOW_DEV_MAGIC_LINK": "true", "ENV": "dev"}, clear=False):
@@ -452,12 +478,11 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         dm_resp = MagicMock(status_code=200)
 
         with patch.dict(os.environ, {
-            "STRIPE_WEBHOOK_SECRET": "",
             "TELEGRAM_PRO_BOT_TOKEN": "123456:MOCK_BOT_TOKEN",
             "TELEGRAM_VIP_CHANNEL_ID": "-100999888777"
         }, clear=False):
             with patch("platforms.telegram_pro.subscription_engine.requests.post", side_effect=[inv_resp, dm_resp]) as m_tg:
-                res = self.client.post("/api/v1/billing/webhook", json={
+                res = _post_stripe_webhook(self.client, {
                     "type": "checkout.session.completed",
                     "data": {
                         "object": {
@@ -478,10 +503,10 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertEqual(res_health.headers.get("x-content-type-options"), "nosniff")
         self.assertEqual(res_health.headers.get("x-frame-options"), "DENY")
 
-        res_forbidden = self.client.get("/api/v1/telemetry", headers={"X-API-Key": "agy_free_dev_001"})
+        res_forbidden = self.client.get("/api/v1/telemetry", headers={"X-API-Key": _TEST_FREE_KEY})
         self.assertEqual(res_forbidden.status_code, 403)
 
-        res_admin = self.client.get("/api/v1/telemetry", headers={"X-API-Key": "agy_admin_master_secret"})
+        res_admin = self.client.get("/api/v1/telemetry", headers={"X-API-Key": _TEST_ADMIN_KEY})
         self.assertEqual(res_admin.status_code, 200)
         data = res_admin.json()
         self.assertIn("subscriptions", data)
@@ -494,11 +519,10 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         web_email = f"sync_{int(time.time())}@extrovertnerd.com"
         tg_uid = 445566778
         tg_uid_2 = 445566779
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            self.client.post("/api/v1/billing/webhook", json={
-                "type": "checkout.session.completed",
-                "data": {"object": {"customer": "cus_sync_1", "customer_email": web_email, "subscription": "sub_s1", "metadata": {"email": web_email}}}
-            })
+        _post_stripe_webhook(self.client, {
+            "type": "checkout.session.completed",
+            "data": {"object": {"customer": "cus_sync_1", "customer_email": web_email, "subscription": "sub_s1", "metadata": {"email": web_email}}}
+        })
         # Without code -> rejected
         self.assertFalse(link_telegram_to_email(tg_uid, web_email)["linked"])
         # With valid code -> linked
@@ -527,48 +551,49 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
     def test_13_agency_workspaces_and_approval_queue(self):
         ws_id = f"agency_test_{int(time.time())}"
-        res_ws = self.client.post(
-            "/api/v1/agency/workspaces",
-            json={
-                "workspace_id": ws_id,
-                "brand_name": "Apex Venture Advisory",
-                "require_approval": True
-            },
-            headers={"X-API-Key": "agy_admin_master_secret"}
-        )
-        self.assertEqual(res_ws.status_code, 200)
-        self.assertEqual(res_ws.json()["brand_name"], "Apex Venture Advisory")
+        with patch.dict(os.environ, {"ENABLE_AGENCY_ROUTES": "true"}, clear=False):
+            res_ws = self.client.post(
+                "/api/v1/agency/workspaces",
+                json={
+                    "workspace_id": ws_id,
+                    "brand_name": "Apex Venture Advisory",
+                    "require_approval": True
+                },
+                headers={"X-API-Key": _TEST_ADMIN_KEY}
+            )
+            self.assertEqual(res_ws.status_code, 200)
+            self.assertEqual(res_ws.json()["brand_name"], "Apex Venture Advisory")
 
-        sample = [{
-            "id": self.test_story_id,
-            "title": "Cerebras Launches WSE-4",
-            "category": "AI_RESEARCH",
-            "summary": "Fast inference.",
-            "why_it_matters": "6x faster.",
-            "virality_score": 97,
-            "source": "Wire",
-            "link": "https://extrovertnerd.com",
-            "metrics": ["2,400 tok/s"],
-            "key_quotes": ["Speed matters."]
-        }]
-        manifest = run_multi_platform_syndication(stories=sample, date_display="26 NOV 2026", workspace_id=ws_id)
-        self.assertEqual(manifest["platforms"]["twitter"]["status"], "pending_approval")
-        self.assertEqual(manifest["platforms"]["linkedin"]["status"], "pending_approval")
-        self.assertEqual(manifest["platforms"]["newsletter"]["status"], "pending_approval")
+            sample = [{
+                "id": self.test_story_id,
+                "title": "Cerebras Launches WSE-4",
+                "category": "AI_RESEARCH",
+                "summary": "Fast inference.",
+                "why_it_matters": "6x faster.",
+                "virality_score": 97,
+                "source": "Wire",
+                "link": "https://extrovertnerd.com",
+                "metrics": ["2,400 tok/s"],
+                "key_quotes": ["Speed matters."]
+            }]
+            manifest = run_multi_platform_syndication(stories=sample, date_display="26 NOV 2026", workspace_id=ws_id)
+            self.assertEqual(manifest["platforms"]["twitter"]["status"], "pending_approval")
+            self.assertEqual(manifest["platforms"]["linkedin"]["status"], "pending_approval")
+            self.assertEqual(manifest["platforms"]["newsletter"]["status"], "pending_approval")
 
-        res_list = self.client.get(f"/api/v1/agency/approvals?workspace_id={ws_id}", headers={"X-API-Key": "agy_admin_master_secret"})
-        self.assertEqual(res_list.status_code, 200)
-        items = res_list.json()["items"]
-        self.assertGreaterEqual(len(items), 3)
+            res_list = self.client.get(f"/api/v1/agency/approvals?workspace_id={ws_id}", headers={"X-API-Key": _TEST_ADMIN_KEY})
+            self.assertEqual(res_list.status_code, 200)
+            items = res_list.json()["items"]
+            self.assertGreaterEqual(len(items), 3)
 
-        item_id = items[0]["id"]
-        res_rev = self.client.post(
-            f"/api/v1/agency/approvals/{item_id}/review",
-            json={"decision": "APPROVED"},
-            headers={"X-API-Key": "agy_admin_master_secret"}
-        )
-        self.assertEqual(res_rev.status_code, 200)
-        self.assertEqual(res_rev.json()["status"], "APPROVED")
+            item_id = items[0]["id"]
+            res_rev = self.client.post(
+                f"/api/v1/agency/approvals/{item_id}/review",
+                json={"decision": "APPROVED"},
+                headers={"X-API-Key": _TEST_ADMIN_KEY}
+            )
+            self.assertEqual(res_rev.status_code, 200)
+            self.assertEqual(res_rev.json()["status"], "APPROVED")
 
     def test_14_slack_enterprise_dispatcher(self):
         with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": ""}, clear=False):
@@ -643,12 +668,12 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertEqual(EMOJI_PATTERN.findall(tb), [])
 
         # API endpoints gated for Free, open for Pro
-        self.assertEqual(self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": "agy_free_dev_001"}).status_code, 403)
-        res_bc = self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": _TEST_FREE_KEY}).status_code, 403)
+        res_bc = self.client.get("/api/v1/battlecard/Cerebras", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_bc.status_code, 200)
         self.assertGreaterEqual(res_bc.json()["signal_count"], 1)
 
-        res_br = self.client.get("/api/v1/brief?topic=Cerebras", headers={"X-API-Key": "agy_pro_live_778"})
+        res_br = self.client.get("/api/v1/brief?topic=Cerebras", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_br.status_code, 200)
         self.assertGreaterEqual(res_br.json()["story_count"], 1)
 
@@ -667,13 +692,13 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             self.assertEqual(res_ml.status_code, 200)
             self.assertNotIn("magic_link", res_ml.json())
 
-        # 3. Unsigned Stripe webhook rejected when STRIPE_SECRET_KEY is set or ENV=production
+        # 3. Missing STRIPE_WEBHOOK_SECRET fails closed (503) even if STRIPE_SECRET_KEY is set
         with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": "", "STRIPE_SECRET_KEY": "sk_live_mock"}, clear=False):
             res_wh = self.client.post("/api/v1/billing/webhook", json={"type": "checkout.session.completed"})
-            self.assertEqual(res_wh.status_code, 500)
+            self.assertEqual(res_wh.status_code, 503)
 
         # 4. SQL wildcard / path traversal rejected on PDF endpoint
-        res_bad_id = self.client.get("/api/v1/stories/%25/pdf", headers={"X-API-Key": "agy_pro_live_778"})
+        res_bad_id = self.client.get("/api/v1/stories/%25/pdf", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_bad_id.status_code, 400)
 
         # 5. javascript: XSS URLs stripped
@@ -704,7 +729,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_init = self.client.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_init.status_code, 200)
         self.assertEqual(res_init.json()["result"]["serverInfo"]["name"], "extrovertnerd-intelligence")
@@ -712,7 +737,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_call = self.client.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search_tech_vault", "arguments": {"query": "Cerebras"}}},
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_call.status_code, 200)
         self.assertIn("Cerebras", res_call.json()["result"]["content"][0]["text"])
@@ -784,23 +809,23 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         self.assertEqual(EMOJI_PATTERN.findall(p_text), [])
 
         # 2. CSV & Markdown exports on Search and Battlecards
-        res_csv = self.client.get("/api/v1/search?q=Cerebras&format=csv", headers={"X-API-Key": "agy_pro_live_778"})
+        res_csv = self.client.get("/api/v1/search?q=Cerebras&format=csv", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_csv.status_code, 200)
         self.assertIn("text/csv", res_csv.headers.get("content-type", ""))
         self.assertIn("Cerebras", res_csv.text)
 
-        res_md = self.client.get("/api/v1/battlecard/Cerebras?format=markdown", headers={"X-API-Key": "agy_pro_live_778"})
+        res_md = self.client.get("/api/v1/battlecard/Cerebras?format=markdown", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_md.status_code, 200)
         self.assertIn("text/markdown", res_md.headers.get("content-type", ""))
         self.assertIn("# ExtrovertNerd Battlecard: Cerebras", res_md.text)
 
         # 3. Cross-platform synced bookmarks
         pro_email = f"bmk_{int(time.time())}@extrovertnerd.com"
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": "", "ALLOW_DEV_MAGIC_LINK": "true", "ENV": "dev"}, clear=False):
-            self.client.post("/api/v1/billing/webhook", json={
-                "type": "checkout.session.completed",
-                "data": {"object": {"customer": "cus_bmk", "customer_email": pro_email, "subscription": "sub_bmk", "metadata": {"email": pro_email}}}
-            })
+        _post_stripe_webhook(self.client, {
+            "type": "checkout.session.completed",
+            "data": {"object": {"customer": "cus_bmk", "customer_email": pro_email, "subscription": "sub_bmk", "metadata": {"email": pro_email}}}
+        })
+        with patch.dict(os.environ, {"ALLOW_DEV_MAGIC_LINK": "true", "ENV": "dev"}, clear=False):
             ml = self.client.post("/api/v1/auth/magic-link", json={"email": pro_email}).json()["magic_link"]
             self.client.get(f"/api/v1/auth/verify?token={ml.split('token=')[1]}", headers={"Accept": "application/json"})
 
@@ -817,7 +842,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_free = self.client.post(
             "/api/v1/webhooks",
             json={"url": "https://example.com/hook"},
-            headers={"X-API-Key": "agy_free_dev_001"}
+            headers={"X-API-Key": _TEST_FREE_KEY}
         )
         self.assertEqual(res_free.status_code, 403)
 
@@ -825,7 +850,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_ssrf = self.client.post(
             "/api/v1/webhooks",
             json={"url": "http://169.254.169.254/latest/meta-data/"},
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_ssrf.status_code, 400)
 
@@ -833,7 +858,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_reg = self.client.post(
             "/api/v1/webhooks",
             json={"url": "https://webhook.site/extrovertnerd-test", "event_filter": "AI_RESEARCH", "min_score": 80},
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_reg.status_code, 200)
         wh = res_reg.json()
@@ -859,11 +884,11 @@ class TestSaaSAndDispatchers(unittest.TestCase):
                 sign_webhook_payload(sent_body, wh["secret"], timestamp=ts_part)
             )
 
-        res_list = self.client.get("/api/v1/webhooks", headers={"X-API-Key": "agy_pro_live_778"})
+        res_list = self.client.get("/api/v1/webhooks", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_list.status_code, 200)
         self.assertTrue(any(h["id"] == wh["id"] for h in res_list.json()["webhooks"]))
 
-        res_del = self.client.delete(f"/api/v1/webhooks/{wh['id']}", headers={"X-API-Key": "agy_pro_live_778"})
+        res_del = self.client.delete(f"/api/v1/webhooks/{wh['id']}", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_del.status_code, 200)
 
     def test_23_operator_investor_and_vertical_feeds(self):
@@ -885,28 +910,27 @@ class TestSaaSAndDispatchers(unittest.TestCase):
 
         # 3. Acquisition attribution in investor metrics
         attr_email = f"attr_{int(time.time())}@extrovertnerd.com"
-        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}, clear=False):
-            self.client.post("/api/v1/billing/webhook", json={
-                "type": "checkout.session.completed",
-                "data": {"object": {
-                    "customer": "cus_attr_1",
-                    "customer_email": attr_email,
-                    "subscription": "sub_attr_1",
-                    "metadata": {"email": attr_email, "acquisition_source": "twitter"}
-                }}
-            })
+        _post_stripe_webhook(self.client, {
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "customer": "cus_attr_1",
+                "customer_email": attr_email,
+                "subscription": "sub_attr_1",
+                "metadata": {"email": attr_email, "acquisition_source": "twitter"}
+            }}
+        })
         metrics = get_investor_metrics()
         self.assertIn("attribution_breakdown", metrics)
         self.assertGreaterEqual(metrics["attribution_breakdown"].get("twitter", 0), 1)
 
         # 4. Verticalized B2B intelligence feeds
-        self.assertEqual(self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": "agy_free_dev_001"}).status_code, 403)
-        res_ai = self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": "agy_pro_live_778"})
+        self.assertEqual(self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": _TEST_FREE_KEY}).status_code, 403)
+        res_ai = self.client.get("/api/v1/verticals/ai-economics", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_ai.status_code, 200)
         self.assertEqual(res_ai.json()["vertical"], "ai_economics")
         self.assertGreaterEqual(res_ai.json()["count"], 1)
 
-        res_zd = self.client.get("/api/v1/verticals/zero-day-radar", headers={"X-API-Key": "agy_pro_live_778"})
+        res_zd = self.client.get("/api/v1/verticals/zero-day-radar", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_zd.status_code, 200)
         self.assertEqual(res_zd.json()["vertical"], "zero_day_radar")
 
@@ -954,7 +978,7 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_ssrf_internal = self.client.post(
             "/api/v1/webhooks",
             json={"url": "http://metadata.internal/latest/meta-data/"},
-            headers={"X-API-Key": "agy_pro_live_778"}
+            headers={"X-API-Key": _TEST_PRO_KEY}
         )
         self.assertEqual(res_ssrf_internal.status_code, 400)
 

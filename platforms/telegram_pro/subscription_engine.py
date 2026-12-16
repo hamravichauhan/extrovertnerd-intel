@@ -22,6 +22,39 @@ FREE_DAILY_QUERY_LIMIT = 3
 PRO_STARS_PRICE = 500  # 500 Telegram Stars (~$29/mo)
 
 
+def _ensure_stripe_events_table(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS processed_stripe_events (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT,
+            processed_at TEXT NOT NULL
+        );
+    """)
+
+
+def _ensure_link_tables(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_link_codes (
+            code TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER DEFAULT 0,
+            failed_attempts INTEGER DEFAULT 0
+        );
+    """)
+    try:
+        conn.execute("ALTER TABLE telegram_link_codes ADD COLUMN failed_attempts INTEGER DEFAULT 0;")
+    except sqlite3.OperationalError:
+        pass
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_link_attempts (
+            bucket TEXT PRIMARY KEY,
+            failed_count INTEGER DEFAULT 0,
+            window_start INTEGER NOT NULL
+        );
+    """)
+
+
 def init_subscription_db():
     """Initializes user subscriptions and quota tracking in tech vault."""
     conn = get_db_connection()
@@ -45,6 +78,8 @@ def init_subscription_db():
         cur.execute("ALTER TABLE user_subscriptions ADD COLUMN acquisition_source TEXT DEFAULT 'direct';")
     except sqlite3.OperationalError:
         pass
+    _ensure_link_tables(conn)
+    _ensure_stripe_events_table(conn)
     conn.commit()
     conn.close()
 
@@ -203,22 +238,102 @@ def activate_stripe_subscription(
     return get_user_subscription(target_uid)
 
 
-def deactivate_stripe_subscription(stripe_customer_id: str) -> bool:
-    """Downgrades a Stripe subscriber back to free tier when subscription is cancelled."""
-    if not stripe_customer_id:
-        return False
+def record_stripe_event_if_new(event_id: str, event_type: str = "") -> bool:
+    """Atomically records a Stripe event_id. Returns False if event_id was already processed."""
+    clean_id = str(event_id or "").strip()
+    if not clean_id:
+        return True
     init_subscription_db()
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        UPDATE user_subscriptions
-        SET tier = 'free', status = 'cancelled'
-        WHERE stripe_customer_id = ?
-    """, (stripe_customer_id,))
-    changed = cur.rowcount > 0
+    _ensure_stripe_events_table(conn)
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO processed_stripe_events (event_id, event_type, processed_at) VALUES (?, ?, ?)",
+        (clean_id, str(event_type or "")[:80], datetime.now(timezone.utc).isoformat()),
+    )
     conn.commit()
     conn.close()
-    return changed
+    return cur.rowcount == 1
+
+
+def revoke_stripe_subscription(
+    stripe_customer_id: str = "",
+    email: str = "",
+    telegram_user_id: Optional[int] = None,
+    reason: str = "cancelled",
+) -> Dict[str, Any]:
+    """
+    Revokes paid access across user_subscriptions (web + linked Telegram rows)
+    AND revokes all active API keys belonging to affected owner email(s).
+    """
+    cust = str(stripe_customer_id or "").strip()
+    clean_email = str(email or "").strip().lower()
+    if not cust and not clean_email and not telegram_user_id:
+        return {"deactivated": False, "rows_updated": 0, "keys_revoked": 0, "owners": []}
+
+    init_subscription_db()
+    conn = get_db_connection()
+    where_clauses = []
+    params = []
+    if cust:
+        where_clauses.append("stripe_customer_id = ?")
+        params.append(cust)
+    if clean_email:
+        where_clauses.append("LOWER(username) = ?")
+        params.append(clean_email)
+    if telegram_user_id:
+        where_clauses.append("user_id = ?")
+        params.append(int(telegram_user_id))
+
+    where_sql = " OR ".join(where_clauses)
+    existing_rows = conn.execute(
+        f"SELECT user_id, username FROM user_subscriptions WHERE {where_sql}",
+        params,
+    ).fetchall()
+
+    owners = set()
+    if clean_email:
+        owners.add(clean_email)
+    for r in existing_rows:
+        uname = str(r[1] or "").strip().lower()
+        if uname and "@" in uname:
+            owners.add(uname)
+
+    clean_status = str(reason or "cancelled").strip().lower()[:32] or "cancelled"
+    cur = conn.execute(
+        f"""
+        UPDATE user_subscriptions
+        SET tier = 'free', status = ?
+        WHERE {where_sql}
+        """,
+        [clean_status, *params],
+    )
+    rows_updated = int(cur.rowcount or 0)
+    conn.commit()
+    conn.close()
+
+    keys_revoked = 0
+    if owners:
+        try:
+            from auth_manager import revoke_keys_by_owner
+            for owner_email in owners:
+                keys_revoked += revoke_keys_by_owner(owner_email, reason=f"stripe_{clean_status}")
+        except Exception as exc:
+            print(f"[SUBSCRIPTION] Key revocation notice: {exc}")
+
+    return {
+        "deactivated": rows_updated > 0 or keys_revoked > 0,
+        "rows_updated": rows_updated,
+        "keys_revoked": keys_revoked,
+        "owners": sorted(owners),
+    }
+
+
+def deactivate_stripe_subscription(stripe_customer_id: str) -> bool:
+    """Downgrades a Stripe subscriber back to free tier and revokes their API keys."""
+    if not stripe_customer_id:
+        return False
+    res = revoke_stripe_subscription(stripe_customer_id=stripe_customer_id, reason="cancelled")
+    return bool(res.get("deactivated"))
 
 
 def get_subscription_by_email_or_customer(
@@ -299,26 +414,36 @@ def provision_vip_telegram_access(telegram_user_id: int) -> Dict[str, Any]:
     return {"provisioned": bool(invite_link), "invite_link": invite_link}
 
 
-def generate_telegram_link_code(email: str) -> str:
-    """Generates a 15-minute single-use verification code for linking Telegram to a web Pro account."""
+LINK_CODE_TTL_SECONDS = 600
+LINK_CODE_MAX_FAILED_ATTEMPTS = 5
+LINK_CODE_LOCKOUT_SECONDS = 900
+
+
+def _hash_link_code(code: str) -> str:
+    return hashlib.sha256(str(code or "").strip().encode("utf-8")).hexdigest()
+
+
+def generate_telegram_link_code(email: str, ttl_seconds: int = LINK_CODE_TTL_SECONDS) -> str:
+    """
+    Generates a 10-minute, high-entropy single-use verification code for linking Telegram
+    to a web Pro account. Stores only its SHA-256 hash and invalidates older unused codes.
+    """
     clean_email = email.strip().lower()
     if not clean_email or "@" not in clean_email:
         raise ValueError("Valid email address required.")
     init_subscription_db()
-    code = secrets.token_hex(3).upper()
-    exp_ts = int(time.time()) + 900
+    code = secrets.token_urlsafe(16)
+    code_hash = _hash_link_code(code)
+    exp_ts = int(time.time()) + max(60, int(ttl_seconds))
     conn = get_db_connection()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS telegram_link_codes (
-            code TEXT PRIMARY KEY,
-            email TEXT NOT NULL,
-            expires_at INTEGER NOT NULL,
-            used INTEGER DEFAULT 0
-        );
-    """)
+    _ensure_link_tables(conn)
     conn.execute(
-        "INSERT OR REPLACE INTO telegram_link_codes (code, email, expires_at, used) VALUES (?, ?, ?, 0)",
-        (code, clean_email, exp_ts)
+        "UPDATE telegram_link_codes SET used = 1, expires_at = 0 WHERE LOWER(email) = ? AND COALESCE(used, 0) = 0",
+        (clean_email,),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO telegram_link_codes (code, email, expires_at, used, failed_attempts) VALUES (?, ?, ?, 0, 0)",
+        (code_hash, clean_email, exp_ts)
     )
     conn.commit()
     conn.close()
@@ -328,10 +453,10 @@ def generate_telegram_link_code(email: str) -> str:
 def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "") -> Dict[str, Any]:
     """
     Links a Telegram user_id to an existing web/Stripe Pro subscription by email.
-    Requires a valid single-use link_code to prevent account takeover & enforces 1-to-1 binding.
+    Requires a valid hashed single-use link_code and enforces brute-force attempt limits.
     """
     clean_email = email.strip().lower()
-    clean_code = link_code.strip().upper()
+    clean_code = str(link_code or "").strip()
     if not clean_email or "@" not in clean_email:
         return {"linked": False, "is_pro": False, "reason": "Invalid email address."}
     if not clean_code:
@@ -343,19 +468,55 @@ def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "
 
     init_subscription_db()
     conn = get_db_connection()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS telegram_link_codes (
-            code TEXT PRIMARY KEY,
-            email TEXT NOT NULL,
-            expires_at INTEGER NOT NULL,
-            used INTEGER DEFAULT 0
-        );
-    """)
+    _ensure_link_tables(conn)
+    now_ts = int(time.time())
+
+    # Enforce per-user and per-email brute-force lockout
+    buckets = [f"tg:{int(telegram_user_id)}", f"email:{clean_email}"]
+    for bkt in buckets:
+        att = conn.execute(
+            "SELECT failed_count, window_start FROM telegram_link_attempts WHERE bucket = ?",
+            (bkt,),
+        ).fetchone()
+        if att and (now_ts - int(att[1])) < LINK_CODE_LOCKOUT_SECONDS and int(att[0]) >= LINK_CODE_MAX_FAILED_ATTEMPTS:
+            conn.close()
+            return {
+                "linked": False,
+                "is_pro": False,
+                "reason": "Too many failed verification attempts. Wait 15 minutes and generate a new code."
+            }
+
+    code_hash = _hash_link_code(clean_code)
     code_row = conn.execute(
         "SELECT email, expires_at, used FROM telegram_link_codes WHERE code = ?",
-        (clean_code,)
+        (code_hash,)
     ).fetchone()
-    if not code_row or code_row[0] != clean_email or int(code_row[2]) != 0 or int(code_row[1]) < int(time.time()):
+    if not code_row or str(code_row[0]).lower() != clean_email or int(code_row[2]) != 0 or int(code_row[1]) < now_ts:
+        for bkt in buckets:
+            att = conn.execute(
+                "SELECT failed_count, window_start FROM telegram_link_attempts WHERE bucket = ?",
+                (bkt,),
+            ).fetchone()
+            if att and (now_ts - int(att[1])) < LINK_CODE_LOCKOUT_SECONDS:
+                new_cnt = int(att[0]) + 1
+                win_start = int(att[1])
+            else:
+                new_cnt = 1
+                win_start = now_ts
+            conn.execute(
+                "INSERT OR REPLACE INTO telegram_link_attempts (bucket, failed_count, window_start) VALUES (?, ?, ?)",
+                (bkt, new_cnt, win_start),
+            )
+            if new_cnt >= LINK_CODE_MAX_FAILED_ATTEMPTS:
+                conn.execute(
+                    "UPDATE telegram_link_codes SET used = 1, expires_at = 0 WHERE LOWER(email) = ? AND COALESCE(used, 0) = 0",
+                    (clean_email,),
+                )
+        conn.execute(
+            "UPDATE telegram_link_codes SET failed_attempts = COALESCE(failed_attempts, 0) + 1 WHERE LOWER(email) = ? AND COALESCE(used, 0) = 0",
+            (clean_email,),
+        )
+        conn.commit()
         conn.close()
         return {"linked": False, "is_pro": False, "reason": "Invalid, expired, or already-used verification code."}
 
@@ -368,8 +529,10 @@ def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "
             "reason": f"No active Pro subscription found for {clean_email}."
         }
 
-    # Mark code as used & enforce 1-to-1 Telegram binding (revoke any prior Telegram ID linked to this email)
-    conn.execute("UPDATE telegram_link_codes SET used = 1 WHERE code = ?", (clean_code,))
+    # Mark code as used, clear attempt counters & enforce 1-to-1 Telegram binding
+    conn.execute("UPDATE telegram_link_codes SET used = 1, expires_at = 0 WHERE code = ?", (code_hash,))
+    for bkt in buckets:
+        conn.execute("DELETE FROM telegram_link_attempts WHERE bucket = ?", (bkt,))
     conn.execute(
         "UPDATE user_subscriptions SET tier = 'free', status = 'unlinked' WHERE LOWER(username) = ? AND user_id != ? AND user_id < 9000000000000",
         (clean_email, telegram_user_id)

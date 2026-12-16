@@ -1,17 +1,58 @@
+import json
+import os
+import shutil
+import tempfile
 import time
+
+_TMP_API_DIR = tempfile.mkdtemp(prefix="en_test_api_")
+os.environ.setdefault("EXTROVERTNERD_DATA_DIR", _TMP_API_DIR)
+os.environ.setdefault("LOCAL_TEST_MODE", "true")
+
 from fastapi.testclient import TestClient
 from api import app
+from auth_manager import generate_new_api_key
+from vault import get_db_connection, init_vault
 
 client = TestClient(app)
 
-# Test API Keys defined in auth_manager.py
-KEY_FREE = "agy_free_dev_001"
-KEY_PRO = "agy_pro_live_778"
-KEY_ENTERPRISE = "agy_ent_vip_990"
-KEY_ADMIN = "agy_admin_master_secret"
+KEY_FREE = ""
+KEY_PRO = ""
+KEY_ENTERPRISE = ""
+KEY_ADMIN = ""
 
 
 def run_api_audit_and_tests():
+    global KEY_FREE, KEY_PRO, KEY_ENTERPRISE, KEY_ADMIN
+    init_vault()
+    conn = get_db_connection()
+    if conn.execute("SELECT COUNT(*) FROM stories").fetchone()[0] == 0:
+        conn.execute(
+            """
+            INSERT INTO stories (id, title, summary, link, source, category, virality_score, harvested_at, tier, why_it_matters, metrics, key_quotes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "api_test_seed_1",
+                "Nvidia Unveils Next-Gen AI Chip Cluster",
+                "Nvidia details high-bandwidth interconnect and $10B capex partnership.",
+                "https://example.com/nvidia-cluster",
+                "Wire",
+                "AI_RESEARCH",
+                95,
+                "2026-12-01T00:00:00Z",
+                "TOP_10",
+                "Sets new compute density baseline.",
+                json.dumps(["$10B", "CVE-2026-0001"]),
+                json.dumps(["Architecture drives performance."]),
+            ),
+        )
+        conn.commit()
+    conn.close()
+    KEY_FREE = generate_new_api_key("free", "api_free@example.com")["api_key"]
+    KEY_PRO = generate_new_api_key("pro", "api_pro@example.com")["api_key"]
+    KEY_ENTERPRISE = generate_new_api_key("enterprise", "api_ent@example.com")["api_key"]
+    KEY_ADMIN = generate_new_api_key("admin", "api_admin@example.com")["api_key"]
+
     print("=" * 75)
     print("🧪 1. SYSTEM HEALTH & PUBLIC ACCESS TESTS")
     print("=" * 75)
@@ -181,4 +222,7 @@ def run_api_audit_and_tests():
 
 
 if __name__ == "__main__":
-    run_api_audit_and_tests()
+    try:
+        run_api_audit_and_tests()
+    finally:
+        shutil.rmtree(_TMP_API_DIR, ignore_errors=True)

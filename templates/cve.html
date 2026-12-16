@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% set active_nav = 'intel' %}
+
+{% block title %}{{ cve_id }} Advisory Analysis, Affected Vendors &amp; Signals | ExtrovertNerd{% endblock %}
+{% block meta_description %}{{ (cve_id ~ ' security intelligence briefing on ExtrovertNerd: ' ~ (stories|length) ~ ' tracked advisory signals, affected vendors, and mitigation timeline.')[:160] }}{% endblock %}
+
+{% block json_ld %}
+{% set _v_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": {{ (cve_id ~ ' Security Advisory & Exploit Intelligence') | tojson }},
+  "about": {{ cve_id | tojson }},
+  "datePublished": {{ (latest_date or '') | tojson }},
+  "description": {{ ((cve_id ~ ' tracked across ' ~ (stories|length) ~ ' security intelligence signals on ExtrovertNerd.')[:160]) | tojson }},
+  "publisher": {
+    "@type": "Organization",
+    "name": "ExtrovertNerd",
+    "url": {{ _v_portal | tojson }}
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": {{ (_v_portal ~ '/cve/' ~ cve_id) | tojson }}
+  }
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 860px; margin: 32px auto 64px;">
+    <div style="margin-bottom: 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <a href="/intel#cves" class="text-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
+            Zero-Day &amp; CVE Threat Board
+        </a>
+        <span class="mono muted" style="font-size:11px;">THREAT ADVISORY · {{ stories|length }} TRACKED SIGNALS</span>
+    </div>
+
+    <span class="eyebrow"><span class="tiny-square"></span> SECURITY INTELLIGENCE &amp; EXPLOIT DOSSIER</span>
+    <h1 style="font-size: clamp(26px, 4vw, 42px); margin: 10px 0 14px;">{{ cve_id }}</h1>
+
+    {% if affected_entities %}
+    <div style="border:1px solid var(--line); background:var(--paper); padding:14px 16px; margin-bottom:24px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+        <span class="mono muted" style="font-size:11px;">MENTIONED VENDORS:</span>
+        {% for ent in affected_entities %}
+        <a href="/entity/{{ ent.name | urlencode }}" class="tag accent-tag" style="text-decoration:none;">{{ ent.name }}</a>
+        {% if ent.ledger_slug %}
+        <a href="/ledger/entity/{{ ent.ledger_slug }}" class="mono" style="font-size:11px; color:var(--accent); text-decoration:underline;">({{ ent.name }} Promise Record)</a>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div style="display:flex; flex-direction:column; gap:14px;">
+        {% for s in stories %}
+        <article class="story-card" style="padding:20px; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="mono muted" style="font-size:11px;">{{ (s.harvested_at or '')[:10] }} · {{ s.source or 'Security Wire' }}</span>
+                <span class="category-tag">{{ s.category or 'Security' }}</span>
+            </div>
+            <h2 style="font-size:18px; line-height:1.35; margin:0;"><a href="/story/{{ s.id }}">{{ s.title }}</a></h2>
+            {% if s.summary %}<p class="story-summary">{{ s.summary }}</p>{% endif %}
+            {% if s.why_it_matters %}
+            <div style="border-left:2px solid var(--accent); padding-left:10px; font-size:13px; color:var(--ink);">
+                <strong>Impact:</strong> {{ s.why_it_matters }}
+            </div>
+            {% endif %}
+            <div class="story-actions" style="padding-top:4px;">
+                <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read advisory source</a>
+                <a href="/story/{{ s.id }}" class="text-link">View Full Brief &rarr;</a>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

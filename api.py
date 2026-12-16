@@ -26,6 +26,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from config import DATA_DIR
 from vault import (
+    DB_PATH as VAULT_DB_PATH,
     init_vault,
     get_db_connection,
     get_vault_stats,
@@ -38,6 +39,9 @@ from velocity import compute_trend_velocity, get_pre_viral_alerts
 from auth_manager import (
     authenticate_api_key,
     generate_new_api_key,
+    revoke_api_key,
+    list_api_keys,
+    is_admin_configured,
     get_key_quota_info,
     get_or_create_user_api_key
 )
@@ -52,6 +56,9 @@ from platforms.telegram_pro.subscription_engine import (
     init_subscription_db,
     activate_stripe_subscription,
     deactivate_stripe_subscription,
+    revoke_stripe_subscription,
+    record_stripe_event_if_new,
+    LINK_CODE_TTL_SECONDS,
     get_user_subscription,
     get_subscription_by_email_or_customer,
     provision_vip_telegram_access,
@@ -76,36 +83,254 @@ from webhook_engine import (
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
-_SESSION_SECRET = os.getenv("PORTAL_SESSION_SECRET", "").strip() or secrets.token_hex(32)
+
+DEFAULT_PUBLIC_PORTAL_URL = "https://extrovertnerd.ravichauhanbhai26.workers.dev"
+
+
+def get_public_portal_url() -> str:
+    """Returns canonical public portal URL with trailing slash stripped."""
+    raw = (os.getenv("PUBLIC_PORTAL_URL") or "").strip().rstrip("/")
+    return raw or DEFAULT_PUBLIC_PORTAL_URL
+
+
+def _strip_host_port(raw_host: str) -> str:
+    h = (raw_host or "").split(",")[0].strip().lower()
+    if h.startswith("["):
+        end = h.find("]")
+        return h[1:end] if end != -1 else h
+    return h.split(":", 1)[0]
+
+
+_SAFE_HOST_RE = re.compile(r"^[a-z0-9.-]{1,253}$")
+
+
+def _extract_request_host(request: Request) -> str:
+    proxy_secret = os.getenv("CLOUDFLARE_PROXY_SECRET", "").strip()
+    custom_host = _strip_host_port(request.headers.get("x-extrovertnerd-host") or "")
+    if custom_host and _SAFE_HOST_RE.fullmatch(custom_host):
+        canonical_host = (urllib.parse.urlparse(get_public_portal_url()).hostname or "").lower()
+        if proxy_secret:
+            provided = (request.headers.get("x-extrovertnerd-proxy-secret") or "").strip()
+            if provided and hmac.compare_digest(provided, proxy_secret):
+                return custom_host
+        elif canonical_host and custom_host == canonical_host:
+            return custom_host
+
+    client_host = request.client.host if request.client else ""
+    trust_proxy = (
+        client_host in ("127.0.0.1", "::1")
+        or os.getenv("TRUSTED_PROXY", "").lower() in ("true", "1")
+        or os.getenv("ENV", "dev").lower() == "production"
+    )
+    if trust_proxy:
+        xfh = (request.headers.get("x-forwarded-host") or "").strip()
+        if xfh:
+            return _strip_host_port(xfh)
+    return _strip_host_port(request.headers.get("host") or "")
+
+
+def is_noindex_host(request: Request) -> bool:
+    """Returns True when request arrives on a mirror/preview host rather than canonical or localhost."""
+    host = _extract_request_host(request)
+    if not host:
+        return False
+    canonical_host = (urllib.parse.urlparse(get_public_portal_url()).hostname or "").lower()
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return False
+    if canonical_host and host == canonical_host:
+        return False
+    return True
+
+
+def _resolve_ledger_db_path() -> Optional[str]:
+    """Locates promise_ledger.db without importing conflicting sub-app modules."""
+    env_path = (os.getenv("LEDGER_DB_PATH") or "").strip()
+    if env_path and os.path.exists(env_path):
+        return env_path
+    ledger_data_dir = (os.getenv("LEDGER_DATA_DIR") or "").strip()
+    if ledger_data_dir:
+        candidate = os.path.join(ledger_data_dir, "promise_ledger.db")
+        if os.path.exists(candidate):
+            return candidate
+    try:
+        from ledger_bridge import resolve_ledger_dir
+        ldir = resolve_ledger_dir()
+        if ldir:
+            candidate = os.path.join(ldir, "data", "promise_ledger.db")
+            if os.path.exists(candidate):
+                return candidate
+    except Exception:
+        pass
+    return None
+
+
+_LEDGER_ENTITY_CACHE: Dict[str, Any] = {"ts": 0.0, "db_path": None, "map": {}}
+
+
+def _normalize_entity_token(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+
+
+def _load_ledger_entity_map() -> Dict[str, str]:
+    ledger_db = _resolve_ledger_db_path()
+    if not ledger_db:
+        return {}
+    now_ts = time.time()
+    if (
+        _LEDGER_ENTITY_CACHE["db_path"] == ledger_db
+        and (now_ts - _LEDGER_ENTITY_CACHE["ts"]) < 120.0
+    ):
+        return _LEDGER_ENTITY_CACHE["map"]
+
+    mapping: Dict[str, str] = {}
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{ledger_db}?mode=ro", uri=True, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT slug, name, aliases FROM entities WHERE tracked = 1").fetchall()
+        for r in rows:
+            slug = str(r["slug"] or "").strip()
+            name = str(r["name"] or "").strip()
+            if not slug:
+                continue
+            mapping[slug.lower()] = slug
+            if name:
+                mapping[name.lower()] = slug
+                norm_n = _normalize_entity_token(name)
+                if norm_n:
+                    mapping[norm_n] = slug
+            for alias in safe_json_loads(r["aliases"], []):
+                al = str(alias or "").strip()
+                if al:
+                    mapping[al.lower()] = slug
+                    norm_a = _normalize_entity_token(al)
+                    if norm_a:
+                        mapping[norm_a] = slug
+    except Exception:
+        pass
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    _LEDGER_ENTITY_CACHE.update({"ts": now_ts, "db_path": ledger_db, "map": mapping})
+    return mapping
+
+
+def _match_ledger_entity_slug(entity_name: Optional[str]) -> Optional[str]:
+    if not entity_name:
+        return None
+    raw = str(entity_name).strip()
+    if not raw or raw.lower() in ("technology ecosystem", "general", "unknown"):
+        return None
+    mapping = _load_ledger_entity_map()
+    if not mapping:
+        return None
+    low = raw.lower()
+    if low in mapping:
+        return mapping[low]
+    norm = _normalize_entity_token(raw)
+    if norm in mapping:
+        return mapping[norm]
+    return None
+
+
+def _is_thin_story(s: Dict[str, Any]) -> bool:
+    """Marks ultra-thin single-source blurbs noindex to protect crawl budget."""
+    score = float(s.get("virality_score") or 0)
+    text_blob = f"{s.get('summary') or ''} {s.get('why_it_matters') or ''}".strip()
+    words = len(text_blob.split())
+    conv = int(s.get("convergence_count") or 1)
+    has_metrics = bool(s.get("metrics"))
+    has_cve = bool(re.search(r"\bCVE-\d{4}-\d{4,}\b", f"{s.get('title') or ''} {text_blob}", re.I))
+    return score < 60 and words < 40 and conv <= 1 and not has_metrics and not has_cve
+
+
+def _extract_cve_ids(text: str) -> List[str]:
+    seen = set()
+    found: List[str] = []
+    for m in re.findall(r"\bCVE-\d{4}-\d{4,8}\b", text or "", flags=re.I):
+        up = m.upper()
+        if up not in seen:
+            seen.add(up)
+            found.append(up)
+    return found
+
+
+def submit_indexnow_urls(urls: List[str]) -> Dict[str, Any]:
+    """Submits updated canonical URLs to IndexNow when configured outside test mode."""
+    key = (os.getenv("INDEXNOW_KEY") or "").strip()
+    if not key or not re.fullmatch(r"[a-zA-Z0-9-]{8,128}", key):
+        return {"submitted": 0, "reason": "indexnow_key_not_configured"}
+    if os.getenv("LOCAL_TEST_MODE", "").lower() in ("true", "1"):
+        return {"submitted": 0, "reason": "disabled_in_local_test_mode"}
+
+    portal = get_public_portal_url()
+    canon_host = (urllib.parse.urlparse(portal).hostname or "").lower()
+    valid_urls = []
+    for u in urls or []:
+        s = str(u or "").strip()
+        if not s:
+            continue
+        if s.startswith("/"):
+            s = f"{portal}{s}"
+        parsed = urllib.parse.urlparse(s)
+        if parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() == canon_host:
+            valid_urls.append(s)
+
+    if not valid_urls:
+        return {"submitted": 0, "reason": "no_valid_canonical_urls"}
+
+    payload = {
+        "host": canon_host,
+        "key": key,
+        "keyLocation": f"{portal}/indexnow-key.txt",
+        "urlList": valid_urls[:50],
+    }
+    try:
+        r = requests.post("https://api.indexnow.org/indexnow", json=payload, timeout=4.0)
+        return {"submitted": len(payload["urlList"]), "status_code": r.status_code}
+    except Exception as err:
+        return {"submitted": 0, "error": str(err)}
+
+
+templates.env.globals["get_public_portal_url"] = get_public_portal_url
+
+
+def _is_agency_routes_enabled() -> bool:
+    return os.getenv("ENABLE_AGENCY_ROUTES", "false").strip().lower() in ("true", "1", "yes")
+
+
+def _get_session_secret() -> str:
+    sec = os.getenv("PORTAL_SESSION_SECRET", "").strip()
+    if not sec:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PORTAL_SESSION_SECRET is not configured."
+        )
+    return sec
 
 
 def _get_telegram_webhook_secret() -> str:
-    configured = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
-    if configured:
-        return configured
-    bot_tok = (
-        os.getenv("TELEGRAM_BOT_TOKEN")
-        or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
-        or os.getenv("ELEGRAM_BOT_TOKEN")
-        or ""
-    ).strip()
-    seed = f"{_SESSION_SECRET}:{bot_tok}".encode("utf-8")
-    return hashlib.sha256(seed).hexdigest()[:48]
+    return os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
 
 
 def _sign_token(payload: Dict[str, Any]) -> str:
+    secret = _get_session_secret()
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    sig = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    sig = hmac.new(secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{b64}.{sig}"
 
 
 def _verify_token(token: str) -> Optional[Dict[str, Any]]:
-    if not token or "." not in token:
+    secret = os.getenv("PORTAL_SESSION_SECRET", "").strip()
+    if not secret or not token or "." not in token:
         return None
     try:
         b64, sig = token.split(".", 1)
-        expected = hmac.new(_SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        expected = hmac.new(secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expected):
             return None
         padded = b64 + "=" * (-len(b64) % 4)
@@ -127,6 +352,13 @@ def _get_portal_session(request: Request) -> Optional[Dict[str, Any]]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true" and not os.path.exists(VAULT_DB_PATH):
+        try:
+            from hf_vault_sync import restore_vault_from_hf
+            restore_vault_from_hf()
+        except Exception as hf_err:
+            print(f"[LIFESPAN] HF restore notice: {hf_err}")
+
     init_vault()
     init_subscription_db()
     init_pager_db()
@@ -192,7 +424,7 @@ async def lifespan(_app: FastAPI):
     if bot_token and os.getenv("ENABLE_BOT_SERVICE", "true").lower() in ("true", "1"):
         use_webhook = os.getenv("TELEGRAM_USE_WEBHOOK", "false").lower() in ("true", "1")
         portal_url = (os.getenv("PUBLIC_PORTAL_URL") or "").strip().rstrip("/")
-        if use_webhook and portal_url.startswith("https://"):
+        if use_webhook and portal_url.startswith("https://") and _get_telegram_webhook_secret():
             import threading
             def _register_webhook():
                 try:
@@ -310,25 +542,31 @@ _HTML_PAGE_CACHE: Dict[str, Any] = {}
 _API_BOOT_STAMP: int = int(time.time())
 
 
-def _compute_public_etag(path: str) -> str:
+def _compute_public_etag(path: str, seo_noindex: bool = False) -> str:
     h_path = os.path.join(DATA_DIR, "health_status.json")
     mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
     total = get_vault_stats().get("total_stories", 0)
-    path_crc = zlib.crc32(path.encode("utf-8")) & 0xFFFF
+    raw = f"{path}:noindex={int(seo_noindex)}"
+    path_crc = zlib.crc32(raw.encode("utf-8")) & 0xFFFF
     return f'W/"{_API_BOOT_STAMP}-{mtime}-{total}-{path_crc:x}"'
 
 
 @app.middleware("http")
 async def add_rate_limit_and_security_headers(request: Request, call_next):
-    """Injects standard security headers, early 304 ETag short-circuit, and X-RateLimit headers."""
+    """Injects standard security headers, SEO canonical state, 304 ETag short-circuit, and X-RateLimit headers."""
     p = request.url.path
+    seo_noindex = is_noindex_host(request)
+    request.state.public_portal_url = get_public_portal_url()
+    request.state.seo_noindex = seo_noindex
+    request.state.canonical_path = p or "/"
+
     is_cacheable_public = request.method == "GET" and (
         p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/"))
     )
     etag = None
     if is_cacheable_public:
         try:
-            etag = _compute_public_etag(p)
+            etag = _compute_public_etag(p, seo_noindex=seo_noindex)
             if request.headers.get("if-none-match") == etag:
                 return Response(
                     status_code=304,
@@ -418,7 +656,7 @@ def _resolve_public_base_url(request: Request) -> str:
     if configured:
         return configured
     if os.getenv("ENV", "dev").lower() == "production":
-        return "https://extrovertnerd.com"
+        return get_public_portal_url()
     return str(request.base_url).rstrip("/")
 
 
@@ -606,17 +844,52 @@ def verify_key(auth: Dict[str, Any] = Depends(authenticate_api_key)):
 
 @app.post("/api/v1/keys/generate", tags=["API Key & Monetization"])
 def create_key(
-    tier: str = Query("free", description="Subscription tier: free, pro, enterprise"),
+    tier: str = Query("free", description="Subscription tier: free, pro, ultra, enterprise"),
     owner: str = Query(..., description="Subscriber email or organization name"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
-    """(Admin Only) Generates a new cryptographically secure API key for subscribers."""
-    if auth.get("tier") != "admin":
+    """(Admin Only) Generates a new cryptographically secure API key for subscribers (stored hashed)."""
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required to generate commercial API keys."
         )
     return generate_new_api_key(tier=tier, owner=owner)
+
+
+@app.post("/api/v1/keys/revoke", tags=["API Key & Monetization"])
+def revoke_key_endpoint(
+    payload: Dict[str, Any],
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Admin Only) Revokes an API key by raw key, SHA-256 hash, or key_prefix."""
+    if not is_admin_configured() or auth.get("tier") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required to revoke API keys."
+        )
+    identifier = str(payload.get("identifier") or payload.get("api_key") or payload.get("key_hash") or "").strip()
+    reason = str(payload.get("reason") or "admin_revoked").strip()
+    if not identifier:
+        raise HTTPException(status_code=400, detail="identifier, api_key, or key_hash is required.")
+    revoked = revoke_api_key(identifier, reason=reason)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    return {"status": "revoked", "key_prefix": revoked.get("key_prefix"), "key_hash": revoked.get("key_hash"), "owner": revoked.get("owner")}
+
+
+@app.get("/api/v1/keys", tags=["API Key & Monetization"])
+def list_keys_endpoint(
+    include_revoked: bool = Query(True),
+    auth: Dict[str, Any] = Depends(authenticate_api_key)
+):
+    """(Admin Only) Lists hashed API key metadata (never plaintext secrets)."""
+    if not is_admin_configured() or auth.get("tier") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required to list API keys."
+        )
+    return {"keys": list_api_keys(include_revoked=include_revoked)}
 
 
 # ============================================================
@@ -1377,7 +1650,7 @@ def trigger_pipeline_run(
     (Admin Only) Triggers on-demand autonomous ingestion and platform asset generation.
     Executes in the background without blocking the HTTP connection.
     """
-    if auth.get("tier") != "admin":
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin credentials required to trigger background pipeline execution."
@@ -1515,6 +1788,11 @@ def create_stripe_checkout(payload: Dict[str, Any], request: Request):
 async def telegram_webhook(request: Request):
     """Receives and processes incoming Telegram user actions (button taps, slash commands, callbacks)."""
     expected_secret = _get_telegram_webhook_secret()
+    if not expected_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="TELEGRAM_WEBHOOK_SECRET is not configured."
+        )
     provided_secret = (request.headers.get("x-telegram-bot-api-secret-token") or "").strip()
     if not provided_secret or not hmac.compare_digest(provided_secret, expected_secret):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid Telegram webhook secret token.")
@@ -1530,7 +1808,7 @@ async def telegram_webhook(request: Request):
 @app.get("/api/v1/telegram/bot-info", tags=["Telegram Bot"])
 def telegram_bot_info(auth: Dict[str, Any] = Depends(authenticate_api_key)):
     """(Admin Only) Returns live diagnostic telemetry from Telegram Bot API (getMe, getWebhookInfo, runtime state)."""
-    if auth.get("tier") != "admin":
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     from bot_service import get_bot_token, get_api_base, get_bot_runtime_state
     token = get_bot_token()
@@ -1573,7 +1851,7 @@ def elevate_telegram_user(
     auth: Dict[str, Any] = Depends(authenticate_api_key),
 ):
     """(Admin Only) Elevates a user to Pro/VIP tier for administrative provisioning."""
-    if auth.get("tier") != "admin":
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     if not user_id:
         raise HTTPException(status_code=400, detail="Query parameter user_id is required.")
@@ -1594,7 +1872,7 @@ def trigger_autonomous_pipeline(
 ):
     """(Admin Only) Triggers an immediate autonomous intelligence ingestion, refinement, and Telegram dispatch cycle."""
     global _LAST_PIPELINE_TRIGGER_TS
-    if auth.get("tier") != "admin":
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     now_ts = time.time()
     if not force and (now_ts - _LAST_PIPELINE_TRIGGER_TS) < 60.0:
@@ -1621,80 +1899,115 @@ def trigger_autonomous_pipeline(
 
 @app.post("/api/v1/billing/webhook", tags=["Billing & Subscriptions"])
 async def stripe_webhook(request: Request):
-    """Handles Stripe webhook events to activate or revoke Pro/VIP tier in user_subscriptions."""
+    """Handles signed Stripe webhook events idempotently, checking status and revoking access + API keys."""
     raw_body = await request.body()
     sig_header = request.headers.get("stripe-signature", "")
     webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    if not webhook_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="STRIPE_WEBHOOK_SECRET must be configured."
+        )
 
-    if webhook_secret:
-        try:
-            event = stripe.Webhook.construct_event(raw_body, sig_header, webhook_secret)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Invalid Stripe webhook signature: {str(e)}")
-    else:
-        is_prod = os.getenv("ENV", "dev").lower() == "production"
-        has_stripe_key = bool(os.getenv("STRIPE_SECRET_KEY", "").strip())
-        if is_prod or has_stripe_key:
-            raise HTTPException(
-                status_code=500,
-                detail="STRIPE_WEBHOOK_SECRET must be configured when Stripe is active or in production."
-            )
-        try:
-            event = json.loads(raw_body.decode("utf-8"))
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
+    try:
+        event_obj = stripe.Webhook.construct_event(raw_body, sig_header, webhook_secret)
+        if hasattr(event_obj, "to_dict_recursive"):
+            event = event_obj.to_dict_recursive()
+        elif hasattr(event_obj, "to_dict"):
+            event = event_obj.to_dict()
+        else:
+            event = dict(event_obj)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid Stripe webhook signature: {str(e)}")
 
-    event_type = event.get("type", "")
+    event_type = str(event.get("type") or "")
+    event_id = str(event.get("id") or "").strip()
+    if event_id and not record_stripe_event_if_new(event_id, event_type):
+        return {"status": "already_processed", "event_id": event_id, "event_type": event_type}
+
     obj = (event.get("data") or {}).get("object") or {}
+    metadata = obj.get("metadata") or {}
+    tg_raw = metadata.get("telegram_user_id") or obj.get("client_reference_id")
+    tg_uid = int(tg_raw) if tg_raw and str(tg_raw).isdigit() else None
+    customer_details = obj.get("customer_details") or {}
+    billing_details = obj.get("billing_details") or {}
+    email = (
+        metadata.get("email")
+        or obj.get("customer_email")
+        or customer_details.get("email")
+        or obj.get("receipt_email")
+        or billing_details.get("email")
+        or ""
+    ).strip().lower()
+    customer_id = str(obj.get("customer") or "").strip()
+    subscription_id = str(obj.get("subscription") or obj.get("id") or "").strip()
+
+    _REVOCATION_SUB_STATUSES = ("canceled", "cancelled", "unpaid", "past_due", "incomplete_expired", "paused")
+
+    if event_type in ("customer.subscription.deleted", "customer.subscription.paused", "invoice.payment_failed", "charge.dispute.created"):
+        reason = {
+            "customer.subscription.deleted": "cancelled",
+            "customer.subscription.paused": "paused",
+            "invoice.payment_failed": "unpaid",
+            "charge.dispute.created": "disputed",
+        }[event_type]
+        rev = revoke_stripe_subscription(stripe_customer_id=customer_id, email=email, telegram_user_id=tg_uid, reason=reason)
+        return {"status": "processed", "event_type": event_type, "revoked": True, **rev}
+
+    if event_type == "charge.refunded":
+        amount_refunded = int(obj.get("amount_refunded") or 0)
+        is_refunded = obj.get("refunded")
+        if is_refunded is False and amount_refunded <= 0:
+            return {"status": "ignored", "event_type": event_type}
+        rev = revoke_stripe_subscription(stripe_customer_id=customer_id, email=email, telegram_user_id=tg_uid, reason="refunded")
+        return {"status": "processed", "event_type": event_type, "revoked": True, **rev}
+
+    if event_type == "customer.subscription.updated":
+        sub_status = str(obj.get("status") or "").strip().lower()
+        if sub_status in _REVOCATION_SUB_STATUSES:
+            rev = revoke_stripe_subscription(stripe_customer_id=customer_id, email=email, telegram_user_id=tg_uid, reason=sub_status)
+            return {"status": "processed", "event_type": event_type, "revoked": True, **rev}
+        if sub_status not in ("active", "trialing"):
+            return {"status": "ignored", "event_type": event_type, "subscription_status": sub_status}
+
+    if event_type == "checkout.session.completed":
+        pay_status = str(obj.get("payment_status") or "").strip().lower()
+        if pay_status and pay_status not in ("paid", "no_payment_required"):
+            return {"status": "ignored", "event_type": event_type, "payment_status": pay_status}
+
+    if event_type == "invoice.paid":
+        inv_status = str(obj.get("status") or "").strip().lower()
+        if obj.get("paid") is False or (inv_status and inv_status != "paid"):
+            return {"status": "ignored", "event_type": event_type, "invoice_status": inv_status}
 
     if event_type in ("checkout.session.completed", "invoice.paid", "customer.subscription.updated"):
-        metadata = obj.get("metadata") or {}
-        tg_raw = metadata.get("telegram_user_id") or obj.get("client_reference_id")
-        tg_uid = None
-        if tg_raw and str(tg_raw).isdigit():
-            tg_uid = int(tg_raw)
-
-        customer_details = obj.get("customer_details") or {}
-        email = (
-            metadata.get("email")
-            or obj.get("customer_email")
-            or customer_details.get("email")
-            or ""
-        )
-        customer_id = str(obj.get("customer") or "")
-        subscription_id = str(obj.get("subscription") or obj.get("id") or "")
-
-        if email or tg_uid:
-            acq_source = str(metadata.get("acquisition_source") or "direct")
-            plan_tier = str(metadata.get("tier") or "pro").strip().lower()
-            sub = activate_stripe_subscription(
-                user_id=tg_uid,
-                email=email,
-                stripe_customer_id=customer_id,
-                stripe_subscription_id=subscription_id,
-                duration_days=30,
-                acquisition_source=acq_source,
-                tier=plan_tier
-            )
-            vip_info = {"provisioned": False}
-            if tg_uid and event_type == "checkout.session.completed" and sub.get("is_ultra"):
-                vip_info = provision_vip_telegram_access(tg_uid)
-            return {
-                "status": "processed",
-                "event_type": event_type,
-                "tier": sub.get("tier"),
-                "user_id": sub.get("user_id"),
-                "vip_provisioned": vip_info.get("provisioned", False)
-            }
-
-    elif event_type == "customer.subscription.deleted":
-        customer_id = str(obj.get("customer") or "")
-        deactivated = deactivate_stripe_subscription(customer_id)
-        return {
-            "status": "processed",
-            "event_type": event_type,
-            "deactivated": deactivated
-        }
+        if email or tg_uid or customer_id:
+            if not email and customer_id:
+                existing = get_subscription_by_email_or_customer(stripe_customer_id=customer_id)
+                if existing and existing.get("user_id"):
+                    tg_uid = tg_uid or int(existing["user_id"])
+            if email or tg_uid:
+                acq_source = str(metadata.get("acquisition_source") or "direct")
+                plan_tier = str(metadata.get("tier") or "pro").strip().lower()
+                sub = activate_stripe_subscription(
+                    user_id=tg_uid,
+                    email=email,
+                    stripe_customer_id=customer_id,
+                    stripe_subscription_id=subscription_id,
+                    duration_days=30,
+                    acquisition_source=acq_source,
+                    tier=plan_tier
+                )
+                vip_info = {"provisioned": False}
+                if tg_uid and event_type == "checkout.session.completed" and sub.get("is_ultra"):
+                    vip_info = provision_vip_telegram_access(tg_uid)
+                return {
+                    "status": "processed",
+                    "event_type": event_type,
+                    "tier": sub.get("tier"),
+                    "user_id": sub.get("user_id"),
+                    "vip_provisioned": vip_info.get("provisioned", False)
+                }
 
     return {"status": "ignored", "event_type": event_type}
 
@@ -1941,7 +2254,7 @@ def provision_portal_api_key(request: Request, payload: Optional[Dict[str, Any]]
 
 @app.post("/api/v1/portal/telegram-link-code", tags=["Portal Auth & Self-Service"])
 def create_portal_telegram_link_code(request: Request):
-    """Generates a single-use 6-character code to securely link a Telegram account to this Ultra email."""
+    """Generates a single-use high-entropy code to securely link a Telegram account to this Ultra email."""
     _verify_csrf_origin(request)
     sess = _get_portal_session(request)
     if not sess:
@@ -1953,7 +2266,7 @@ def create_portal_telegram_link_code(request: Request):
     return {
         "email": sess["email"],
         "code": code,
-        "expires_in_seconds": 900,
+        "expires_in_seconds": LINK_CODE_TTL_SECONDS,
         "instruction": f"/link_email {sess['email']} {code}"
     }
 
@@ -2095,7 +2408,7 @@ def remove_portal_watchlist(keyword: str, request: Request):
 @app.get("/api/v1/telemetry", tags=["Admin & Operations"])
 def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
     """(Admin Only) Unified telemetry from autonomous engine, syndication, and subscriptions."""
-    if auth.get("tier") != "admin":
+    if not is_admin_configured() or auth.get("tier") != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
 
     health_file = os.path.join(DATA_DIR, "health_status.json")
@@ -2146,6 +2459,8 @@ def get_system_telemetry(auth: Dict[str, Any] = Depends(authenticate_api_key)):
 # ============================================================
 @app.get("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
 def get_agency_workspaces(auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if not _is_agency_routes_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
     return {"workspaces": list_workspaces()}
@@ -2153,6 +2468,8 @@ def get_agency_workspaces(auth: Dict[str, Any] = Depends(authenticate_api_key)):
 
 @app.post("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
 def upsert_agency_workspace(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    if not _is_agency_routes_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
     ws_id = str(payload.get("workspace_id", "")).strip()
@@ -2193,6 +2510,8 @@ def get_agency_approvals(
     item_status: str = Query("PENDING", alias="status"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
+    if not _is_agency_routes_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
     return {"items": list_pending_approvals(workspace_id=workspace_id, status=item_status.upper())}
@@ -2204,6 +2523,8 @@ def review_agency_approval(
     payload: Dict[str, str],
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
+    if not _is_agency_routes_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
     decision = str(payload.get("decision", "")).strip().upper()
@@ -2314,7 +2635,10 @@ def web_intel_hub(request: Request):
     stats = get_vault_stats()
     total_stories = stats.get("total_stories", 0)
     now_ts = time.time()
-    cached = _HTML_PAGE_CACHE.get("/intel")
+    portal_url = get_public_portal_url()
+    noindex_flag = int(bool(getattr(request.state, "seo_noindex", False)))
+    cache_key = f"/intel:{noindex_flag}:{portal_url}:{VAULT_DB_PATH}"
+    cached = _HTML_PAGE_CACHE.get(cache_key)
     if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
         return HTMLResponse(content=cached["html"])
 
@@ -2331,7 +2655,7 @@ def web_intel_hub(request: Request):
             "lead_time": None,
         },
     )
-    _HTML_PAGE_CACHE["/intel"] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    _HTML_PAGE_CACHE[cache_key] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
     return resp
 
 
@@ -2342,12 +2666,16 @@ def web_entity_page(entity_name: str, request: Request):
     from ripple_engine import get_entity_dossier
     dossier = get_entity_dossier(entity_name)
     dossier["stories"] = [serialize_story_row(s) for s in dossier["stories"]]
+    canonical_entity = urllib.parse.quote(str(dossier.get("entity") or entity_name).strip(), safe="")
+    ledger_slug = _match_ledger_entity_slug(dossier.get("entity"))
     return templates.TemplateResponse(
         request=request,
         name="entity.html",
         context={
             "total_stories": stats.get("total_stories", 0),
             "dossier": dossier,
+            "ledger_slug": ledger_slug,
+            "canonical_path": f"/entity/{canonical_entity}",
         },
     )
 
@@ -2366,7 +2694,7 @@ def get_public_feed(
 @app.get("/rss.xml", tags=["Stories & Radar"])
 def public_rss_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=50)):
     """Public RSS 2.0 feed of curated ExtrovertNerd intelligence signals."""
-    base_url = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    base_url = get_public_portal_url()
     stories = _query_public_stories(sector=sector, limit=limit, offset=0)
     items_xml = []
     for s in stories:
@@ -2395,7 +2723,7 @@ def public_rss_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=
 @app.get("/feed.json", tags=["Stories & Radar"])
 def public_json_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=50)):
     """Public JSON Feed 1.1 of curated ExtrovertNerd intelligence signals."""
-    base_url = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    base_url = get_public_portal_url()
     stories = _query_public_stories(sector=sector, limit=limit, offset=0)
     return {
         "version": "https://jsonfeed.org/version/1.1",
@@ -2417,6 +2745,233 @@ def public_json_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le
     }
 
 
+@app.get("/indexnow-key.txt", include_in_schema=False)
+def seo_indexnow_key_txt():
+    """Serves configured IndexNow verification key for search-engine ping ownership."""
+    key = (os.getenv("INDEXNOW_KEY") or "").strip()
+    if not key or not re.fullmatch(r"[a-zA-Z0-9-]{8,128}", key):
+        raise HTTPException(status_code=404, detail="IndexNow key is not configured.")
+    return Response(content=key, media_type="text/plain; charset=utf-8")
+
+
+@app.post("/api/v1/admin/indexnow/submit", tags=["Admin"])
+def admin_submit_indexnow(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
+    """(Admin Only) Submits updated canonical URLs to IndexNow."""
+    if not is_admin_configured() or auth.get("tier") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required.")
+    urls = payload.get("urls") if isinstance(payload, dict) else []
+    if not isinstance(urls, list):
+        raise HTTPException(status_code=400, detail="urls must be a JSON array.")
+    return submit_indexnow_urls([str(u) for u in urls])
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def seo_robots_txt():
+    """Crawler directives pointing search engines to the canonical XML sitemap."""
+    portal_url = get_public_portal_url()
+    body = "\n".join([
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /portal",
+        "Disallow: /api/",
+        "",
+        f"Sitemap: {portal_url}/sitemap.xml",
+        "",
+    ])
+    return Response(content=body, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def seo_sitemap_xml():
+    """Dynamic XML sitemap covering public hubs, stories, entities, and Tech Promise Ledger routes."""
+    base_url = get_public_portal_url()
+    static_entries = [
+        ("/", "hourly", "1.0"),
+        ("/intel", "hourly", "0.9"),
+        ("/arcs", "daily", "0.8"),
+        ("/radar", "hourly", "0.8"),
+        ("/ledger", "hourly", "0.9"),
+        ("/ledger/insights", "daily", "0.8"),
+        ("/ledger/compare", "weekly", "0.7"),
+        ("/ledger/methodology", "monthly", "0.6"),
+        ("/pricing", "weekly", "0.7"),
+        ("/docs", "weekly", "0.5"),
+    ]
+
+    url_blocks = []
+    seen_locs = set()
+
+    def _add_url(path: str, changefreq: str, priority: str, lastmod: str = "") -> None:
+        loc = f"{base_url}{path}"
+        if loc in seen_locs:
+            return
+        seen_locs.add(loc)
+        lm_tag = ""
+        if lastmod:
+            lm_clean = str(lastmod).strip()[:10]
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", lm_clean):
+                lm_tag = f"<lastmod>{html_lib.escape(lm_clean)}</lastmod>"
+        url_blocks.append(
+            f"<url><loc>{html_lib.escape(loc)}</loc>{lm_tag}"
+            f"<changefreq>{html_lib.escape(changefreq)}</changefreq>"
+            f"<priority>{html_lib.escape(priority)}</priority></url>"
+        )
+
+    for path, freq, prio in static_entries:
+        _add_url(path, freq, prio)
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        story_rows = conn.execute(
+            "SELECT id, title, summary, why_it_matters, metrics, virality_score, harvested_at FROM stories ORDER BY harvested_at DESC LIMIT 5000"
+        ).fetchall()
+        seen_cves = set()
+        for r in story_rows:
+            rd = dict(r)
+            rd["metrics"] = safe_json_loads(rd.get("metrics"), [])
+            sid = str(rd.get("id") or "").strip()
+            if sid and not _is_thin_story(rd):
+                _add_url(
+                    f"/story/{urllib.parse.quote(sid, safe='')}",
+                    "weekly",
+                    "0.7",
+                    str(rd.get("harvested_at") or ""),
+                )
+            cve_blob = f"{rd.get('title') or ''} {rd.get('summary') or ''} {' '.join(str(m) for m in rd['metrics'])}"
+            for cve in _extract_cve_ids(cve_blob):
+                if cve not in seen_cves:
+                    seen_cves.add(cve)
+                    _add_url(f"/cve/{cve}", "weekly", "0.8", str(rd.get("harvested_at") or ""))
+
+        arc_rows = conn.execute(
+            "SELECT arc_id, last_updated FROM story_arcs ORDER BY last_updated DESC LIMIT 1000"
+        ).fetchall()
+        for r in arc_rows:
+            aid = str(r["arc_id"] or "").strip()
+            if aid:
+                _add_url(
+                    f"/arc/{urllib.parse.quote(aid, safe='')}",
+                    "daily",
+                    "0.8",
+                    str(r["last_updated"] or ""),
+                )
+
+        entity_rows = conn.execute(
+            """
+            SELECT primary_entity, MAX(harvested_at) AS latest_at
+            FROM stories
+            WHERE primary_entity IS NOT NULL
+              AND TRIM(primary_entity) != ''
+              AND LOWER(TRIM(primary_entity)) != 'technology ecosystem'
+            GROUP BY TRIM(primary_entity)
+            ORDER BY COUNT(*) DESC, latest_at DESC
+            LIMIT 2000
+            """
+        ).fetchall()
+        for r in entity_rows:
+            ename = str(r["primary_entity"] or "").strip()
+            if ename:
+                _add_url(
+                    f"/entity/{urllib.parse.quote(ename, safe='')}",
+                    "daily",
+                    "0.7",
+                    str(r["latest_at"] or ""),
+                )
+    except Exception:
+        pass
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    ledger_db = _resolve_ledger_db_path()
+    if ledger_db:
+        lconn = None
+        try:
+            lconn = sqlite3.connect(f"file:{ledger_db}?mode=ro", uri=True, timeout=5.0)
+            lconn.row_factory = sqlite3.Row
+            l_entities = lconn.execute(
+                """
+                SELECT e.slug, e.country, e.entity_type, COUNT(c.id) AS claim_count
+                FROM entities e
+                LEFT JOIN entity_claims c ON c.entity_id = e.id AND COALESCE(c.review_status, 'approved') != 'rejected'
+                WHERE e.tracked = 1
+                GROUP BY e.id
+                ORDER BY claim_count DESC, e.slug ASC
+                """
+            ).fetchall()
+            country_slug_map = {
+                "US": "usa", "CN": "china", "IN": "india", "EU": "eu", "UK": "uk",
+                "TW": "taiwan", "KR": "south-korea", "JP": "japan", "CA": "canada", "GLOBAL": "global",
+            }
+            sector_slug_map = {
+                "lab": "ai-labs", "chip": "chips", "cloud": "cloud", "saas": "saas", "oss_project": "open-source",
+            }
+            top_compare_slugs: List[str] = []
+            for r in l_entities:
+                slug = str(r["slug"] or "").strip()
+                if slug:
+                    _add_url(
+                        f"/ledger/entity/{urllib.parse.quote(slug, safe='')}",
+                        "daily",
+                        "0.8",
+                    )
+                    if len(top_compare_slugs) < 6:
+                        top_compare_slugs.append(slug)
+                c_slug = country_slug_map.get(str(r["country"] or "").upper())
+                if c_slug:
+                    _add_url(f"/ledger/country/{c_slug}", "daily", "0.7")
+                s_slug = sector_slug_map.get(str(r["entity_type"] or "").lower())
+                if s_slug:
+                    _add_url(f"/ledger/sector/{s_slug}", "daily", "0.7")
+
+            for i in range(len(top_compare_slugs)):
+                for j in range(i + 1, len(top_compare_slugs)):
+                    _add_url(
+                        f"/ledger/compare/{top_compare_slugs[i]}-vs-{top_compare_slugs[j]}",
+                        "weekly",
+                        "0.7",
+                    )
+
+            l_claims = lconn.execute(
+                """
+                SELECT id, COALESCE(claim_date, created_at) AS lastmod
+                FROM entity_claims
+                WHERE COALESCE(review_status, 'approved') != 'rejected'
+                ORDER BY id DESC
+                LIMIT 5000
+                """
+            ).fetchall()
+            for r in l_claims:
+                cid = r["id"]
+                if cid is not None:
+                    _add_url(
+                        f"/ledger/claim/{int(cid)}",
+                        "weekly",
+                        "0.7",
+                        str(r["lastmod"] or ""),
+                    )
+        except Exception:
+            pass
+        finally:
+            if lconn is not None:
+                try:
+                    lconn.close()
+                except Exception:
+                    pass
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(url_blocks)
+        + "\n</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml; charset=utf-8")
+
+
 @app.head("/", include_in_schema=False)
 def root_head():
     """Zero-body HEAD response for Render/load-balancer root health probes."""
@@ -2429,7 +2984,10 @@ def web_dashboard(request: Request):
     stats = get_vault_stats()
     total_stories = stats.get("total_stories", 0)
     now_ts = time.time()
-    cached = _HTML_PAGE_CACHE.get("/")
+    portal_url = get_public_portal_url()
+    noindex_flag = int(bool(getattr(request.state, "seo_noindex", False)))
+    cache_key = f"/:{noindex_flag}:{portal_url}:{VAULT_DB_PATH}"
+    cached = _HTML_PAGE_CACHE.get(cache_key)
     if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
         return HTMLResponse(content=cached["html"])
 
@@ -2470,7 +3028,7 @@ def web_dashboard(request: Request):
             "latest_audio_url": latest_audio_url,
         }
     )
-    _HTML_PAGE_CACHE["/"] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    _HTML_PAGE_CACHE[cache_key] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
     return resp
 
 
@@ -2588,6 +3146,11 @@ def public_story_permalink(story_id: str, request: Request):
     from ripple_engine import compute_story_ripples, get_early_signal_lead_time
     ripple_data = compute_story_ripples(s)
     early_signal = get_early_signal_lead_time(s)
+    ledger_slug = _match_ledger_entity_slug(entity)
+    cve_ids = _extract_cve_ids(
+        f"{s.get('title') or ''} {s.get('summary') or ''} {' '.join(str(m) for m in (s.get('metrics') or []))}"
+    )
+    seo_noindex = bool(getattr(request.state, "seo_noindex", False)) or _is_thin_story(s)
 
     return templates.TemplateResponse(
         request=request,
@@ -2598,7 +3161,81 @@ def public_story_permalink(story_id: str, request: Request):
             "related_stories": related,
             "ripple_data": ripple_data,
             "early_signal": early_signal,
+            "ledger_slug": ledger_slug,
+            "cve_ids": cve_ids,
+            "seo_noindex": seo_noindex,
         }
+    )
+
+
+@app.get("/arc/{arc_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
+def public_arc_page(arc_id: str, request: Request):
+    """Dedicated crawlable chronological timeline page for a developing Story Arc."""
+    arc = get_story_arc(arc_id)
+    if not arc:
+        raise HTTPException(status_code=404, detail="Story arc not found.")
+    stats = get_vault_stats()
+    arc_entity = str(arc.get("primary_entity") or "").strip()
+    if arc_entity.lower() in ("technology ecosystem", "general", "unknown"):
+        arc_entity = ""
+    ledger_slug = _match_ledger_entity_slug(arc_entity) if arc_entity else None
+    return templates.TemplateResponse(
+        request=request,
+        name="arc.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "arc": arc,
+            "arc_entity": arc_entity,
+            "ledger_slug": ledger_slug,
+            "canonical_path": f"/arc/{urllib.parse.quote(arc_id, safe='')}",
+        },
+    )
+
+
+@app.get("/cve/{cve_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
+def public_cve_page(cve_id: str, request: Request):
+    """Dedicated SEO landing page for tracked CVE security advisories and affected vendors."""
+    raw = (cve_id or "").strip()
+    if not re.fullmatch(r"CVE-\d{4}-\d{4,8}", raw, flags=re.I):
+        raise HTTPException(status_code=404, detail="CVE advisory not found.")
+    norm_cve = raw.upper()
+
+    conn = get_db_connection()
+    rows = conn.execute(
+        """
+        SELECT * FROM stories
+        WHERE UPPER(title) LIKE ? OR UPPER(summary) LIKE ? OR UPPER(metrics) LIKE ?
+        ORDER BY harvested_at DESC
+        LIMIT 50
+        """,
+        (f"%{norm_cve}%", f"%{norm_cve}%", f"%{norm_cve}%"),
+    ).fetchall()
+    conn.close()
+    if not rows:
+        raise HTTPException(status_code=404, detail="CVE advisory not found.")
+
+    stories = [serialize_story_row(r) for r in rows]
+    seen_ents = set()
+    affected_entities = []
+    for s in stories:
+        pe = str(s.get("primary_entity") or "").strip()
+        if pe and pe.lower() not in ("technology ecosystem", "general", "unknown") and pe.lower() not in seen_ents:
+            seen_ents.add(pe.lower())
+            affected_entities.append({"name": pe, "ledger_slug": _match_ledger_entity_slug(pe)})
+
+    stats = get_vault_stats()
+    latest_date = str((stories[0].get("harvested_at") or "") if stories else "")
+    return templates.TemplateResponse(
+        request=request,
+        name="cve.html",
+        context={
+            "total_stories": stats.get("total_stories", 0),
+            "cve_id": norm_cve,
+            "stories": stories,
+            "affected_entities": affected_entities,
+            "latest_date": latest_date,
+            "canonical_path": f"/cve/{norm_cve}",
+        },
     )
 
 

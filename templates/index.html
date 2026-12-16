@@ -1,7 +1,38 @@
 {% extends "base.html" %}
 {% set active_nav = 'feed' %}
 
-{% block title %}ExtrovertNerd Tech Intelligence | Terminal{% endblock %}
+{% block title %}ExtrovertNerd Tech Intelligence — Early Signals, CVEs &amp; Vendor Promise Ledger{% endblock %}
+{% block meta_description %}ExtrovertNerd Tech Intelligence monitors breaking AI releases, CISA CVEs, venture funding, and pre-viral engineering signals alongside verified vendor promises.{% endblock %}
+
+{% block json_ld %}
+{% set _home_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "ExtrovertNerd",
+  "alternateName": ["ExtrovertNerd Tech Intelligence", "Extrovert Nerd"],
+  "url": {{ _home_portal | tojson }},
+  "potentialAction": {
+    "@type": "SearchAction",
+    "target": {{ (_home_portal ~ '/?q={search_term_string}') | tojson }},
+    "query-input": "required name=search_term_string"
+  }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "name": "ExtrovertNerd",
+  "alternateName": ["ExtrovertNerd Tech Intelligence", "Extrovert Nerd"],
+  "url": {{ _home_portal | tojson }},
+  "sameAs": [
+    "https://www.youtube.com/@theextrovertnerd"
+  ]
+}
+</script>
+{% endblock %}
 
 {% block content %}
 <section class="hero">
@@ -257,10 +288,13 @@
                     <span class="{% if loop.last %}latest{% endif %}" title="{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}"></span>
                     {% endfor %}
                 </div>
-                <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
-                    View full timeline
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-                </button>
+                <div style="display:flex; gap:12px; align-items:center;">
+                    <a href="/arc/{{ arc.arc_id }}" class="text-link">
+                        Full timeline
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+                    </a>
+                    <button type="button" class="button ghost" style="min-height:26px; padding:0 8px; font-size:11px;" onclick="inspectArc('{{ arc.arc_id }}')">Preview</button>
+                </div>
             </div>
         </article>
         {% else %}

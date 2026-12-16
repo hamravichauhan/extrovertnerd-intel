@@ -257,12 +257,19 @@ def _sync_forward(
         url = f"{url}?{query}"
 
     fwd_headers = {}
+    orig_host = ""
     for k, v in headers.items():
         kl = k.lower()
+        if kl == "host" and not orig_host:
+            orig_host = v
+        elif kl == "x-forwarded-host" and not orig_host:
+            orig_host = v
         if kl in _HOP_BY_HOP or kl == "host":
             continue
         fwd_headers[k] = v
     fwd_headers["X-Forwarded-Prefix"] = "/ledger"
+    if orig_host:
+        fwd_headers["X-Forwarded-Host"] = orig_host
 
     try:
         upstream = requests.request(

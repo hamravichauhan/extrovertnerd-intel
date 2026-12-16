@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% set active_nav = 'intel' %}
 
-{% block title %}Intelligence Hub | ExtrovertNerd{% endblock %}
+{% block title %}Intelligence Hub — Live Funding, CVEs &amp; Sector Signals | ExtrovertNerd{% endblock %}
+{% block meta_description %}Track live startup funding rounds, active CISA zero-day CVEs, 6-sector momentum heat maps, under-reported gems, and early-wire lead times on ExtrovertNerd.{% endblock %}
 
 {% block content %}
 <section class="hero" style="display: block; padding: 36px 0 24px;">
@@ -10,6 +11,12 @@
     <p class="hero-description" style="max-width: 680px;">
         Live capital flow, active CISA zero-days, 6-sector momentum heat map, tracked entities, and high-signal stories missed by mainstream hype.
     </p>
+    <div style="margin-top: 14px; display:flex; flex-wrap:wrap; align-items:center; gap:14px; font-size:12px;">
+        <span class="mono muted">EXPLORE HUBS:</span>
+        <a href="/ledger" class="text-link">Vendor Promise Ledger</a>
+        <a href="/arcs" class="text-link">Developing Story Arcs</a>
+        <a href="/radar" class="text-link">Pre-Viral Radar</a>
+    </div>
 
     {% if intel.top_entities %}
     <div style="margin-top: 18px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
@@ -121,7 +128,13 @@
             <tbody>
                 {% for c in intel.cves %}
                 <tr class="cve-row" style="border-bottom:1px solid var(--line);">
-                    <td style="padding:12px 14px;" class="mono"><span class="tag accent-tag">{{ c.cve_id }}</span></td>
+                    <td style="padding:12px 14px;" class="mono">
+                        {% if c.cve_id and c.cve_id.startswith('CVE-') %}
+                        <a href="/cve/{{ c.cve_id }}" class="tag accent-tag" style="text-decoration:none;">{{ c.cve_id }}</a>
+                        {% else %}
+                        <span class="tag accent-tag">{{ c.cve_id }}</span>
+                        {% endif %}
+                    </td>
                     <td style="padding:12px 14px;">
                         <a href="/story/{{ c.id }}" style="color:var(--ink); font-weight:600; display:block; margin-bottom:4px;">{{ c.title }}</a>
                         <span style="font-size:12px; color:var(--muted);">{{ c.summary }}</span>

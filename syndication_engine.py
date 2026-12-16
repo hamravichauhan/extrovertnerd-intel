@@ -67,7 +67,8 @@ def run_multi_platform_syndication(
     date_str = date_display or now_dt.strftime("%d %b %Y").upper()
     now_iso = now_dt.isoformat()
 
-    ws = get_workspace(workspace_id)
+    agency_enabled = os.getenv("ENABLE_AGENCY_ROUTES", "false").strip().lower() in ("true", "1", "yes")
+    ws = get_workspace(workspace_id) if agency_enabled else None
     if require_approval is None:
         if ws is not None:
             approval_mode = bool(ws.get("require_approval", False))

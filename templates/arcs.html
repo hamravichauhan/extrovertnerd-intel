@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% set active_nav = 'arcs' %}
 
-{% block title %}Developing Story Arcs | ExtrovertNerd{% endblock %}
+{% block title %}Developing Story Arcs — Multi-Chapter Tech Sagas | ExtrovertNerd{% endblock %}
+{% block meta_description %}Follow multi-chapter chronological story arcs connecting breaking AI, cybersecurity, semiconductor, and venture updates to verified historical context.{% endblock %}
 
 {% block content %}
 <div class="page-heading">
@@ -38,11 +39,12 @@
             </div>
             {% endfor %}
         </div>
-        <div class="story-actions" style="margin-top:auto;">
-            <button type="button" class="text-link" onclick="inspectArc('{{ arc.arc_id }}')">
-                View full timeline
+        <div class="story-actions" style="margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <a href="/arc/{{ arc.arc_id }}" class="text-link">
+                Timeline page
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-            </button>
+            </a>
+            <button type="button" class="button ghost" style="min-height:28px; padding:0 10px; font-size:11.5px;" onclick="inspectArc('{{ arc.arc_id }}')">Quick view</button>
         </div>
     </article>
     {% else %}

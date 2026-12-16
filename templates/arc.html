@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% set active_nav = 'arcs' %}
+
+{% block title %}{{ arc.arc_title }} — Chronological Story Timeline | ExtrovertNerd{% endblock %}
+{% block meta_description %}{{ ('Follow ' ~ (arc.chapter_count | default((arc.timeline or [])|length)) ~ ' verified chronological chapters on ' ~ (arc.arc_title or 'this developing tech saga') ~ ' on ExtrovertNerd.')[:160] }}{% endblock %}
+
+{% block json_ld %}
+{% set _a_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
+{% set _a_url = _a_portal ~ '/arc/' ~ (arc.arc_id | urlencode) %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": {{ (arc.arc_title or 'Developing Story Arc') | tojson }},
+  "url": {{ _a_url | tojson }},
+  "description": {{ ('Chronological timeline with ' ~ (arc.chapter_count | default((arc.timeline or [])|length)) ~ ' verified chapters.') | tojson }},
+  "publisher": {
+    "@type": "Organization",
+    "name": "ExtrovertNerd",
+    "url": {{ _a_portal | tojson }}
+  },
+  "hasPart": [
+    {% for ch in (arc.timeline or []) %}
+    {
+      "@type": "NewsArticle",
+      "headline": {{ (ch.title or '') | tojson }},
+      "datePublished": {{ (ch.date or '') | tojson }},
+      "url": {{ ((_a_portal ~ '/story/' ~ (ch.story_id | string)) if ch.story_id else _a_url) | tojson }}
+    }{% if not loop.last %},{% endif %}
+    {% endfor %}
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 860px; margin: 32px auto 64px;">
+    <div style="margin-bottom: 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <a href="/arcs" class="text-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>
+            All Story Arcs
+        </a>
+        <span class="mono muted" style="font-size:11px;">CHRONOLOGICAL SAGA · {{ arc.chapter_count | default((arc.timeline or [])|length) }} CHAPTERS</span>
+    </div>
+
+    <span class="eyebrow"><span class="tiny-square"></span> DEVELOPING STORY TIMELINE</span>
+    <h1 style="font-size: clamp(26px, 3.8vw, 40px); line-height: 1.16; margin: 10px 0 16px;">{{ arc.arc_title }}</h1>
+
+    {% if arc_entity or ledger_slug %}
+    <div style="border:1px solid var(--line); background:var(--paper); padding:12px 16px; margin-bottom:24px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            {% if arc_entity %}
+            <a href="/entity/{{ arc_entity | urlencode }}" class="tag accent-tag" style="text-decoration:none;">Entity Dossier: {{ arc_entity }}</a>
+            {% endif %}
+            {% if ledger_slug %}
+            <a href="/ledger/entity/{{ ledger_slug }}" class="tag accent-tag" style="text-decoration:none;">Audit Promise Track Record &rarr;</a>
+            {% endif %}
+        </div>
+        <span class="mono muted" style="font-size:11px;">Updated {{ (arc.last_updated or '')[:10] or 'Recently' }}</span>
+    </div>
+    {% endif %}
+
+    <div style="display:flex; flex-direction:column; gap:14px;">
+        {% for ch in (arc.timeline or []) %}
+        <article class="story-card" style="padding:20px; border-left:3px solid {% if loop.last %}var(--accent){% else %}var(--line){% endif %};">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <span class="mono muted" style="font-size:11px;">CHAPTER {{ loop.index }} · {{ ch.date or 'Recent' }} · {{ ch.source or 'Verified Wire' }}</span>
+                {% if loop.last %}<span class="tag accent-tag">LATEST UPDATE</span>{% endif %}
+            </div>
+            <h2 style="font-size:18px; line-height:1.35; margin:0 0 10px;">
+                {% if ch.story_id %}
+                <a href="/story/{{ ch.story_id }}">{{ ch.title }}</a>
+                {% else %}
+                {{ ch.title }}
+                {% endif %}
+            </h2>
+            {% if ch.story_id %}
+            <div class="story-actions" style="padding-top:4px;">
+                <a href="/story/{{ ch.story_id }}" class="text-link">Read Intelligence Brief &rarr;</a>
+            </div>
+            {% endif %}
+        </article>
+        {% else %}
+        <article class="story-card" style="padding:24px;">
+            <p class="story-summary">No timeline chapters recorded for this story arc yet.</p>
+        </article>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

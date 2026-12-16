@@ -59,7 +59,19 @@ def restore_vault_from_hf() -> Dict[str, Any]:
             if fname == "tech_vault.db" and not _is_valid_sqlite(downloaded):
                 print(f"[HF SYNC] Skipping invalid remote SQLite snapshot for {fname}")
                 continue
+            if fname == "tech_vault.db":
+                for sidecar in (f"{dest}-wal", f"{dest}-shm", f"{dest}-journal"):
+                    if os.path.exists(sidecar):
+                        try:
+                            os.remove(sidecar)
+                        except OSError:
+                            pass
             shutil.copy2(downloaded, dest)
+            if fname in ("api_keys.json", ".vault_key"):
+                try:
+                    os.chmod(dest, 0o600)
+                except OSError:
+                    pass
             restored.append(fname)
         except Exception as err:
             print(f"[HF SYNC] Restore notice for {fname}: {err}")

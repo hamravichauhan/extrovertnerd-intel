@@ -1,7 +1,19 @@
 import os
+import html as html_lib
 from datetime import datetime
 from typing import List, Dict, Any
 from config import PAGE_HANDLE
+
+
+def _esc(val: Any) -> str:
+    return html_lib.escape(str(val or ""), quote=True)
+
+
+def _safe_http_url(url: Any) -> str:
+    s = str(url or "").strip()
+    if s.lower().startswith(("http://", "https://")) and "\n" not in s and "\r" not in s:
+        return html_lib.escape(s, quote=True)
+    return ""
 
 
 def build_daily_newsletter(
@@ -97,7 +109,7 @@ def build_daily_newsletter(
         ".footer { margin-top: 40px; font-size: 0.85em; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 20px; }",
         "</style></head><body>",
         f"<h1>ExtrovertNerd Intelligence Briefing</h1>",
-        f"<p style='color: #64748b;'><strong>{date_str}</strong> | Executive Briefing by {PAGE_HANDLE}</p>",
+        f"<p style='color: #64748b;'><strong>{_esc(date_str)}</strong> | Executive Briefing by {_esc(PAGE_HANDLE)}</p>",
         "<div class='sponsor-card'>",
         "<strong>Sponsor Spotlight:</strong> Reach 10,000+ tech leaders and developers. <a href='https://example.com/sponsor'>Book here -></a>",
         "</div>",
@@ -105,24 +117,40 @@ def build_daily_newsletter(
     ]
 
     for idx, s in enumerate(top_stories[:3], start=1):
-        why_html = f"<div class='why-box'><strong>Strategic Impact:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
-        metrics_html = f"<div style='background: #f1f5f9; color: #0f172a; padding: 6px 12px; border-radius: 6px; font-size: 0.88em; margin: 6px 0; font-weight: 600;'><strong>Key Metrics:</strong> {', '.join(s['metrics'])}</div>" if s.get('metrics') else ""
-        quote_html = f"<blockquote style='border-left: 3px solid #0284c7; margin: 8px 0; padding-left: 10px; color: #475569; font-style: italic;'>\"{s['key_quotes'][0]}\"</blockquote>" if s.get('key_quotes') else ""
-        link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} -></a>" if s.get('link') else ""
-        
+        why_html = f"<div class='why-box'><strong>Strategic Impact:</strong> {_esc(s.get('why_it_matters'))}</div>" if s.get('why_it_matters') else ""
+        metrics_html = (
+            f"<div style='background: #f1f5f9; color: #0f172a; padding: 6px 12px; border-radius: 6px; font-size: 0.88em; margin: 6px 0; font-weight: 600;'>"
+            f"<strong>Key Metrics:</strong> {', '.join(_esc(m) for m in s['metrics'])}</div>"
+        ) if s.get('metrics') else ""
+        quote_html = (
+            f"<blockquote style='border-left: 3px solid #0284c7; margin: 8px 0; padding-left: 10px; color: #475569; font-style: italic;'>"
+            f"\"{_esc(s['key_quotes'][0])}\"</blockquote>"
+        ) if s.get('key_quotes') else ""
+        safe_link = _safe_http_url(s.get('link'))
+        link_html = f"<br><a href='{safe_link}'>Read full story on {_esc(s.get('source'))} -></a>" if safe_link else ""
+
         timeline_html = ""
         if s.get("arc_timeline") and len(s["arc_timeline"]) > 1:
-            timeline_items = "".join([f"<li><strong>{ch['date']}</strong> <em>[{ch['source']}]</em>: {ch['title']}</li>" for ch in s["arc_timeline"]])
-            timeline_html = f"<div style='background: #f8fafc; border-left: 3px solid #6366f1; padding: 10px 14px; margin: 10px 0; font-size: 0.88em; border-radius: 4px;'><strong>Developing Story Arc ({len(s['arc_timeline'])} Chapters):</strong><ul style='margin: 6px 0 0 16px; padding: 0;'>{timeline_items}</ul></div>"
+            timeline_items = "".join(
+                [
+                    f"<li><strong>{_esc(ch.get('date'))}</strong> <em>[{_esc(ch.get('source'))}]</em>: {_esc(ch.get('title'))}</li>"
+                    for ch in s["arc_timeline"]
+                ]
+            )
+            timeline_html = (
+                f"<div style='background: #f8fafc; border-left: 3px solid #6366f1; padding: 10px 14px; margin: 10px 0; font-size: 0.88em; border-radius: 4px;'>"
+                f"<strong>Developing Story Arc ({len(s['arc_timeline'])} Chapters):</strong>"
+                f"<ul style='margin: 6px 0 0 16px; padding: 0;'>{timeline_items}</ul></div>"
+            )
 
         html_lines.append(
             f"<div class='story-block'>"
-            f"<h3>{idx}. {s.get('title')}</h3>"
+            f"<h3>{idx}. {_esc(s.get('title'))}</h3>"
             f"{why_html}"
             f"{metrics_html}"
             f"{quote_html}"
             f"{timeline_html}"
-            f"<p>{s.get('summary', '')}{link_html}</p>"
+            f"<p>{_esc(s.get('summary', ''))}{link_html}</p>"
             f"</div>"
         )
 
@@ -130,15 +158,16 @@ def build_daily_newsletter(
     for cat, items in categorized_digest.items():
         if not items:
             continue
-        html_lines.append(f"<h3>{cat}</h3><ul>")
+        html_lines.append(f"<h3>{_esc(cat)}</h3><ul>")
         for item in items[:4]:
-            link_part = f" — <a href='{item.get('link')}'>Source</a>" if item.get('link') else ""
-            html_lines.append(f"<li><strong>{item.get('title')}</strong>: {item.get('summary', '')}{link_part}</li>")
+            item_link = _safe_http_url(item.get('link'))
+            link_part = f" — <a href='{item_link}'>Source</a>" if item_link else ""
+            html_lines.append(f"<li><strong>{_esc(item.get('title'))}</strong>: {_esc(item.get('summary', ''))}{link_part}</li>")
         html_lines.append("</ul>")
 
     html_lines.extend([
         "<div class='footer'>",
-        f"<p>Curated automatically with ExtrovertNerd Intelligence Engine for {PAGE_HANDLE}.</p>",
+        f"<p>Curated automatically with ExtrovertNerd Intelligence Engine for {_esc(PAGE_HANDLE)}.</p>",
         "</div></body></html>"
     ])
 
@@ -147,5 +176,4 @@ def build_daily_newsletter(
         f.write("\n".join(html_lines))
 
     print(f"[OK] Newsletter generated: {md_file} & {html_file}")
-    return {"markdown": md_file, "html": html_file}
     return {"markdown": md_file, "html": html_file}

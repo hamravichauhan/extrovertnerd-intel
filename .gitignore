@@ -14,13 +14,14 @@ api_keys.json
 
 # Databases and Local Storage
 ledger_repo/
+*.db
 *.db-journal
 *.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 data/*
 !data/.gitkeep
-!data/tech_vault.db
 !data/health_status.json
 !data/posted_history.json
 

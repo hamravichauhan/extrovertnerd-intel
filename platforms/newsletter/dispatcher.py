@@ -132,14 +132,21 @@ def dispatch_newsletter_edition(
             result["provider"] = "beehiiv"
             result["error"] = str(e)
 
-    # Resolve recipient list for direct SMTP/API providers (Resend / Mailgun)
-    target_emails = recipients if recipients is not None else _get_subscriber_emails()
+    # Deduplicate and normalize recipients (send one email per recipient to prevent PII leaks)
+    raw_recipients = recipients if recipients is not None else _get_subscriber_emails()
+    target_emails: List[str] = []
+    seen_emails = set()
+    for r_addr in raw_recipients:
+        clean_addr = str(r_addr or "").strip()
+        if clean_addr and "@" in clean_addr and clean_addr.lower() not in seen_emails:
+            seen_emails.add(clean_addr.lower())
+            target_emails.append(clean_addr)
     if not target_emails:
         default_to = os.getenv("NEWSLETTER_TEST_RECIPIENT", "").strip()
         if default_to:
             target_emails = [default_to]
 
-    # 3. Dispatch via Resend API
+    # 3. Dispatch via Resend API (one individual email per recipient)
     if has_resend:
         if not target_emails:
             result["status"] = "ready_no_recipients"
@@ -147,38 +154,50 @@ def dispatch_newsletter_edition(
             result["message"] = "Resend API key configured, but no subscribers found in vault."
             _write_status(output_dir, result)
             return result
-        try:
-            url = "https://api.resend.com/emails"
-            headers = {
-                "Authorization": f"Bearer {resend_key}",
-                "Content-Type": "application/json"
-            }
-            payload = {
-                "from": resend_from,
-                "to": target_emails[:50],
-                "subject": subject,
-                "html": html_content,
-                "text": markdown_content or subject
-            }
-            res = requests.post(url, headers=headers, json=payload, timeout=20)
-            if res.status_code in (200, 201):
-                result["status"] = "published"
-                result["provider"] = "resend"
-                result["email_id"] = res.json().get("id")
-                result["recipient_count"] = len(target_emails[:50])
-                result["message"] = f"Newsletter dispatched via Resend to {len(target_emails[:50])} recipient(s)."
-                _write_status(output_dir, result)
-                return result
-            else:
-                result["status"] = "api_error"
-                result["provider"] = "resend"
-                result["error"] = res.text
-        except Exception as e:
-            result["status"] = "failed"
-            result["provider"] = "resend"
-            result["error"] = str(e)
+        url = "https://api.resend.com/emails"
+        headers = {
+            "Authorization": f"Bearer {resend_key}",
+            "Content-Type": "application/json"
+        }
+        sent_ids: List[str] = []
+        failed_count = 0
+        last_error = ""
+        for recip in target_emails[:50]:
+            try:
+                payload = {
+                    "from": resend_from,
+                    "to": [recip],
+                    "subject": subject,
+                    "html": html_content,
+                    "text": markdown_content or subject
+                }
+                res = requests.post(url, headers=headers, json=payload, timeout=20)
+                if res.status_code in (200, 201):
+                    eid = res.json().get("id")
+                    if eid:
+                        sent_ids.append(str(eid))
+                    else:
+                        sent_ids.append("sent")
+                else:
+                    failed_count += 1
+                    last_error = res.text
+            except Exception as e:
+                failed_count += 1
+                last_error = str(e)
+        result["provider"] = "resend"
+        if sent_ids:
+            result["status"] = "published"
+            result["email_id"] = sent_ids[-1]
+            result["email_ids"] = sent_ids
+            result["recipient_count"] = len(sent_ids)
+            result["failed_count"] = failed_count
+            result["message"] = f"Newsletter dispatched via Resend to {len(sent_ids)} individual recipient(s)."
+            _write_status(output_dir, result)
+            return result
+        result["status"] = "api_error" if last_error else "failed"
+        result["error"] = last_error or "Failed to send Resend messages."
 
-    # 4. Dispatch via Mailgun API
+    # 4. Dispatch via Mailgun API (one individual email per recipient)
     if has_mailgun:
         if not target_emails:
             result["status"] = "ready_no_recipients"
@@ -186,32 +205,44 @@ def dispatch_newsletter_edition(
             result["message"] = "Mailgun API key configured, but no subscribers found in vault."
             _write_status(output_dir, result)
             return result
-        try:
-            url = f"https://api.mailgun.net/v3/{mailgun_domain}/messages"
-            data = {
-                "from": mailgun_from,
-                "to": target_emails[:50],
-                "subject": subject,
-                "html": html_content,
-                "text": markdown_content or subject
-            }
-            res = requests.post(url, auth=("api", mailgun_key), data=data, timeout=20)
-            if res.status_code in (200, 201):
-                result["status"] = "published"
-                result["provider"] = "mailgun"
-                result["message_id"] = res.json().get("id")
-                result["recipient_count"] = len(target_emails[:50])
-                result["message"] = f"Newsletter dispatched via Mailgun to {len(target_emails[:50])} recipient(s)."
-                _write_status(output_dir, result)
-                return result
-            else:
-                result["status"] = "api_error"
-                result["provider"] = "mailgun"
-                result["error"] = res.text
-        except Exception as e:
-            result["status"] = "failed"
-            result["provider"] = "mailgun"
-            result["error"] = str(e)
+        url = f"https://api.mailgun.net/v3/{mailgun_domain}/messages"
+        sent_ids = []
+        failed_count = 0
+        last_error = ""
+        for recip in target_emails[:50]:
+            try:
+                data = {
+                    "from": mailgun_from,
+                    "to": recip,
+                    "subject": subject,
+                    "html": html_content,
+                    "text": markdown_content or subject
+                }
+                res = requests.post(url, auth=("api", mailgun_key), data=data, timeout=20)
+                if res.status_code in (200, 201):
+                    mid = res.json().get("id")
+                    if mid:
+                        sent_ids.append(str(mid))
+                    else:
+                        sent_ids.append("sent")
+                else:
+                    failed_count += 1
+                    last_error = res.text
+            except Exception as e:
+                failed_count += 1
+                last_error = str(e)
+        result["provider"] = "mailgun"
+        if sent_ids:
+            result["status"] = "published"
+            result["message_id"] = sent_ids[-1]
+            result["message_ids"] = sent_ids
+            result["recipient_count"] = len(sent_ids)
+            result["failed_count"] = failed_count
+            result["message"] = f"Newsletter dispatched via Mailgun to {len(sent_ids)} individual recipient(s)."
+            _write_status(output_dir, result)
+            return result
+        result["status"] = "api_error" if last_error else "failed"
+        result["error"] = last_error or "Failed to send Mailgun messages."
 
     _write_status(output_dir, result)
     return result

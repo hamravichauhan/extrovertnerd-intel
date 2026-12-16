@@ -36,8 +36,14 @@ def get_conviction_stats(story_id: str) -> Dict[str, Any]:
     conn = get_db_connection()
     cur = conn.cursor()
 
-    cur.execute("SELECT vote_type, COUNT(*) FROM story_conviction_votes WHERE story_id = ? GROUP BY vote_type", (story_id,))
-    rows = cur.fetchall()
+    try:
+        cur.execute("SELECT vote_type, COUNT(*) FROM story_conviction_votes WHERE story_id = ? GROUP BY vote_type", (story_id,))
+        rows = cur.fetchall()
+    except sqlite3.OperationalError:
+        conn.close()
+        init_conviction_db()
+        conn = get_db_connection()
+        rows = conn.execute("SELECT vote_type, COUNT(*) FROM story_conviction_votes WHERE story_id = ? GROUP BY vote_type", (story_id,)).fetchall()
     conn.close()
 
     counts = {"signal": 0, "overhype": 0}

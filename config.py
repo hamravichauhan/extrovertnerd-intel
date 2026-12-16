@@ -1,9 +1,9 @@
 import os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-POSTS_DIR = os.path.join(BASE_DIR, "instagram_posts")
-DOWNLOAD_DIR = os.path.join(BASE_DIR, "downloads")
+DATA_DIR = os.getenv("EXTROVERTNERD_DATA_DIR", "").strip() or os.path.join(BASE_DIR, "data")
+POSTS_DIR = os.getenv("EXTROVERTNERD_POSTS_DIR", "").strip() or os.path.join(BASE_DIR, "instagram_posts")
+DOWNLOAD_DIR = os.getenv("EXTROVERTNERD_DOWNLOAD_DIR", "").strip() or os.path.join(BASE_DIR, "downloads")
 
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(POSTS_DIR, exist_ok=True)
