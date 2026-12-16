@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% set active_nav = 'feed' %}
 
-{% block title %}ExtrovertNerd Tech Intelligence — Early Signals, CVEs &amp; Vendor Promise Ledger{% endblock %}
-{% block meta_description %}ExtrovertNerd Tech Intelligence monitors breaking AI releases, CISA CVEs, venture funding, and pre-viral engineering signals alongside verified vendor promises.{% endblock %}
+{% block title %}ExtrovertNerd Tech Intelligence — AI, Cloud &amp; Security Signals{% endblock %}
+{% block meta_description %}ExtrovertNerd Tech Intelligence tracks breaking AI, cloud, Nvidia chip hardware, cybersecurity CVEs, ripples, and early signals alongside verified vendor promises.{% endblock %}
 
 {% block json_ld %}
 {% set _home_portal = public_portal_url | default(request.state.public_portal_url if request is defined and request.state is defined else get_public_portal_url()) %}
@@ -191,7 +191,7 @@
     <div class="section-heading">
         <div>
             <span class="eyebrow"><span class="tiny-square"></span> LAST 48 HOURS</span>
-            <h2>Top signals from the vault</h2>
+            <h2>Top AI, Cloud &amp; Tech Intelligence Signals</h2>
         </div>
         <span id="searchStatus" class="mono muted" style="font-size:12px;"></span>
     </div>
@@ -205,7 +205,7 @@
                 {% set has_img = s.image_url and (s.image_url.startswith('http://') or s.image_url.startswith('https://') or s.image_url.startswith('/')) %}
                 <div class="technical-art art-{{ art_type }}{% if has_img %} has-cover{% endif %}" aria-hidden="true">
                     {% if has_img %}
-                    <img class="story-cover" src="{{ s.image_url }}" alt="{{ s.title }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">
+                    <img class="story-cover" src="{{ s.image_url }}" width="400" height="225" alt="{{ s.title }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">
                     {% endif %}
                     <div class="art-grid"></div>
                     <span class="art-corner top-left">{{ (s.category or 'SIGNAL')|upper }}</span>
@@ -358,7 +358,7 @@
         const imgUrl = (s.image_url || '').trim();
         const hasImg = imgUrl.startsWith('http://') || imgUrl.startsWith('https://') || imgUrl.startsWith('/');
         const coverHtml = hasImg
-            ? `<img class="story-cover" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(s.title || '')}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">`
+            ? `<img class="story-cover" src="${escapeHtml(imgUrl)}" width="400" height="225" alt="${escapeHtml(s.title || '')}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-cover'); this.remove();">`
             : '';
         return `
         <article class="story-card" data-category="${escapeHtml(catLow)}">

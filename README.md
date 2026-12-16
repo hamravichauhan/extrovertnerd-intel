@@ -30,6 +30,7 @@ Autonomous multi-source tech intelligence portal, Telegram Pro bot, and 24/7 syn
      - `PUBLIC_PORTAL_URL`: `https://extrovertnerd.ravichauhanbhai26.workers.dev`
      - `AUTONOMOUS_INTERVAL`: `60`
      - *(Optional)* `INDEXNOW_KEY`: Random 16-64 char alphanumeric key served at `/indexnow-key.txt`
+     - *(Optional)* `GA_MEASUREMENT_ID`: Google Analytics 4 measurement ID (e.g. `G-XXXXXXXXXX`)
      - *(Optional Secret)* `CLOUDFLARE_PROXY_SECRET`: Shared secret matching `X-ExtrovertNerd-Proxy-Secret` from Cloudflare Worker
 3. Push this repository to Hugging Face:
    ```bash

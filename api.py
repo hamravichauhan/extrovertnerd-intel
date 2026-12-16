@@ -295,7 +295,16 @@ def submit_indexnow_urls(urls: List[str]) -> Dict[str, Any]:
         return {"submitted": 0, "error": str(err)}
 
 
+_GA_ID_RE = re.compile(r"^(G-[A-Z0-9]{6,20}|UA-\d{4,12}-\d{1,4})$", re.I)
+
+
+def get_ga_measurement_id() -> str:
+    raw = (os.getenv("GA_MEASUREMENT_ID") or "").strip()
+    return raw if _GA_ID_RE.fullmatch(raw) else ""
+
+
 templates.env.globals["get_public_portal_url"] = get_public_portal_url
+templates.env.globals["get_ga_measurement_id"] = get_ga_measurement_id
 
 
 def _is_agency_routes_enabled() -> bool:

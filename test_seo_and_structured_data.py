@@ -380,6 +380,36 @@ class SeoAndStructuredDataTests(unittest.TestCase):
             (401, 403),
         )
 
+        # Core keyword overlap across <title>, <meta description>, and <h1>/<h2>
+        home_low = home.text.lower()
+        title_m = re.search(r"<title>(.*?)</title>", home_low, re.S)
+        desc_m = re.search(r'<meta\s+name=["\']description["\']\s+content=["\']([^"\']*)["\']', home_low)
+        headings_txt = " ".join(re.findall(r"<h[12][^>]*>(.*?)</h[12]>", home_low, re.S))
+        for kw in ("ai", "cloud", "signals", "tech", "intelligence"):
+            self.assertIn(kw, title_m.group(1))
+            self.assertIn(kw, desc_m.group(1))
+            self.assertIn(kw, headings_txt)
+
+        # Optimized 70x70 brand logo & explicit dimensions
+        self.assertIn('src="/static/logo-70.jpg" width="35" height="35"', home.text)
+
+        # GA4 injection only when valid GA_MEASUREMENT_ID is set
+        self.assertNotIn("googletagmanager.com/gtag/js", home.text)
+        os.environ["GA_MEASUREMENT_ID"] = "G-TEST123456"
+        self.news_api._HTML_PAGE_CACHE.clear()
+        try:
+            ga_res = self.news_client.get("/arcs", headers={"Host": "localhost:8000"})
+            self.assertIn("https://www.googletagmanager.com/gtag/js?id=G-TEST123456", ga_res.text)
+        finally:
+            os.environ.pop("GA_MEASUREMENT_ID", None)
+            self.news_api._HTML_PAGE_CACHE.clear()
+        os.environ["GA_MEASUREMENT_ID"] = "<script>alert(1)</script>"
+        try:
+            bad_ga = self.news_client.get("/radar", headers={"Host": "localhost:8000"})
+            self.assertNotIn("googletagmanager.com/gtag/js", bad_ga.text)
+        finally:
+            os.environ.pop("GA_MEASUREMENT_ID", None)
+
     def test_host_canonicalization_noindex_and_cache_isolation(self):
         base = "https://extrovertnerd.ravichauhanbhai26.workers.dev"
         hf_headers = {"Host": "ravi486chauhan-new-gen-data.hf.space"}

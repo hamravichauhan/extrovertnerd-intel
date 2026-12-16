@@ -1166,7 +1166,8 @@ select:focus {
 .technical-art {
   --art-bg: #e7eadf;
   --art-ink: #788568;
-  height: 157px;
+  height: auto;
+  aspect-ratio: 16 / 9;
   background: var(--art-bg);
   color: var(--art-ink);
   position: relative;
