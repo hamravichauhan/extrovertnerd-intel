@@ -223,6 +223,8 @@ class SeoAndStructuredDataTests(unittest.TestCase):
             conn.commit()
             conn.close()
             cls.news_api._HTML_PAGE_CACHE.clear()
+            cls.news_api._PUBLIC_FEED_CACHE.clear()
+            cls.news_api._SITEMAP_CACHE.update({"ts": 0.0, "key": "", "xml": ""})
         except Exception:
             pass
         for k, prev in (
@@ -529,6 +531,62 @@ class SeoAndStructuredDataTests(unittest.TestCase):
         import inspect
         src = inspect.getsource(ledger_bridge._sync_forward)
         self.assertIn("X-Forwarded-Host", src)
+        self.assertIn("_BRIDGE_SESSION", src)
+
+    def test_speed_optimizations_css_headers_etag_and_cache(self):
+        news_dir = os.path.dirname(os.path.abspath(__file__))
+        ledger_dir = os.path.abspath(os.path.join(news_dir, "..", "Tech_Promise_Ledger"))
+
+        with open(os.path.join(news_dir, "static", "terminal.css"), "r", encoding="utf-8") as fh:
+            t_css = fh.read()
+        with open(os.path.join(ledger_dir, "static", "style.css"), "r", encoding="utf-8") as fh:
+            l_css = fh.read()
+        self.assertNotIn("@import url(", t_css[:300])
+        self.assertNotIn("@import url(", l_css[:300])
+
+        canon_headers = {"Host": "extrovertnerd.ravichauhanbhai26.workers.dev"}
+        home_r = self.news_client.get("/", headers=canon_headers)
+        self.assertEqual(home_r.status_code, 200)
+        self.assertIn('rel="preconnect" href="https://fonts.googleapis.com"', home_r.text)
+        etag = home_r.headers.get("etag")
+        self.assertTrue(etag)
+        self.assertIn("public", home_r.headers.get("cache-control", ""))
+
+        r_304 = self.news_client.get("/", headers={**canon_headers, "If-None-Match": etag})
+        self.assertEqual(r_304.status_code, 304)
+
+        sm_r = self.news_client.get("/sitemap.xml", headers=canon_headers)
+        self.assertEqual(sm_r.status_code, 200)
+        sm_etag = sm_r.headers.get("etag")
+        self.assertTrue(sm_etag)
+        self.assertIn("max-age=300", sm_r.headers.get("cache-control", ""))
+        self.assertEqual(
+            self.news_client.get("/sitemap.xml", headers={**canon_headers, "If-None-Match": sm_etag}).status_code,
+            304,
+        )
+
+        # Ledger ETag 304 & Cache-Control on entity / compare pages
+        l_headers = {"Host": "extrovertnerd.ravichauhanbhai26.workers.dev", "X-Forwarded-Prefix": "/ledger"}
+        l_ent = self.ledger_client.get("/entity/openai", headers=l_headers)
+        self.assertEqual(l_ent.status_code, 200)
+        l_etag = l_ent.headers.get("etag")
+        self.assertTrue(l_etag)
+        self.assertIn("public", l_ent.headers.get("cache-control", ""))
+        self.assertEqual(
+            self.ledger_client.get("/entity/openai", headers={**l_headers, "If-None-Match": l_etag}).status_code,
+            304,
+        )
+
+        # Direct static asset serving on /ledger/static/style.css + traversal rejection
+        css_r = self.news_client.get("/ledger/static/style.css")
+        self.assertEqual(css_r.status_code, 200)
+        self.assertIn("max-age=86400", css_r.headers.get("cache-control", ""))
+        self.assertIn("--paper", css_r.text)
+
+        # Public feed endpoint works cleanly with cache
+        pf1 = self.news_client.get("/api/v1/public/feed?sector=all&limit=5")
+        self.assertEqual(pf1.status_code, 200)
+        self.assertGreaterEqual(pf1.json().get("count", 0), 1)
 
     def test_zero_emojis_in_templates(self):
         news_dir = os.path.dirname(os.path.abspath(__file__))

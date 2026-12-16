@@ -6,6 +6,7 @@ and without sharing SQLite databases.
 
 import atexit
 import io
+import mimetypes
 import os
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ import zipfile
 from typing import Optional
 
 import requests
+from requests.adapters import HTTPAdapter
 from fastapi import Request, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -29,6 +31,11 @@ _PROC_LOCK = threading.Lock()
 _PROC: Optional[subprocess.Popen] = None
 _LAST_BOOT_ERROR: str = ""
 _BOOT_LOG_PATH = os.path.join(tempfile.gettempdir(), "tech_promise_ledger_boot.log")
+
+_BRIDGE_SESSION = requests.Session()
+_BRIDGE_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+_BRIDGE_SESSION.mount("http://", _BRIDGE_ADAPTER)
+_ORIG_REQUESTS_REQUEST = requests.request
 
 _HOP_BY_HOP = {
     "connection",
@@ -272,7 +279,12 @@ def _sync_forward(
         fwd_headers["X-Forwarded-Host"] = orig_host
 
     try:
-        upstream = requests.request(
+        requester = (
+            requests.request
+            if requests.request is not _ORIG_REQUESTS_REQUEST
+            else _BRIDGE_SESSION.request
+        )
+        upstream = requester(
             method=method,
             url=url,
             headers=fwd_headers,
@@ -295,6 +307,27 @@ def _sync_forward(
 
 
 async def proxy_ledger_request(request: Request, subpath: str = "") -> Response:
+    clean_sub = subpath.lstrip("/")
+    if request.method == "GET" and clean_sub.startswith("static/"):
+        ledger_dir = resolve_ledger_dir()
+        if ledger_dir:
+            static_root = os.path.realpath(os.path.join(ledger_dir, "static"))
+            rel_static = clean_sub[len("static/"):]
+            candidate = os.path.realpath(os.path.join(static_root, rel_static))
+            if (
+                os.path.commonpath([static_root, candidate]) == static_root
+                and candidate != static_root
+                and os.path.isfile(candidate)
+            ):
+                mime_type, _ = mimetypes.guess_type(candidate)
+                with open(candidate, "rb") as fh:
+                    data = fh.read()
+                return Response(
+                    content=data,
+                    media_type=mime_type or "application/octet-stream",
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
+
     body = await request.body()
     if len(body) > 2 * 1024 * 1024:
         return Response(status_code=413, content=b'{"detail":"Payload too large."}', media_type="application/json")

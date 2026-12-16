@@ -534,8 +534,8 @@ else:
 
 _ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
 
-# Enable GZip compression for HTML/JSON payloads > 1KB
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Enable GZip compression for HTML/JSON/XML payloads > 500 bytes
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # Enable CORS with strict credentialed-origin rule (never wildcard + credentials)
 app.add_middleware(
@@ -548,14 +548,37 @@ app.add_middleware(
 
 
 _HTML_PAGE_CACHE: Dict[str, Any] = {}
+_PUBLIC_FEED_CACHE: Dict[Any, Any] = {}
+_SITEMAP_CACHE: Dict[str, Any] = {"ts": 0.0, "key": "", "xml": ""}
 _API_BOOT_STAMP: int = int(time.time())
+_MAX_HTML_CACHE_ENTRIES = 256
+
+
+def _page_cache_key(request: Request, route_id: str) -> str:
+    noindex_flag = int(bool(getattr(request.state, "seo_noindex", False)))
+    return f"{route_id}:{noindex_flag}:{get_public_portal_url()}:{VAULT_DB_PATH}:{get_ga_measurement_id()}"
+
+
+def _get_cached_html(cache_key: str, total_stories: int, ttl: float = 30.0) -> Optional[str]:
+    cached = _HTML_PAGE_CACHE.get(cache_key)
+    if cached and cached["total"] == total_stories and (time.time() - cached["ts"]) < ttl:
+        return cached["html"]
+    return None
+
+
+def _set_cached_html(cache_key: str, total_stories: int, html_text: str) -> None:
+    if len(_HTML_PAGE_CACHE) >= _MAX_HTML_CACHE_ENTRIES:
+        oldest_key = next(iter(_HTML_PAGE_CACHE), None)
+        if oldest_key is not None:
+            _HTML_PAGE_CACHE.pop(oldest_key, None)
+    _HTML_PAGE_CACHE[cache_key] = {"ts": time.time(), "total": total_stories, "html": html_text}
 
 
 def _compute_public_etag(path: str, seo_noindex: bool = False) -> str:
     h_path = os.path.join(DATA_DIR, "health_status.json")
     mtime = int(os.path.getmtime(h_path)) if os.path.exists(h_path) else 0
     total = get_vault_stats().get("total_stories", 0)
-    raw = f"{path}:noindex={int(seo_noindex)}"
+    raw = f"{path}:noindex={int(seo_noindex)}:{get_ga_measurement_id()}"
     path_crc = zlib.crc32(raw.encode("utf-8")) & 0xFFFF
     return f'W/"{_API_BOOT_STAMP}-{mtime}-{total}-{path_crc:x}"'
 
@@ -570,7 +593,14 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
     request.state.canonical_path = p or "/"
 
     is_cacheable_public = request.method == "GET" and (
-        p in ("/", "/intel", "/arcs", "/radar") or p.startswith(("/entity/", "/api/v1/public/"))
+        p in ("/", "/intel", "/arcs", "/radar", "/pricing", "/robots.txt", "/sitemap.xml", "/rss.xml", "/feed.json")
+        or p.startswith(("/entity/", "/story/", "/arc/", "/cve/", "/api/v1/public/"))
+    )
+    is_sitemap_or_robots = p in ("/sitemap.xml", "/robots.txt")
+    cache_ctrl = (
+        "public, max-age=300, stale-while-revalidate=600"
+        if is_sitemap_or_robots
+        else "public, max-age=60, stale-while-revalidate=300"
     )
     etag = None
     if is_cacheable_public:
@@ -581,7 +611,7 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
                     status_code=304,
                     headers={
                         "ETag": etag,
-                        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+                        "Cache-Control": cache_ctrl,
                     },
                 )
         except Exception:
@@ -601,8 +631,8 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
     if request.method == "GET":
         if p.startswith("/static/"):
             response.headers.setdefault("Cache-Control", "public, max-age=86400")
-        elif is_cacheable_public:
-            response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+        elif is_cacheable_public and response.status_code == 200:
+            response.headers.setdefault("Cache-Control", cache_ctrl)
             if etag:
                 response.headers.setdefault("ETag", etag)
     if os.getenv("ENV", "dev").lower() == "production":
@@ -2586,12 +2616,19 @@ def _attach_lead_badges(stories: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0) -> List[Dict[str, Any]]:
-    """Queries deduplicated, 48h-recency-boosted stories for the public website."""
+    """Queries deduplicated, 48h-recency-boosted stories with O(log N) index pre-selection and 20s cache."""
     from vault import _dedupe_story_rows
+    sec_key = (sector or "all").strip().lower()
+    total_stories = get_vault_stats().get("total_stories", 0)
+    feed_cache_key = (sec_key, limit, offset, VAULT_DB_PATH, total_stories)
+    now_ts = time.time()
+    cached_feed = _PUBLIC_FEED_CACHE.get(feed_cache_key)
+    if cached_feed and (now_ts - cached_feed["ts"]) < 20.0:
+        return cached_feed["data"]
+
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    sec_key = (sector or "all").strip().lower()
     kws = _SECTOR_KEYWORDS.get(sec_key)
     fetch_cap = max(60, (offset + limit) * 4)
 
@@ -2608,7 +2645,11 @@ def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0)
         """, params)
     else:
         cursor.execute("""
-            SELECT * FROM stories
+            SELECT * FROM (
+                SELECT * FROM (SELECT * FROM stories ORDER BY harvested_at DESC LIMIT 600)
+                UNION
+                SELECT * FROM (SELECT * FROM stories ORDER BY virality_score DESC LIMIT 200)
+            )
             ORDER BY (virality_score + CASE WHEN substr(harvested_at, 1, 10) >= date('now', '-2 days') THEN 15 ELSE 0 END) DESC,
                      harvested_at DESC
             LIMIT ?
@@ -2619,7 +2660,13 @@ def _query_public_stories(sector: str = "all", limit: int = 12, offset: int = 0)
     deduped = _dedupe_story_rows(raw_rows)
     stories_out = [serialize_story_row(r) for r in deduped[offset:offset + limit]]
     from ripple_engine import attach_lightweight_ripples
-    return _attach_lead_badges(attach_lightweight_ripples(stories_out))
+    res = _attach_lead_badges(attach_lightweight_ripples(stories_out))
+    if len(_PUBLIC_FEED_CACHE) >= 64:
+        oldest = next(iter(_PUBLIC_FEED_CACHE), None)
+        if oldest is not None:
+            _PUBLIC_FEED_CACHE.pop(oldest, None)
+    _PUBLIC_FEED_CACHE[feed_cache_key] = {"ts": now_ts, "data": res}
+    return res
 
 
 @app.get("/api/v1/public/intel", tags=["Institutional Intelligence"])
@@ -2643,13 +2690,10 @@ def web_intel_hub(request: Request):
     """Renders the live Intelligence Hub (Funding, CVE Threat Board, Sector Heat Map, Under-Reported Gems; Lead-Time lazy-loaded)."""
     stats = get_vault_stats()
     total_stories = stats.get("total_stories", 0)
-    now_ts = time.time()
-    portal_url = get_public_portal_url()
-    noindex_flag = int(bool(getattr(request.state, "seo_noindex", False)))
-    cache_key = f"/intel:{noindex_flag}:{portal_url}:{VAULT_DB_PATH}"
-    cached = _HTML_PAGE_CACHE.get(cache_key)
-    if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
-        return HTMLResponse(content=cached["html"])
+    cache_key = _page_cache_key(request, "/intel")
+    cached_html = _get_cached_html(cache_key, total_stories)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
 
     from ripple_engine import get_intel_dashboard_data, get_daily_diff_summary
     intel = get_intel_dashboard_data()
@@ -2664,7 +2708,7 @@ def web_intel_hub(request: Request):
             "lead_time": None,
         },
     )
-    _HTML_PAGE_CACHE[cache_key] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
     return resp
 
 
@@ -2672,21 +2716,29 @@ def web_intel_hub(request: Request):
 def web_entity_page(entity_name: str, request: Request):
     """Renders the dedicated Company / Entity Intelligence Timeline page."""
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, f"/entity/{entity_name.strip().lower()}")
+    cached_html = _get_cached_html(cache_key, total_stories)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
+
     from ripple_engine import get_entity_dossier
     dossier = get_entity_dossier(entity_name)
     dossier["stories"] = [serialize_story_row(s) for s in dossier["stories"]]
     canonical_entity = urllib.parse.quote(str(dossier.get("entity") or entity_name).strip(), safe="")
     ledger_slug = _match_ledger_entity_slug(dossier.get("entity"))
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="entity.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "dossier": dossier,
             "ledger_slug": ledger_slug,
             "canonical_path": f"/entity/{canonical_entity}",
         },
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/api/v1/public/feed", tags=["Stories & Radar"])
@@ -2792,8 +2844,15 @@ def seo_robots_txt():
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def seo_sitemap_xml():
-    """Dynamic XML sitemap covering public hubs, stories, entities, and Tech Promise Ledger routes."""
+    """Dynamic XML sitemap covering public hubs, stories, entities, and Tech Promise Ledger routes (300s cache)."""
     base_url = get_public_portal_url()
+    total_stories = get_vault_stats().get("total_stories", 0)
+    ledger_db = _resolve_ledger_db_path()
+    ledger_mtime = int(os.path.getmtime(ledger_db)) if (ledger_db and os.path.exists(ledger_db)) else 0
+    sm_key = f"{base_url}:{VAULT_DB_PATH}:{total_stories}:{ledger_mtime}"
+    now_ts = time.time()
+    if _SITEMAP_CACHE["xml"] and _SITEMAP_CACHE["key"] == sm_key and (now_ts - _SITEMAP_CACHE["ts"]) < 300.0:
+        return Response(content=_SITEMAP_CACHE["xml"], media_type="application/xml; charset=utf-8")
     static_entries = [
         ("/", "hourly", "1.0"),
         ("/intel", "hourly", "0.9"),
@@ -2978,6 +3037,7 @@ def seo_sitemap_xml():
         + "\n".join(url_blocks)
         + "\n</urlset>\n"
     )
+    _SITEMAP_CACHE.update({"ts": time.time(), "key": sm_key, "xml": xml})
     return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
@@ -2992,13 +3052,10 @@ def web_dashboard(request: Request):
     """Renders the ExtrovertNerd Tech Intelligence Subscriber Portal."""
     stats = get_vault_stats()
     total_stories = stats.get("total_stories", 0)
-    now_ts = time.time()
-    portal_url = get_public_portal_url()
-    noindex_flag = int(bool(getattr(request.state, "seo_noindex", False)))
-    cache_key = f"/:{noindex_flag}:{portal_url}:{VAULT_DB_PATH}"
-    cached = _HTML_PAGE_CACHE.get(cache_key)
-    if cached and cached["total"] == total_stories and (now_ts - cached["ts"]) < 30.0:
-        return HTMLResponse(content=cached["html"])
+    cache_key = _page_cache_key(request, "/")
+    cached_html = _get_cached_html(cache_key, total_stories)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
 
     raw_trends = compute_trend_velocity()[:6]
     emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
@@ -3037,7 +3094,7 @@ def web_dashboard(request: Request):
             "latest_audio_url": latest_audio_url,
         }
     )
-    _HTML_PAGE_CACHE[cache_key] = {"ts": now_ts, "total": total_stories, "html": resp.body.decode("utf-8")}
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
     return resp
 
 
@@ -3045,15 +3102,23 @@ def web_dashboard(request: Request):
 def web_arcs_page(request: Request):
     """Dedicated Story Arcs chronological saga explorer page."""
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, "/arcs")
+    cached_html = _get_cached_html(cache_key, total_stories)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
+
     arcs = list_recent_arcs(limit=24)
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="arcs.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "arcs": arcs
         }
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/radar", response_class=HTMLResponse, tags=["Web Dashboard"])
@@ -3061,6 +3126,12 @@ def web_radar_page(request: Request):
     """Dedicated Pre-Viral Velocity, Venture, Security, and Telegram Channel directory page."""
     from platforms.telegram_pro.config import NICHE_CATALOG
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, "/radar")
+    cached_html = _get_cached_html(cache_key, total_stories)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
+
     emoji_re = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
     trends = []
     for t in compute_trend_velocity()[:10]:
@@ -3080,11 +3151,11 @@ def web_radar_page(request: Request):
     from source_manager import get_source_telemetry
     source_telemetry = get_source_telemetry(limit=12)
 
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="radar.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "trends": trends,
             "funding_stories": [serialize_story_row(r) for r in funding_rows],
             "security_stories": [serialize_story_row(r) for r in security_rows],
@@ -3092,6 +3163,8 @@ def web_radar_page(request: Request):
             "source_telemetry": source_telemetry,
         }
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/api/v1/sources/telemetry", tags=["Stories & Radar"])
@@ -3127,6 +3200,12 @@ def web_portal_page(request: Request):
 def public_story_permalink(story_id: str, request: Request):
     """SEO-friendly shareable story permalink with OpenGraph metadata and related follow-up coverage."""
     stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, f"/story/{story_id}")
+    cached_html = _get_cached_html(cache_key, total_stories, ttl=60.0)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
+
     conn = get_db_connection()
     row = conn.execute("SELECT * FROM stories WHERE id = ? LIMIT 1", (story_id,)).fetchone()
     if not row:
@@ -3161,11 +3240,11 @@ def public_story_permalink(story_id: str, request: Request):
     )
     seo_noindex = bool(getattr(request.state, "seo_noindex", False)) or _is_thin_story(s)
 
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="story.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "story": s,
             "related_stories": related,
             "ripple_data": ripple_data,
@@ -3175,30 +3254,40 @@ def public_story_permalink(story_id: str, request: Request):
             "seo_noindex": seo_noindex,
         }
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/arc/{arc_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
 def public_arc_page(arc_id: str, request: Request):
     """Dedicated crawlable chronological timeline page for a developing Story Arc."""
+    stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, f"/arc/{arc_id}")
+    cached_html = _get_cached_html(cache_key, total_stories, ttl=60.0)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
+
     arc = get_story_arc(arc_id)
     if not arc:
         raise HTTPException(status_code=404, detail="Story arc not found.")
-    stats = get_vault_stats()
     arc_entity = str(arc.get("primary_entity") or "").strip()
     if arc_entity.lower() in ("technology ecosystem", "general", "unknown"):
         arc_entity = ""
     ledger_slug = _match_ledger_entity_slug(arc_entity) if arc_entity else None
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="arc.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "arc": arc,
             "arc_entity": arc_entity,
             "ledger_slug": ledger_slug,
             "canonical_path": f"/arc/{urllib.parse.quote(arc_id, safe='')}",
         },
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/cve/{cve_id}", response_class=HTMLResponse, tags=["Web Dashboard"])
@@ -3208,6 +3297,13 @@ def public_cve_page(cve_id: str, request: Request):
     if not re.fullmatch(r"CVE-\d{4}-\d{4,8}", raw, flags=re.I):
         raise HTTPException(status_code=404, detail="CVE advisory not found.")
     norm_cve = raw.upper()
+
+    stats = get_vault_stats()
+    total_stories = stats.get("total_stories", 0)
+    cache_key = _page_cache_key(request, f"/cve/{norm_cve}")
+    cached_html = _get_cached_html(cache_key, total_stories, ttl=60.0)
+    if cached_html is not None:
+        return HTMLResponse(content=cached_html)
 
     conn = get_db_connection()
     rows = conn.execute(
@@ -3232,13 +3328,12 @@ def public_cve_page(cve_id: str, request: Request):
             seen_ents.add(pe.lower())
             affected_entities.append({"name": pe, "ledger_slug": _match_ledger_entity_slug(pe)})
 
-    stats = get_vault_stats()
     latest_date = str((stories[0].get("harvested_at") or "") if stories else "")
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request=request,
         name="cve.html",
         context={
-            "total_stories": stats.get("total_stories", 0),
+            "total_stories": total_stories,
             "cve_id": norm_cve,
             "stories": stories,
             "affected_entities": affected_entities,
@@ -3246,6 +3341,8 @@ def public_cve_page(cve_id: str, request: Request):
             "canonical_path": f"/cve/{norm_cve}",
         },
     )
+    _set_cached_html(cache_key, total_stories, resp.body.decode("utf-8"))
+    return resp
 
 
 @app.get("/terms", response_class=HTMLResponse, tags=["Web Dashboard"])
