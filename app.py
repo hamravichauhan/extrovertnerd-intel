@@ -57,8 +57,9 @@ with gr.Blocks(title="ExtrovertNerd Engine Console") as gradio_console:
     refresh_btn.click(fn=_gpu_health_check, outputs=status_box)
 
 
-# Keep '/' serving templates/index.html; mount Gradio console only when opted-in
-if os.getenv("ENABLE_GRADIO_UI", "false").lower() == "true":
+# Keep '/' serving templates/index.html; mount Gradio at '/gradio' so ZeroGPU detects @spaces.GPU on startup
+_is_real_spaces = not isinstance(spaces, type) and getattr(spaces, "__name__", "") == "spaces"
+if _is_real_spaces or os.getenv("ENABLE_GRADIO_UI", "true").lower() == "true":
     mount_kwargs = {"path": "/gradio"}
     if "ssr_mode" in inspect.signature(gr.mount_gradio_app).parameters:
         mount_kwargs["ssr_mode"] = False
