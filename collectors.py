@@ -87,6 +87,9 @@ def finalize_complete_summary(text: str, title: str = "", max_words: int = 55) -
         wc = 0
         for s in complete:
             words = s.split()
+            if not kept and len(words) > max_words:
+                kept.append(" ".join(words[:max_words]).rstrip(",;:") + "...")
+                break
             if wc + len(words) <= max_words or not kept:
                 kept.append(s)
                 wc += len(words)
@@ -102,7 +105,15 @@ def fetch_article_full_summary(url: str, title: str = "", timeout: int = 5) -> s
     if not url or not url.startswith(("http://", "https://")):
         return ""
     try:
-        res = requests.get(url, headers=REALISTIC_HEADERS, timeout=timeout)
+        from webhook_engine import safe_http_request
+        res = safe_http_request(
+            requests.get,
+            url,
+            max_redirects=3,
+            max_bytes=2 * 1024 * 1024,
+            headers=REALISTIC_HEADERS,
+            timeout=timeout,
+        )
         if res.status_code != 200 or "text/html" not in res.headers.get("content-type", ""):
             return ""
         soup = BeautifulSoup(res.text[:150000], "html.parser")
@@ -257,7 +268,9 @@ def fetch_arxiv_ai(limit: int = 10) -> List[Dict[str, Any]]:
                 raw_title = entry.get("title", "").strip()
                 cleaned_title = html.unescape(re.sub(r'^(cs\.[A-Za-z]+:\s*)+', '', raw_title).strip())
                 summary = html.unescape(clean_summary_text(entry.get("summary", ""), max_words=30))
-                link = entry.get("link", "")
+                link = str(entry.get("link", "") or "").strip()
+                if not cleaned_title or not link.lower().startswith(("http://", "https://")):
+                    continue
                 uid = get_deterministic_id(link or cleaned_title)
 
                 breakthroughs.append({
@@ -359,32 +372,46 @@ def collect_all_sources(genre_key: str = "ALL") -> List[Dict[str, Any]]:
     all_items = []
 
     print("[1/5] Ingesting RSS Feeds & Dev APIs (with realistic browser headers)...")
-    news_stories = fetch_news_by_genre(genre_key)
-    all_items.extend(news_stories)
+    try:
+        news_stories = fetch_news_by_genre(genre_key)
+        all_items.extend(news_stories)
+    except Exception as e:
+        print(f"[-] News RSS/API stage error: {e}")
 
     print("[2/5] Ingesting Visual Space & DeepTech assets...")
     if genre_key in ["ALL", "AI_TECH", "GADGETS_HARDWARE", "SPACE_DEEPTECH"]:
-        visual_stories = get_high_value_visual_stories()
-        all_items.extend(visual_stories)
+        try:
+            visual_stories = get_high_value_visual_stories()
+            all_items.extend(visual_stories)
+        except Exception as e:
+            print(f"[-] Visual assets stage error: {e}")
 
     print("[3/5] Ingesting Reddit Community debates...")
-    reddit_stories = get_reddit_trending_posts(genre_key)
-    all_items.extend(reddit_stories)
+    try:
+        reddit_stories = get_reddit_trending_posts(genre_key)
+        all_items.extend(reddit_stories)
+    except Exception as e:
+        print(f"[-] Reddit stage error: {e}")
 
     print("[4/5] Ingesting Hacker News developer trends...")
-    hn_stories = fetch_hacker_news(limit=15)
-    all_items.extend(hn_stories)
+    try:
+        hn_stories = fetch_hacker_news(limit=15)
+        all_items.extend(hn_stories)
+    except Exception as e:
+        print(f"[-] Hacker News stage error: {e}")
 
     print("[5/5] Ingesting Hugging Face, arXiv, CISA KEV & GitHub Trending...")
     if genre_key in ["ALL", "AI_TECH", "DEV_SECURITY", "CLOUD_DEVOPS_INFRA"]:
-        hf_papers = fetch_huggingface_papers(limit=10)
-        arxiv_papers = fetch_arxiv_ai(limit=10)
-        cisa_alerts = fetch_cisa_kev(limit=6)
-        gh_repos = fetch_github_trending_repos(limit=6)
-        all_items.extend(hf_papers)
-        all_items.extend(arxiv_papers)
-        all_items.extend(cisa_alerts)
-        all_items.extend(gh_repos)
+        for label, fn in (
+            ("Hugging Face", lambda: fetch_huggingface_papers(limit=10)),
+            ("arXiv", lambda: fetch_arxiv_ai(limit=10)),
+            ("CISA KEV", lambda: fetch_cisa_kev(limit=6)),
+            ("GitHub Trending", lambda: fetch_github_trending_repos(limit=6)),
+        ):
+            try:
+                all_items.extend(fn())
+            except Exception as e:
+                print(f"[-] {label} stage error: {e}")
 
     filtered = []
     noise_items = []

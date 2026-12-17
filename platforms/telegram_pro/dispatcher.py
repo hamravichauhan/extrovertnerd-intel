@@ -5,6 +5,7 @@ import json
 import urllib.parse
 import requests
 from typing import List, Dict, Any, Optional
+from config import get_deterministic_id
 from vault import get_db_connection
 from platforms.telegram_pro.config import TELEGRAM_PRO_BOT_TOKEN, get_channel_for_category, NICHE_CATALOG
 from platforms.telegram_pro.visual_card import generate_briefing_card
@@ -17,49 +18,95 @@ from platforms.telegram_pro.tailored_formatters import (
 from security import mask_secret
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
+_DISPATCH_INIT_DB_PATH: Optional[str] = None
+
+
+def get_stable_story_id(story: Dict[str, Any]) -> str:
+    """Returns a deterministic, process-stable story identifier for cross-engine deduplication."""
+    raw_id = str(story.get("id") or "").strip()
+    if raw_id:
+        return raw_id
+    seed = str(story.get("link") or story.get("title") or "")
+    return f"story_{get_deterministic_id(seed)}"
 
 
 def init_dispatch_db():
     """Initializes channel dispatches ledger to prevent duplicate posts across cycles."""
+    global _DISPATCH_INIT_DB_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _DISPATCH_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
+        return
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS channel_dispatches (
-        story_id TEXT,
-        channel_id TEXT,
-        dispatched_at TEXT,
-        virality_score INTEGER,
-        PRIMARY KEY (story_id, channel_id)
-    );
-    """)
-    conn.commit()
-    conn.close()
-
-
-init_dispatch_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS channel_dispatches (
+            story_id TEXT,
+            channel_id TEXT,
+            dispatched_at TEXT,
+            virality_score INTEGER,
+            PRIMARY KEY (story_id, channel_id)
+        );
+        """)
+        conn.commit()
+        _DISPATCH_INIT_DB_PATH = cur_db
+    finally:
+        conn.close()
 
 
 def is_story_dispatched(story_id: str, channel_id: str) -> bool:
-    """Verifies whether a story was already routed to a specific channel."""
+    """Verifies whether a story was already routed (or claimed in-flight) to a specific channel."""
+    init_dispatch_db()
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT 1 FROM channel_dispatches WHERE story_id = ? AND channel_id = ?", (story_id, channel_id))
-    row = cur.fetchone()
-    conn.close()
-    return bool(row)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM channel_dispatches WHERE story_id = ? AND channel_id = ?", (story_id, channel_id))
+        return bool(cur.fetchone())
+    finally:
+        conn.close()
+
+
+def claim_story_dispatch(story_id: str, channel_id: str, score: int = 0) -> bool:
+    """Atomically claims a (story_id, channel_id) slot BEFORE sending to prevent concurrent duplicate sends."""
+    init_dispatch_db()
+    conn = get_db_connection()
+    try:
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO channel_dispatches (story_id, channel_id, dispatched_at, virality_score)
+            VALUES (?, ?, ?, ?)
+        """, (story_id, channel_id, now_str, score))
+        conn.commit()
+        return (cur.rowcount or 0) == 1
+    finally:
+        conn.close()
+
+
+def release_story_dispatch_claim(story_id: str, channel_id: str) -> None:
+    """Releases a dispatch claim when delivery failed cleanly before any message/photo was sent."""
+    init_dispatch_db()
+    conn = get_db_connection()
+    try:
+        conn.execute("DELETE FROM channel_dispatches WHERE story_id = ? AND channel_id = ?", (story_id, channel_id))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def record_story_dispatch(story_id: str, channel_id: str, score: int = 0):
     """Logs successful dispatch into persistent tech vault ledger."""
+    init_dispatch_db()
     conn = get_db_connection()
-    cur = conn.cursor()
-    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
-    cur.execute("""
-        INSERT OR REPLACE INTO channel_dispatches (story_id, channel_id, dispatched_at, virality_score)
-        VALUES (?, ?, ?, ?)
-    """, (story_id, channel_id, now_str, score))
-    conn.commit()
-    conn.close()
+    try:
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute("""
+            INSERT OR REPLACE INTO channel_dispatches (story_id, channel_id, dispatched_at, virality_score)
+            VALUES (?, ?, ?, ?)
+        """, (story_id, channel_id, now_str, score))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_niche_key_for_channel_id(ch_id: str) -> str:
@@ -87,6 +134,25 @@ def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _tg_post_with_retry(url: str, *, json_payload: Any = None, data_payload: Any = None, files_path: Optional[str] = None, files_field: str = "photo", timeout: int = 10):
+    """Executes one Telegram API POST with single 429 Retry-After handling (capped at 5s)."""
+    for attempt in range(2):
+        if files_path:
+            with open(files_path, "rb") as fh:
+                res = requests.post(url, data=data_payload, files={files_field: fh}, timeout=timeout)
+        else:
+            res = requests.post(url, data=data_payload, json=json_payload, timeout=timeout)
+        if res.status_code == 429 and attempt == 0:
+            try:
+                retry_after = min(5.0, float(res.json().get("parameters", {}).get("retry_after", 2)))
+            except Exception:
+                retry_after = 2.0
+            time.sleep(max(0.5, retry_after))
+            continue
+        return res
+    return res
+
+
 def send_telegram_alert(
     channel_id: str,
     text: str,
@@ -106,19 +172,19 @@ def send_telegram_alert(
             if reply_markup:
                 data_payload["reply_markup"] = json.dumps(reply_markup)
 
-            with open(image_path, "rb") as f:
-                res = requests.post(url, data=data_payload, files={"photo": f}, timeout=12)
+            res = _tg_post_with_retry(url, data_payload=data_payload, files_path=image_path, files_field="photo", timeout=12)
             if res.status_code == 200:
                 return True
         except Exception as e:
             print(f"[-] Photo caption dispatch error ({channel_id}): {e}")
 
     # If text is rich (>1000 chars with ASCII blueprint), send visual card first
+    photo_sent = False
     if image_path and os.path.exists(image_path) and len(text) > 1000:
         try:
             url = f"{TELEGRAM_API_BASE}{TELEGRAM_PRO_BOT_TOKEN}/sendPhoto"
-            with open(image_path, "rb") as f:
-                requests.post(url, data={"chat_id": channel_id}, files={"photo": f}, timeout=10)
+            p_res = _tg_post_with_retry(url, data_payload={"chat_id": channel_id}, files_path=image_path, files_field="photo", timeout=10)
+            photo_sent = (p_res.status_code == 200)
         except Exception:
             pass
 
@@ -134,15 +200,16 @@ def send_telegram_alert(
         payload["reply_markup"] = reply_markup
 
     try:
-        res = requests.post(url, json=payload, timeout=10)
+        res = _tg_post_with_retry(url, json_payload=payload, timeout=10)
         if res.status_code == 200:
             return True
         else:
             print(f"[-] Telegram dispatch notice ({channel_id}): status {res.status_code} ({res.text})")
-            return False
+            # If the companion photo already landed in the channel, keep it marked to prevent duplicate photo floods
+            return photo_sent
     except Exception as e:
         print(f"[-] Telegram dispatch error for channel {channel_id}: {e}")
-        return False
+        return photo_sent
 
 
 def send_telegram_document(
@@ -225,8 +292,10 @@ def format_pro_alert(story: Dict[str, Any]) -> str:
         msg += f"\n<i>Saga: Chapter {chapter} of {len(arc_timeline)}</i>"
 
     # 5. Clean source attribution
-    if link:
-        msg += f"\nSource: <a href='{link}'>{html.escape(covered_by)}</a>"
+    from platforms.telegram_pro.config import safe_tg_href
+    safe_lnk = safe_tg_href(link)
+    if safe_lnk:
+        msg += f"\nSource: <a href='{safe_lnk}'>{html.escape(covered_by)}</a>"
     else:
         msg += f"\nSource: {html.escape(covered_by)}"
     return msg.strip()
@@ -280,10 +349,10 @@ def dispatch_high_signal_stories(
             if dispatched_in_channel >= max_per_channel:
                 break
 
-            sid = str(s.get("id")) if s.get("id") else str(abs(hash(s.get("title", ""))))[:12]
+            sid = get_stable_story_id(s)
 
-            # 24/7 Autonomous Deduplication Guard
-            if is_story_dispatched(sid, ch_id):
+            # 24/7 Atomic Claim-Before-Send Deduplication Guard
+            if not claim_story_dispatch(sid, ch_id, int(s.get("virality_score", 0))):
                 stats["skipped_duplicate"] += 1
                 continue
 
@@ -302,7 +371,6 @@ def dispatch_high_signal_stories(
 
             success = send_telegram_alert(ch_id, alert_text, image_path=img_path, image_url=img_url, reply_markup=kb)
             if success:
-                record_story_dispatch(sid, ch_id, s.get("virality_score", 0))
                 stats["routed"] += 1
                 dispatched_in_channel += 1
                 stats["by_channel"][ch_id] = stats["by_channel"].get(ch_id, 0) + 1
@@ -314,14 +382,15 @@ def dispatch_high_signal_stories(
                 except Exception as p_err:
                     print(f"[-] Pager notification notice: {p_err}")
 
-                # Also mirror top breaking story to ALL_ACCESS VIP channel
-                if vip_channel and vip_channel != ch_id and not is_story_dispatched(sid, vip_channel):
+                # Also mirror top breaking story to ALL_ACCESS VIP channel atomically
+                if vip_channel and vip_channel != ch_id and claim_story_dispatch(sid, vip_channel, int(s.get("virality_score", 0))):
                     vip_text = format_tailored_alert(s, channel_key="ALL_ACCESS")
                     vip_kb = build_tailored_keyboard(s, channel_key="ALL_ACCESS")
                     vip_sent = send_telegram_alert(vip_channel, vip_text, image_path=img_path, image_url=img_url, reply_markup=vip_kb)
-                    if vip_sent:
-                        record_story_dispatch(sid, vip_channel, s.get("virality_score", 0))
+                    if not vip_sent:
+                        release_story_dispatch_claim(sid, vip_channel)
             else:
+                release_story_dispatch_claim(sid, ch_id)
                 stats["failed"] += 1
 
     return stats

@@ -8,6 +8,7 @@ Allows executives, CISOs, and venture partners to set custom high-conviction ale
 STRICT DESIGN: Zero emojis, institutional typography.
 """
 
+import os
 import re
 import time
 import html
@@ -16,40 +17,50 @@ import sqlite3
 from typing import Dict, Any, Optional
 from vault import get_db_connection
 
+_PAGER_INIT_DB_PATH: Optional[str] = None
+
 
 def init_pager_db():
     """Initializes user signal pager threshold preferences and dispatch log in tech vault."""
+    global _PAGER_INIT_DB_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _PAGER_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
+        return
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS user_pager_filters (
-        user_id INTEGER PRIMARY KEY,
-        min_deal_millions INTEGER DEFAULT 20,
-        min_cvss REAL DEFAULT 8.5,
-        frontier_ai_only INTEGER DEFAULT 1,
-        space_trials_only INTEGER DEFAULT 1,
-        pager_active INTEGER DEFAULT 1,
-        updated_at TEXT
-    );
-    """)
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS pager_dispatches (
-        user_id INTEGER,
-        story_id TEXT,
-        paged_at TEXT,
-        PRIMARY KEY (user_id, story_id)
-    );
-    """)
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS user_watchlist (
-        user_id INTEGER NOT NULL,
-        keyword TEXT NOT NULL,
-        created_at TEXT,
-        PRIMARY KEY (user_id, keyword)
-    );
-    """)
-    conn.commit()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_pager_filters (
+            user_id INTEGER PRIMARY KEY,
+            min_deal_millions INTEGER DEFAULT 20,
+            min_cvss REAL DEFAULT 8.5,
+            frontier_ai_only INTEGER DEFAULT 1,
+            space_trials_only INTEGER DEFAULT 1,
+            pager_active INTEGER DEFAULT 1,
+            updated_at TEXT
+        );
+        """)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS pager_dispatches (
+            user_id INTEGER,
+            story_id TEXT,
+            paged_at TEXT,
+            PRIMARY KEY (user_id, story_id)
+        );
+        """)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_watchlist (
+            user_id INTEGER NOT NULL,
+            keyword TEXT NOT NULL,
+            created_at TEXT,
+            PRIMARY KEY (user_id, keyword)
+        );
+        """)
+        conn.commit()
+        _PAGER_INIT_DB_PATH = cur_db
+    finally:
+        conn.close()
 
 
 def add_watch_keyword(user_id: int, keyword: str) -> bool:
@@ -99,11 +110,9 @@ def story_matches_watchlist(story: Dict[str, Any], user_id: int) -> bool:
     return any(kw in blob for kw in keywords)
 
 
-init_pager_db()
-
-
 def get_user_pager_filters(user_id: int) -> Dict[str, Any]:
     """Retrieves current threshold configurations for the user."""
+    init_pager_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT min_deal_millions, min_cvss, frontier_ai_only, space_trials_only, pager_active FROM user_pager_filters WHERE user_id = ?", (user_id,))
@@ -332,36 +341,42 @@ def notify_pager_subscribers(story: Dict[str, Any]) -> int:
     if not active_users:
         return 0
 
-    sid = str(story.get("id")) if story.get("id") else str(abs(hash(story.get("title", ""))))[:12]
+    # Lazy import to avoid circular dependency
+    from platforms.telegram_pro.dispatcher import send_telegram_alert, get_stable_story_id
+
+    sid = get_stable_story_id(story)
     notified_count = 0
 
-    # Lazy import to avoid circular dependency
-    from platforms.telegram_pro.dispatcher import send_telegram_alert
-
     for uid in active_users:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        cur.execute("SELECT 1 FROM pager_dispatches WHERE user_id = ? AND story_id = ?", (uid, sid))
-        already_paged = cur.fetchone()
-        conn.close()
-
-        if already_paged:
-            continue
-
         if story_matches_pager_filters(story, uid) or story_matches_watchlist(story, uid):
+            conn = get_db_connection()
+            try:
+                now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO pager_dispatches (user_id, story_id, paged_at) VALUES (?, ?, ?)",
+                    (uid, sid, now_str),
+                )
+                conn.commit()
+                claimed = (cur.rowcount or 0) == 1
+            finally:
+                conn.close()
+
+            if not claimed:
+                continue
+
             alert_text = format_pager_alert_message(story, uid)
             kb = build_pager_alert_keyboard(story)
             img_path = story.get("image_path")
             success = send_telegram_alert(str(uid), alert_text, image_path=img_path, reply_markup=kb)
             if success:
-                conn = get_db_connection()
-                cur = conn.cursor()
-                now_str = time.strftime("%Y-%m-%d %H:%M:%S")
-                cur.execute("INSERT OR REPLACE INTO pager_dispatches (user_id, story_id, paged_at) VALUES (?, ?, ?)",
-                            (uid, sid, now_str))
-                conn.commit()
-                conn.close()
                 notified_count += 1
+            else:
+                conn = get_db_connection()
+                try:
+                    conn.execute("DELETE FROM pager_dispatches WHERE user_id = ? AND story_id = ?", (uid, sid))
+                    conn.commit()
+                finally:
+                    conn.close()
 
     return notified_count
 

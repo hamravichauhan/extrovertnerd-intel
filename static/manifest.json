@@ -1,7 +1,7 @@
 {
   "name": "ExtrovertNerd Tech Intelligence",
   "short_name": "ExtrovertNerd",
-  "description": "Independent AI, Security, Startups, and DeepTech intelligence terminal.",
+  "description": "Independent AI, Security, Startups, and DeepTech intelligence.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f5f0",

@@ -155,6 +155,7 @@
                 {% for ch in story.arc_timeline %}
                 <div style="font-size:13px; border-left:2px solid {% if loop.last %}var(--accent){% else %}var(--line){% endif %}; padding-left:10px;">
                     <span class="mono" style="font-size:11px; color:var(--muted);">{{ ch.date or 'Recent' }} · {{ ch.source or 'Wire' }}</span> — {{ ch.title or '' }}
+                    {% if ch.link and ch.link.startswith('http') %}<a href="{{ ch.link }}" target="_blank" rel="noopener" class="mono" style="font-size:11px; color:var(--accent); margin-left:6px;">[Source]</a>{% endif %}
                 </div>
                 {% endfor %}
             </div>
@@ -183,23 +184,28 @@
         <div style="border:1px solid var(--line); padding:14px; margin-top:6px;">
             <div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:8px;">ASK AI ANALYST</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'brief', '')">Exec Brief</button>
-                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'stack', '')">Stack Impact</button>
-                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'competitors', '')">Competitors</button>
-                <button type="button" class="button outline" style="min-height:28px; padding:0 10px; font-size:11px;" onclick="askStoryAi('{{ story.id }}', 'moat', '')">Moat</button>
+                <button type="button" class="button outline js-ask-ai" data-story-id="{{ story.id }}" data-vector="brief" style="min-height:28px; padding:0 10px; font-size:11px;">Exec Brief</button>
+                <button type="button" class="button outline js-ask-ai" data-story-id="{{ story.id }}" data-vector="stack" style="min-height:28px; padding:0 10px; font-size:11px;">Stack Impact</button>
+                <button type="button" class="button outline js-ask-ai" data-story-id="{{ story.id }}" data-vector="competitors" style="min-height:28px; padding:0 10px; font-size:11px;">Competitors</button>
+                <button type="button" class="button outline js-ask-ai" data-story-id="{{ story.id }}" data-vector="moat" style="min-height:28px; padding:0 10px; font-size:11px;">Moat</button>
             </div>
             <div style="display:flex; gap:8px;">
-                <input id="storyAiInput" type="text" placeholder="Ask a custom question about this story..." onkeydown="if(event.key==='Enter'){event.preventDefault();askStoryAi('{{ story.id }}', '', this.value);}" style="flex:1; padding:7px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12.5px;">
-                <button type="button" class="button primary" style="min-height:32px; padding:0 14px; font-size:12px;" onclick="askStoryAi('{{ story.id }}', '', document.getElementById('storyAiInput').value)">Ask</button>
+                <label for="storyAiInput" class="sr-only">Ask a custom question about this story</label>
+                <input id="storyAiInput" type="text" data-story-id="{{ story.id }}" placeholder="Ask a custom question about this story..." style="flex:1; padding:7px 10px; border:1px solid var(--line); background:transparent; color:inherit; font-size:12.5px;">
+                <button type="button" class="button primary js-ask-ai-custom" data-story-id="{{ story.id }}" style="min-height:34px; padding:0 14px; font-size:12px;">Ask</button>
             </div>
-            <div id="storyAiOutput" style="margin-top:12px; font-size:13.5px; line-height:1.55; padding:12px 14px; border-left:2px solid var(--accent); background:var(--paper); display:none;"></div>
+            <div id="storyAiOutput" aria-live="polite" style="margin-top:12px; font-size:13.5px; line-height:1.55; padding:12px 14px; border-left:2px solid var(--accent); background:var(--paper); display:none;"></div>
         </div>
 
         <div class="story-actions" style="border-top:1px solid var(--line); padding-top:16px; margin-top:6px;">
-            <a href="{{ story.link or '#' }}" target="_blank" rel="noopener" class="button dark">Read full article at {{ story.source or 'source' }}</a>
+            {% if story.link and story.link.startswith('http') %}
+            <a href="{{ story.link }}" target="_blank" rel="noopener" class="button dark">Read full article at {{ story.source or 'source' }}</a>
+            {% else %}
+            <span class="mono muted" style="font-size:12px;">Original link unavailable</span>
+            {% endif %}
             <div class="story-tools" style="gap:10px;">
-                <button type="button" class="button outline" onclick="saveBookmark('{{ story.id }}', this)">Save</button>
-                <a href="/api/v1/stories/{{ story.id }}/pdf" onclick="return handlePdfClick(event, '{{ story.id }}')" class="button primary">PDF dossier</a>
+                <button type="button" class="button outline js-save-bookmark" data-story-id="{{ story.id }}">Save</button>
+                <a href="/api/v1/stories/{{ story.id }}/pdf" data-pdf-story-id="{{ story.id }}" class="button primary js-pdf-link">PDF dossier</a>
             </div>
         </div>
         <div style="border-top:1px dashed var(--line); padding-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -235,7 +241,7 @@
     {% endif %}
 </div>
 <script>
-    if (typeof markStoryRead === 'function') markStoryRead('{{ story.id }}');
+    if (typeof markStoryRead === 'function') markStoryRead({{ story.id | tojson }});
     (function initReaderUx() {
         const savedSize = parseInt(localStorage.getItem('en_reader_size') || '17', 10);
         document.documentElement.style.setProperty('--reader-size', savedSize + 'px');

@@ -12,11 +12,13 @@ def download_hd_image(img_url, post_id):
   """Downloads high-res photo into downloads/ folder."""
   if not img_url:
     return None
+  safe_pid = re.sub(r"[^a-zA-Z0-9_-]", "", str(post_id or ""))[:48] or "apod"
   try:
+    from webhook_engine import safe_http_request
     headers = {"User-Agent": "Mozilla/5.0"}
-    res = requests.get(img_url, headers=headers, timeout=15)
+    res = safe_http_request(requests.get, img_url, max_redirects=3, max_bytes=8 * 1024 * 1024, headers=headers, timeout=15)
     if res.status_code == 200 and len(res.content) > 10000:
-      path = os.path.join(DOWNLOAD_DIR, f"{post_id}.jpg")
+      path = os.path.join(DOWNLOAD_DIR, f"{safe_pid}.jpg")
       with open(path, "wb") as f:
         f.write(res.content)
       return path
@@ -42,10 +44,13 @@ def fetch_nasa_daily_discovery():
         sentences = re.split(r"(?<=[.!?])\s+", raw_text)
         hook_headline = data.get("title", "Deep Space Discovery")
 
+        apod_link = data.get("url") if str(data.get("url") or "").startswith(("http://", "https://")) else "https://apod.nasa.gov/apod/astropix.html"
         stories.append({
             "id": post_id,
             "category": "SPACE & COSMOS",
             "title": hook_headline,
+            "link": apod_link,
+            "summary": " ".join([s.strip() for s in sentences if len(s.strip()) > 30][:2]),
             "source": "NASA Open Data",
             "published_utc": datetime.now(timezone.utc).strftime(
                 "%Y-%m-%d %H:%M:%S"
@@ -68,6 +73,8 @@ def fetch_curated_tech_visuals():
           "id": "tech_quantum_chip",
           "category": "QUANTUM TECH",
           "title": "Superconducting Qubits Reach 99.9% Quantum Gate Fidelity",
+          "link": "https://www.nature.com/subjects/quantum-information",
+          "summary": "Cryogenic quantum error-correction experiments achieve 99.9% gate fidelity and multi-millisecond spin-qubit coherence.",
           "source": "Nature Physics / Lab Wire",
           "published_utc": datetime.now(timezone.utc).strftime(
               "%Y-%m-%d %H:%M:%S"
@@ -93,6 +100,8 @@ def fetch_curated_tech_visuals():
               "Autonomous Submersibles Map Uncharted Hydrothermal Vents at"
               " 4,000m Depth"
           ),
+          "link": "https://oceanexplorer.noaa.gov/",
+          "summary": "Titanium-hulled autonomous submersibles map 4,000m hydrothermal vents and microbial ecosystems using high-resolution sonar.",
           "source": "Ocean Exploration / NOAA",
           "published_utc": datetime.now(timezone.utc).strftime(
               "%Y-%m-%d %H:%M:%S"

@@ -64,8 +64,9 @@ def build_daily_newsletter(
             md_lines.append("")
 
         md_lines.append(f"{s.get('summary', '')}")
-        if s.get("link"):
-            md_lines.append(f"[Read full article on {s.get('source')}]({s.get('link')})")
+        md_safe_url = str(s.get("link") or "").strip()
+        if md_safe_url.lower().startswith(("http://", "https://")) and "\n" not in md_safe_url and "\r" not in md_safe_url:
+            md_lines.append(f"[Read full article on {s.get('source')}]({md_safe_url})")
         md_lines.append("")
 
     md_lines.append("---")
@@ -77,7 +78,9 @@ def build_daily_newsletter(
             continue
         md_lines.append(f"### [{cat}]")
         for item in items[:4]:
-            link_part = f" — [Source]({item.get('link')})" if item.get('link') else ""
+            ilink = str(item.get("link") or "").strip()
+            valid_ilink = ilink if ilink.lower().startswith(("http://", "https://")) and "\n" not in ilink and "\r" not in ilink else ""
+            link_part = f" — [Source]({valid_ilink})" if valid_ilink else ""
             md_lines.append(f"- **{item.get('title')}**: {item.get('summary', '')}{link_part}")
         md_lines.append("")
 

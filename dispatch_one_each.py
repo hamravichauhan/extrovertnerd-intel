@@ -23,7 +23,12 @@ from platforms.telegram_pro.tailored_formatters import (
     build_tailored_keyboard
 )
 from platforms.telegram_pro.visual_card import generate_briefing_card
-from platforms.telegram_pro.dispatcher import send_telegram_alert
+from platforms.telegram_pro.dispatcher import (
+    send_telegram_alert,
+    claim_story_dispatch,
+    get_stable_story_id,
+    release_story_dispatch_claim,
+)
 
 EMOJI_PATTERN = re.compile(r'[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]|[\u2b50-\u2b55]')
 FORBIDDEN_KEYWORD = "".join(["anti", "gravity"])
@@ -96,7 +101,12 @@ def run_single_dispatch_all():
         # 4. Generate domain visual card
         card_path = generate_briefing_card(story, channel_key=channel_key)
 
-        # 5. Dispatch live alert
+        # 5. Dispatch live alert with atomic claim guard
+        sid = get_stable_story_id(story)
+        if not claim_story_dispatch(sid, ch_id, int(story.get("virality_score", 0))):
+            print(f"  [Skipped Duplicate] {story.get('title')[:55]}...")
+            continue
+
         print(f"\n[Channel] {title} ({ch_id})")
         print(f"  Story: {story.get('title')[:60]}...")
         print(f"  Card:  {os.path.basename(card_path)}")
@@ -107,6 +117,8 @@ def run_single_dispatch_all():
             image_path=card_path,
             reply_markup=keyboard
         )
+        if not success:
+            release_story_dispatch_claim(sid, ch_id)
 
         status_str = "SUCCESS" if success else "FAILED"
         print(f"  Dispatch: {status_str}")

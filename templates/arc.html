@@ -74,9 +74,14 @@
                 {{ ch.title }}
                 {% endif %}
             </h2>
-            {% if ch.story_id %}
+            {% if ch.story_id or (ch.link and ch.link.startswith('http')) %}
             <div class="story-actions" style="padding-top:4px;">
+                {% if ch.link and ch.link.startswith('http') %}
+                <a href="{{ ch.link }}" target="_blank" rel="noopener" class="source-link">Read original source</a>
+                {% endif %}
+                {% if ch.story_id %}
                 <a href="/story/{{ ch.story_id }}" class="text-link">Read Intelligence Brief &rarr;</a>
+                {% endif %}
             </div>
             {% endif %}
         </article>

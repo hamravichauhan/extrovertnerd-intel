@@ -263,13 +263,21 @@ def discover_candidate_domains(items: List[Dict[str, Any]]) -> List[str]:
 
 def probe_candidate_feed(domain: str, timeout: int = 4) -> Optional[str]:
     """Probes common RSS/Atom endpoints for a trial candidate domain."""
-    clean_dom = re.sub(r"[^a-zA-Z0-9.-]", "", domain.strip().lower())
-    if not clean_dom:
+    clean_dom = re.sub(r"[^a-zA-Z0-9.-]", "", domain.strip().lower()).strip(".")
+    if not clean_dom or clean_dom in ("localhost", "169.254.169.254") or clean_dom.endswith((".internal", ".local")):
         return None
+    from webhook_engine import safe_http_request
     for path in ("/feed", "/rss.xml", "/feed.xml", "/atom.xml", "/rss"):
         candidate_url = f"https://{clean_dom}{path}"
         try:
-            res = requests.get(candidate_url, timeout=timeout, headers={"User-Agent": "ExtrovertNerdBot/1.0"})
+            res = safe_http_request(
+                requests.get,
+                candidate_url,
+                max_redirects=2,
+                max_bytes=2 * 1024 * 1024,
+                timeout=timeout,
+                headers={"User-Agent": "ExtrovertNerdBot/1.0"},
+            )
             if res.status_code == 200 and any(tok in res.text[:400].lower() for tok in ("<rss", "<feed", "<channel")):
                 conn = get_db_connection()
                 conn.execute("UPDATE candidate_sources SET feed_url = ? WHERE domain = ?", (candidate_url, clean_dom))

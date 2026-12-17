@@ -19,6 +19,7 @@ def init_agency_tables():
     cur.execute("""
         CREATE TABLE IF NOT EXISTS workspaces (
             workspace_id TEXT PRIMARY KEY,
+            owner TEXT DEFAULT '',
             brand_name TEXT NOT NULL,
             brand_tagline TEXT,
             footer_text TEXT,
@@ -29,6 +30,10 @@ def init_agency_tables():
             created_at TEXT
         );
     """)
+    try:
+        cur.execute("ALTER TABLE workspaces ADD COLUMN owner TEXT DEFAULT '';")
+    except Exception:
+        pass
     cur.execute("""
         CREATE TABLE IF NOT EXISTS approval_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,19 +59,30 @@ def create_or_update_workspace(
     accent_color: str = "#38bdf8",
     custom_feeds: Optional[List[str]] = None,
     slack_webhook_url: str = "",
-    require_approval: bool = True
+    require_approval: bool = True,
+    owner: str = "",
+    is_admin: bool = False,
 ) -> Dict[str, Any]:
     init_agency_tables()
     clean_id = workspace_id.strip().lower().replace(" ", "_")
+    clean_owner = str(owner or "").strip()
     now_iso = datetime.now(timezone.utc).isoformat()
     feeds_json = json.dumps(custom_feeds or [])
     conn = get_db_connection()
+    existing = conn.execute("SELECT owner FROM workspaces WHERE workspace_id = ?", (clean_id,)).fetchone()
+    if existing and not is_admin:
+        existing_owner = str(existing[0] or "").strip()
+        if existing_owner and existing_owner != clean_owner:
+            conn.close()
+            raise PermissionError("Workspace belongs to a different owner.")
+    effective_owner = str(existing[0] or clean_owner).strip() if existing else clean_owner
     conn.execute("""
         INSERT INTO workspaces (
-            workspace_id, brand_name, brand_tagline, footer_text,
+            workspace_id, owner, brand_name, brand_tagline, footer_text,
             accent_color, custom_feeds_json, slack_webhook_url, require_approval, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(workspace_id) DO UPDATE SET
+            owner = COALESCE(NULLIF(workspaces.owner, ''), excluded.owner),
             brand_name = excluded.brand_name,
             brand_tagline = excluded.brand_tagline,
             footer_text = excluded.footer_text,
@@ -75,7 +91,7 @@ def create_or_update_workspace(
             slack_webhook_url = excluded.slack_webhook_url,
             require_approval = excluded.require_approval
     """, (
-        clean_id, brand_name, brand_tagline, footer_text,
+        clean_id, effective_owner, brand_name, brand_tagline, footer_text,
         accent_color, feeds_json, slack_webhook_url, 1 if require_approval else 0, now_iso
     ))
     conn.commit()
@@ -99,10 +115,16 @@ def get_workspace(workspace_id: str) -> Optional[Dict[str, Any]]:
     return d
 
 
-def list_workspaces() -> List[Dict[str, Any]]:
+def list_workspaces(owner: Optional[str] = None, is_admin: bool = False) -> List[Dict[str, Any]]:
     init_agency_tables()
     conn = get_db_connection()
-    rows = conn.execute("SELECT workspace_id FROM workspaces ORDER BY created_at DESC").fetchall()
+    if is_admin or owner is None:
+        rows = conn.execute("SELECT workspace_id FROM workspaces ORDER BY created_at DESC").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT workspace_id FROM workspaces WHERE owner = ? ORDER BY created_at DESC",
+            (str(owner).strip(),),
+        ).fetchall()
     conn.close()
     return [ws for r in rows if (ws := get_workspace(r[0]))]
 
@@ -125,19 +147,47 @@ def enqueue_for_approval(
     return int(item_id)
 
 
-def list_pending_approvals(workspace_id: Optional[str] = None, status: str = "PENDING") -> List[Dict[str, Any]]:
+def list_pending_approvals(
+    workspace_id: Optional[str] = None,
+    status: str = "PENDING",
+    owner: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[Dict[str, Any]]:
     init_agency_tables()
     conn = get_db_connection()
-    if workspace_id:
-        rows = conn.execute(
-            "SELECT * FROM approval_queue WHERE workspace_id = ? AND status = ? ORDER BY id DESC",
-            (workspace_id, status)
-        ).fetchall()
+    if is_admin or owner is None:
+        if workspace_id:
+            rows = conn.execute(
+                "SELECT * FROM approval_queue WHERE workspace_id = ? AND status = ? ORDER BY id DESC",
+                (workspace_id, status),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM approval_queue WHERE status = ? ORDER BY id DESC",
+                (status,),
+            ).fetchall()
     else:
-        rows = conn.execute(
-            "SELECT * FROM approval_queue WHERE status = ? ORDER BY id DESC",
-            (status,)
-        ).fetchall()
+        clean_owner = str(owner).strip()
+        if workspace_id:
+            rows = conn.execute(
+                """
+                SELECT q.* FROM approval_queue q
+                JOIN workspaces w ON w.workspace_id = q.workspace_id
+                WHERE q.workspace_id = ? AND q.status = ? AND w.owner = ?
+                ORDER BY q.id DESC
+                """,
+                (workspace_id, status, clean_owner),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT q.* FROM approval_queue q
+                JOIN workspaces w ON w.workspace_id = q.workspace_id
+                WHERE q.status = ? AND w.owner = ?
+                ORDER BY q.id DESC
+                """,
+                (status, clean_owner),
+            ).fetchall()
     conn.close()
     items = []
     for r in rows:
@@ -150,12 +200,34 @@ def list_pending_approvals(workspace_id: Optional[str] = None, status: str = "PE
     return items
 
 
-def review_approval_item(item_id: int, decision: str, reviewer: str = "admin") -> Optional[Dict[str, Any]]:
+def review_approval_item(
+    item_id: int,
+    decision: str,
+    reviewer: str = "admin",
+    owner: Optional[str] = None,
+    is_admin: bool = False,
+) -> Optional[Dict[str, Any]]:
     init_agency_tables()
     clean_dec = decision.strip().upper()
     if clean_dec not in ("APPROVED", "REJECTED"):
         raise ValueError("Decision must be 'APPROVED' or 'REJECTED'.")
     conn = get_db_connection()
+    if not is_admin and owner is not None:
+        own_row = conn.execute(
+            """
+            SELECT w.owner FROM approval_queue q
+            LEFT JOIN workspaces w ON w.workspace_id = q.workspace_id
+            WHERE q.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+        if not own_row:
+            conn.close()
+            return None
+        ws_owner = str(own_row[0] or "").strip()
+        if ws_owner != str(owner).strip():
+            conn.close()
+            raise PermissionError("Approval item belongs to a different owner.")
     now_iso = datetime.now(timezone.utc).isoformat()
     conn.execute("""
         UPDATE approval_queue

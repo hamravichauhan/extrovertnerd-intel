@@ -38,15 +38,15 @@
 <section class="hero">
     <div class="hero-main">
         <div class="eyebrow">
-            <span class="tiny-square"></span> THE INDEPENDENT TECHNOLOGY INTELLIGENCE TERMINAL
+            <span class="tiny-square"></span> INDEPENDENT TECH &amp; PROMISE INTELLIGENCE
         </div>
         <h1>
-            The signal.<br>
-            <span class="quiet">Not the noise.</span><span class="headline-period">_</span>
+            Early tech signals.<br>
+            <span class="quiet">Verified track records.</span><span class="headline-period">_</span>
         </h1>
         <p class="hero-description">
-            The stories that move technology. The numbers that matter.<br class="desktop-break">
-            Actionable intelligence for people building what's next.
+            Daily AI, security, funding, and developer intelligence—paired with timestamped vendor promise audits.<br class="desktop-break">
+            Read short sourced briefs instead of noise.
         </p>
         <div class="hero-buttons">
             <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener" class="button primary">
@@ -126,21 +126,21 @@
     </div>
 
     <div class="topic-tabs" role="tablist" aria-label="Technology topics">
-        <button type="button" class="active" onclick="setCategoryFilter('all', this)">All feeds</button>
-        <button type="button" onclick="setCategoryFilter('ai', this)">AI &amp; models</button>
-        <button type="button" onclick="setCategoryFilter('security', this)">Cybersecurity</button>
-        <button type="button" onclick="setCategoryFilter('business', this)">Startups &amp; venture</button>
-        <button type="button" onclick="setCategoryFilter('cloud', this)">Dev &amp; cloud</button>
-        <button type="button" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
-        <button type="button" onclick="setCategoryFilter('hardware', this)">Silicon &amp; EVs</button>
-        <button type="button" onclick="loadContrarianFeed(this)">Contrarian radar</button>
-        <button type="button" id="savedTabBtn" onclick="showSavedStories(this)">Saved (<span id="savedCount">0</span>)</button>
+        <button type="button" class="active" role="tab" aria-selected="true" onclick="setCategoryFilter('all', this)">All feeds</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('ai', this)">AI &amp; models</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('security', this)">Cybersecurity</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('business', this)">Startups &amp; venture</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('cloud', this)">Dev &amp; cloud</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('space', this)">Space &amp; deeptech</button>
+        <button type="button" role="tab" aria-selected="false" onclick="setCategoryFilter('hardware', this)">Silicon &amp; EVs</button>
+        <button type="button" role="tab" aria-selected="false" onclick="loadContrarianFeed(this)">Contrarian radar</button>
+        <button type="button" role="tab" aria-selected="false" id="savedTabBtn" onclick="showSavedStories(this)">Saved (<span id="savedCount">0</span>)</button>
     </div>
 </section>
 
 <section class="velocity-strip" aria-label="Pre-viral radar">
     <div class="velocity-title">
-        <i class="status-dot"></i>
+        <i class="status-dot" aria-hidden="true"></i>
         <span>PRE-VIRAL RADAR</span>
     </div>
     <div class="velocity-items">
@@ -193,7 +193,7 @@
             <span class="eyebrow"><span class="tiny-square"></span> LAST 48 HOURS</span>
             <h2>Top AI, Cloud &amp; Tech Intelligence Signals</h2>
         </div>
-        <span id="searchStatus" class="mono muted" style="font-size:12px;"></span>
+        <span id="searchStatus" class="mono muted" aria-live="polite" style="font-size:12px;"></span>
     </div>
 
     <div class="story-grid" id="storiesGrid">
@@ -243,24 +243,32 @@
                 </a>
                 {% endif %}
                 <div class="story-actions">
-                    <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                    {% if s.link and s.link.startswith('http') %}
+                    <a href="{{ s.link }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                    {% else %}
+                    <span class="source-link muted">Wire record</span>
+                    {% endif %}
                     <div class="story-tools">
-                        <button type="button" class="icon-button" onclick="saveBookmark('{{ s.id }}', this)" title="Save bookmark" aria-label="Save bookmark">
+                        <button type="button" class="icon-button js-save-bookmark" data-story-id="{{ s.id }}" title="Save bookmark" aria-label="Save bookmark">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
                         </button>
-                        <button type="button" class="icon-button" onclick="openStoryModal('{{ s.id }}')" title="Inspect brief" aria-label="Inspect brief">
+                        <button type="button" class="icon-button js-open-story" data-story-id="{{ s.id }}" title="Inspect brief" aria-label="Inspect brief">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 12h10M12 7v10"/></svg>
                         </button>
-                        <a href="/api/v1/stories/{{ s.id }}/pdf" onclick="return handlePdfClick(event, '{{ s.id }}')" class="dossier-button">PDF dossier</a>
+                        <a href="/api/v1/stories/{{ s.id }}/pdf" data-pdf-story-id="{{ s.id }}" class="dossier-button js-pdf-link">PDF dossier</a>
                     </div>
                 </div>
             </div>
         </article>
+        {% else %}
+        <article class="story-card"><div class="story-card-content"><h3>No intelligence stories indexed yet.</h3><p class="story-summary">Check back shortly or browse the Vendor Promise Ledger.</p></div></article>
         {% endfor %}
     </div>
+    {% if stories %}
     <div style="display:flex; justify-content:center; margin-top:28px;">
         <button type="button" id="loadMoreBtn" class="button outline" onclick="loadMoreStories()">Load more stories</button>
     </div>
+    {% endif %}
 </section>
 
 <section class="arc-preview-section" aria-label="Developing Story Arcs">
@@ -293,7 +301,7 @@
                         Full timeline
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
                     </a>
-                    <button type="button" class="button ghost" style="min-height:26px; padding:0 8px; font-size:11px;" onclick="inspectArc('{{ arc.arc_id }}')">Preview</button>
+                    <button type="button" class="button ghost js-inspect-arc" data-arc-id="{{ arc.arc_id }}" style="min-height:26px; padding:0 8px; font-size:11px;">Preview</button>
                 </div>
             </div>
         </article>
@@ -301,6 +309,32 @@
         <article class="arc-preview"><h3>No active multi-chapter story arcs indexed yet.</h3></article>
         {% endfor %}
     </div>
+</section>
+
+<section class="newsletter-band" aria-label="Email intelligence digest" style="margin: 36px 0 56px; border:1px solid var(--line); padding:22px;">
+    <div class="newsletter-copy" style="margin-bottom:12px;">
+        <span class="eyebrow"><span class="tiny-square"></span> EMAIL DIGEST</span>
+        <h2 style="font-size:20px; margin:4px 0;">Get sourced tech &amp; promise briefs by email</h2>
+        <p class="muted" style="font-size:13px;">Short summaries with original links. Pick your cadence and primary focus.</p>
+    </div>
+    <form class="newsletter-fields" onsubmit="handleSubscribe(event)" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+        <label for="nlEmail" class="sr-only">Email address</label>
+        <input id="nlEmail" type="email" required placeholder="you@company.com" style="flex:1; min-width:180px; border:1px solid var(--line); background:var(--white); padding:8px 10px;">
+        <label for="nlCadence" class="sr-only">Delivery cadence</label>
+        <select id="nlCadence" style="border:1px solid var(--line); background:var(--white); padding:8px 10px;">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+        </select>
+        <label for="nlTopic" class="sr-only">Topic focus</label>
+        <select id="nlTopic" style="border:1px solid var(--line); background:var(--white); padding:8px 10px;">
+            <option value="ALL">All Sectors</option>
+            <option value="AI_RESEARCH">AI &amp; Models</option>
+            <option value="CYBER_SECURITY">Cybersecurity</option>
+            <option value="STARTUPS_VENTURE">Startups &amp; Venture</option>
+        </select>
+        <button type="submit" id="nlSubmitBtn" class="button primary">Subscribe</button>
+    </form>
+    <div id="nlMsg" class="mono muted" aria-live="polite" style="font-size:12px; margin-top:8px;"></div>
 </section>
 {% endblock %}
 
@@ -391,15 +425,15 @@
                 ${whyHtml}
                 ${(s.ripple_labels && s.ripple_labels.length) ? `<a href="/story/${sid}#ripples" class="mono" style="font-size:11px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; display:block;"><strong style="color:var(--ink);">RIPPLES &rarr;</strong> ${s.ripple_labels.map(escapeHtml).join(' · ')}</a>` : ''}
                 <div class="story-actions">
-                    <a href="${escapeHtml(s.link || '#')}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                    ${safeHttpUrl(s.link) ? `<a href="${safeHttpUrl(s.link)}" target="_blank" rel="noopener" class="source-link">Read source</a>` : `<span class="source-link muted">Wire record</span>`}
                     <div class="story-tools">
-                        <button type="button" class="icon-button" onclick="saveBookmark('${sidAttr}')" title="Save bookmark" aria-label="Save bookmark">
+                        <button type="button" class="icon-button js-save-bookmark" data-story-id="${sidAttr}" title="Save bookmark" aria-label="Save bookmark">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
                         </button>
-                        <button type="button" class="icon-button" onclick="openStoryModal('${sidAttr}')" title="Inspect brief" aria-label="Inspect brief">
+                        <button type="button" class="icon-button js-open-story" data-story-id="${sidAttr}" title="Inspect brief" aria-label="Inspect brief">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 12h10M12 7v10"/></svg>
                         </button>
-                        <a href="/api/v1/stories/${sid}/pdf" onclick="return handlePdfClick(event, '${sidAttr}')" class="dossier-button">PDF dossier</a>
+                        <a href="/api/v1/stories/${sid}/pdf" data-pdf-story-id="${sidAttr}" class="dossier-button js-pdf-link">PDF dossier</a>
                     </div>
                 </div>
             </div>
@@ -449,8 +483,12 @@
         currentFilter = cat;
         currentOffset = 12;
         if (btn && btn.parentElement) {
-            btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.parentElement.querySelectorAll('button').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
             btn.classList.add('active');
+            btn.setAttribute('aria-selected', 'true');
         }
         const url = new URL(window.location.href);
         if (cat === 'all') url.searchParams.delete('sector');
@@ -469,7 +507,11 @@
         try {
             if (statusEl) statusEl.textContent = 'Loading sector...';
             const res = await fetch(`/api/v1/public/feed?sector=${encodeURIComponent(cat)}&limit=12&offset=0`);
-            if (!res.ok) return;
+            if (!res.ok) {
+                if (statusEl) statusEl.textContent = `Could not load sector (${res.status}). Showing cached cards.`;
+                filterCards();
+                return;
+            }
             const data = await res.json();
             const stories = data.stories || [];
             grid.setAttribute('data-mode', 'dynamic');
@@ -480,7 +522,7 @@
             if (loadBtn) loadBtn.style.display = stories.length < 12 ? 'none' : 'inline-flex';
             if (typeof applyReadBadges === 'function') applyReadBadges();
         } catch (err) {
-            if (statusEl) statusEl.textContent = '';
+            if (statusEl) statusEl.textContent = 'Network error loading sector. Showing local filter.';
             filterCards();
         }
     }
@@ -488,11 +530,18 @@
     async function loadMoreStories() {
         const loadBtn = document.getElementById('loadMoreBtn');
         const grid = document.getElementById('storiesGrid');
+        const statusEl = document.getElementById('searchStatus');
         if (!grid) return;
-        if (loadBtn) loadBtn.textContent = 'Loading...';
+        if (loadBtn) {
+            loadBtn.disabled = true;
+            loadBtn.textContent = 'Loading...';
+        }
         try {
             const res = await fetch(`/api/v1/public/feed?sector=${encodeURIComponent(currentFilter)}&limit=12&offset=${currentOffset}`);
-            if (!res.ok) return;
+            if (!res.ok) {
+                if (statusEl) statusEl.textContent = `Could not load more stories (${res.status}).`;
+                return;
+            }
             const data = await res.json();
             const stories = data.stories || [];
             if (stories.length) {
@@ -500,12 +549,14 @@
                 currentOffset += stories.length;
                 if (typeof applyReadBadges === 'function') applyReadBadges();
             }
-            if (loadBtn) {
-                loadBtn.textContent = 'Load more stories';
-                if (stories.length < 12) loadBtn.style.display = 'none';
-            }
+            if (loadBtn && stories.length < 12) loadBtn.style.display = 'none';
         } catch (err) {
-            if (loadBtn) loadBtn.textContent = 'Load more stories';
+            if (statusEl) statusEl.textContent = 'Network error loading more stories.';
+        } finally {
+            if (loadBtn) {
+                loadBtn.disabled = false;
+                loadBtn.textContent = 'Load more stories';
+            }
         }
     }
 
@@ -528,7 +579,7 @@
         try {
             const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=24`);
             if (!res.ok) {
-                if (statusEl) statusEl.textContent = 'Search unavailable';
+                if (statusEl) statusEl.textContent = `Search unavailable (${res.status}).`;
                 return;
             }
             const data = await res.json();
@@ -543,32 +594,18 @@
                 if (feedEl) feedEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
         } catch (err) {
-            if (statusEl) statusEl.textContent = 'Search request failed';
+            if (statusEl) statusEl.textContent = 'Search request failed.';
         }
-    }
-
-    function setRoleLens(role, btn) {
-        btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        document.querySelectorAll('.why-box').forEach(box => {
-            const base = box.getAttribute('data-why') || '';
-            const eng = box.getAttribute('data-eng') || '';
-            const inv = box.getAttribute('data-inv') || '';
-            if (role === 'engineer' && eng) {
-                box.innerHTML = `<span><span class="tiny-square"></span> ENGINEER LENS</span><p>${escapeHtml(eng)}</p>`;
-            } else if ((role === 'investor' || role === 'founder') && inv) {
-                const label = role === 'investor' ? 'INVESTOR LENS' : 'FOUNDER LENS';
-                box.innerHTML = `<span><span class="tiny-square"></span> ${label}</span><p>${escapeHtml(inv)}</p>`;
-            } else {
-                box.innerHTML = `<span><span class="tiny-square"></span> STRATEGIC IMPACT</span><p>${escapeHtml(base)}</p>`;
-            }
-        });
     }
 
     async function showSavedStories(btn) {
         if (btn && btn.parentElement) {
-            btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.parentElement.querySelectorAll('button').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
             btn.classList.add('active');
+            btn.setAttribute('aria-selected', 'true');
         }
         const grid = document.getElementById('storiesGrid');
         const statusEl = document.getElementById('searchStatus');
@@ -583,59 +620,100 @@
     }
 
     async function loadContrarianFeed(btn) {
-        btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        const res = await fetch('/api/v1/stories/contrarian?limit=12');
-        if (!res.ok) return;
-        const data = await res.json();
+        if (btn && btn.parentElement) {
+            btn.parentElement.querySelectorAll('button').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
+            btn.classList.add('active');
+            btn.setAttribute('aria-selected', 'true');
+        }
         const grid = document.getElementById('storiesGrid');
-        grid.setAttribute('data-mode', 'dynamic');
-        const stories = data.stories || [];
-        grid.innerHTML = stories.length
-            ? stories.map(s => renderDynamicStoryCard(s, `<span class="tag accent-tag">Overhype ${(s.conviction || {}).overhype_pct || 0}%</span>`)).join('')
-            : '<article class="story-card"><div class="story-card-content"><h3>No contrarian signals detected yet.</h3></div></article>';
+        const statusEl = document.getElementById('searchStatus');
+        const loadBtn = document.getElementById('loadMoreBtn');
+        if (loadBtn) loadBtn.style.display = 'none';
+        if (statusEl) statusEl.textContent = 'Loading contrarian radar...';
+        try {
+            const res = await fetch('/api/v1/stories/contrarian?limit=12');
+            if (!res.ok) {
+                if (statusEl) statusEl.textContent = `Could not load contrarian radar (${res.status}).`;
+                return;
+            }
+            const data = await res.json();
+            grid.setAttribute('data-mode', 'dynamic');
+            const stories = data.stories || [];
+            grid.innerHTML = stories.length
+                ? stories.map(s => renderDynamicStoryCard(s, `<span class="tag accent-tag">Overhype ${(s.conviction || {}).overhype_pct || 0}%</span>`)).join('')
+                : '<article class="story-card"><div class="story-card-content"><h3>No contrarian signals detected yet.</h3></div></article>';
+            if (statusEl) statusEl.textContent = `${stories.length} contrarian signals`;
+        } catch (err) {
+            if (statusEl) statusEl.textContent = 'Network error loading contrarian radar.';
+        }
     }
 
     async function handleStripeCheckout(e) {
         e.preventDefault();
-        const email = document.getElementById('proEmail').value.trim();
-        const tgIdRaw = document.getElementById('proTelegramId').value.trim();
+        const emailEl = document.getElementById('proEmail');
+        const tgEl = document.getElementById('proTelegramId');
         const msg = document.getElementById('proMsg');
+        if (!emailEl || !msg) return;
+        const email = emailEl.value.trim();
+        const tgIdRaw = tgEl ? tgEl.value.trim() : '';
         msg.innerText = 'Initializing Stripe checkout session...';
         const payload = { email };
         if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
-        const res = await fetch('/api/v1/billing/checkout', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (res.ok && data.checkout_url) {
-            window.location.href = data.checkout_url;
-        } else if (res.ok && data.status === 'sandbox_offline') {
-            msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
-        } else {
-            msg.innerText = 'Error: ' + (data.detail || 'Checkout initialization failed.');
+        try {
+            const res = await fetch('/api/v1/billing/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const raw = await res.text();
+            let data = {};
+            try { data = JSON.parse(raw); } catch (_) {}
+            if (res.ok && data.checkout_url) {
+                window.location.href = data.checkout_url;
+            } else if (res.ok && data.status === 'sandbox_offline') {
+                msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
+            } else {
+                msg.innerText = 'Error: ' + ((typeof data.detail === 'string' && data.detail) || 'Checkout initialization failed.');
+            }
+        } catch (err) {
+            msg.innerText = 'Network error starting checkout.';
         }
     }
 
     async function handleSubscribe(e) {
         e.preventDefault();
         const emailInput = document.getElementById('nlEmail');
-        const cadence = document.getElementById('nlCadence').value;
-        const topic = document.getElementById('nlTopic').value;
+        const cadenceEl = document.getElementById('nlCadence');
+        const topicEl = document.getElementById('nlTopic');
         const msg = document.getElementById('nlMsg');
-        const res = await fetch('/api/v1/newsletter/subscribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: emailInput.value, cadence: cadence, topics: [topic] })
-        });
-        const data = await res.json();
-        if (res.ok) {
-            msg.innerText = data.message || `Subscribed (${data.cadence || cadence} / ${topic}).`;
-            emailInput.value = '';
-        } else {
-            msg.innerText = 'Error: ' + (data.detail || 'Subscription failed.');
+        const btn = document.getElementById('nlSubmitBtn');
+        if (!emailInput || !msg) return;
+        const cadence = cadenceEl ? cadenceEl.value : 'daily';
+        const topic = topicEl ? topicEl.value : 'ALL';
+        if (btn) { btn.disabled = true; btn.textContent = 'Subscribing...'; }
+        msg.innerText = 'Submitting subscription...';
+        try {
+            const res = await fetch('/api/v1/newsletter/subscribe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: emailInput.value, cadence: cadence, topics: [topic] })
+            });
+            const raw = await res.text();
+            let data = {};
+            try { data = JSON.parse(raw); } catch (_) {}
+            if (res.ok) {
+                msg.innerText = data.message || `Subscribed (${data.cadence || cadence} / ${topic}).`;
+                emailInput.value = '';
+            } else {
+                msg.innerText = 'Error: ' + ((typeof data.detail === 'string' && data.detail) || `Subscription failed (${res.status}).`);
+            }
+        } catch (err) {
+            msg.innerText = 'Network error submitting subscription.';
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Subscribe'; }
         }
     }
 </script>

@@ -69,13 +69,14 @@ def generate_audio_file(script: str, output_mp3: str, voice: str = "Daniel") -> 
 
     # 1. Try local macOS say + ffmpeg if available
     if shutil.which("say") and shutil.which("ffmpeg"):
+        tmp_aiff_path = ""
         try:
             with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as tmp_aiff:
                 tmp_aiff_path = tmp_aiff.name
 
-            say_res = subprocess.run(["say", "-v", voice, "-o", tmp_aiff_path, script], capture_output=True)
+            say_res = subprocess.run(["say", "-v", voice, "-o", tmp_aiff_path, script], capture_output=True, timeout=20)
             if say_res.returncode != 0:
-                subprocess.run(["say", "-o", tmp_aiff_path, script], check=True)
+                subprocess.run(["say", "-o", tmp_aiff_path, script], check=True, timeout=20)
 
             subprocess.run(
                 [
@@ -89,16 +90,20 @@ def generate_audio_file(script: str, output_mp3: str, voice: str = "Daniel") -> 
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                check=True
+                check=True,
+                timeout=30,
             )
-
-            if os.path.exists(tmp_aiff_path):
-                os.remove(tmp_aiff_path)
 
             if os.path.exists(output_mp3) and os.path.getsize(output_mp3) > 1000:
                 return True
         except Exception as e:
             print(f"[-] Local say/ffmpeg notice: {e}, using cloud TTS fallback...")
+        finally:
+            if tmp_aiff_path and os.path.exists(tmp_aiff_path):
+                try:
+                    os.remove(tmp_aiff_path)
+                except OSError:
+                    pass
 
     # 2. Universal cross-platform cloud TTS (works everywhere on Linux, Render, Docker)
     try:
@@ -201,8 +206,10 @@ def synthesize_story_audio(story: Dict[str, Any], output_path: Optional[str] = N
     )
 
     if not output_path:
+        import re as _re
         sid = story.get("id") or str(abs(hash(title)))[:10]
-        output_path = os.path.join(AUDIO_DIR, f"briefing_{sid[:12]}.mp3")
+        safe_sid = _re.sub(r"[^a-zA-Z0-9_-]", "", str(sid))[:16] or "story"
+        output_path = os.path.join(AUDIO_DIR, f"briefing_{safe_sid}.mp3")
 
     success = generate_audio_file(script, output_path)
     return output_path if success else None

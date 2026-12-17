@@ -65,7 +65,9 @@
             <h3 style="font-size:18px; line-height:1.35;"><a href="/story/{{ s.id }}">{{ s.title }}</a></h3>
             {% if s.summary %}<p class="story-summary">{{ s.summary }}</p>{% endif %}
             <div class="story-actions" style="padding-top:6px;">
-                <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                {% if s.link and s.link.startswith('http') %}
+                <a href="{{ s.link }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                {% endif %}
                 <a href="/story/{{ s.id }}" class="text-link">View Ripple &amp; Brief &rarr;</a>
             </div>
         </article>

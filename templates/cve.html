@@ -48,6 +48,10 @@
         {% if ent.ledger_slug %}
         <a href="/ledger/entity/{{ ent.ledger_slug }}" class="mono" style="font-size:11px; color:var(--accent); text-decoration:underline;">({{ ent.name }} Promise Record)</a>
         {% endif %}
+        {% else %}
+        <article class="story-card" style="padding:24px;">
+            <p class="story-summary">No intelligence records currently indexed for {{ cve_id }}.</p>
+        </article>
         {% endfor %}
     </div>
     {% endif %}
@@ -67,9 +71,15 @@
             </div>
             {% endif %}
             <div class="story-actions" style="padding-top:4px;">
-                <a href="{{ s.link or '#' }}" target="_blank" rel="noopener" class="source-link">Read advisory source</a>
+                {% if s.link and s.link.startswith('http') %}
+                <a href="{{ s.link }}" target="_blank" rel="noopener" class="source-link">Read advisory source</a>
+                {% endif %}
                 <a href="/story/{{ s.id }}" class="text-link">View Full Brief &rarr;</a>
             </div>
+        </article>
+        {% else %}
+        <article class="story-card" style="padding:24px;">
+            <p class="story-summary">No intelligence records currently indexed for {{ cve_id }}.</p>
         </article>
         {% endfor %}
     </div>

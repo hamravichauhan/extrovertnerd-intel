@@ -48,12 +48,14 @@ def get_live_search_keywords():
 def download_reddit_image(image_url, post_id):
     if not image_url or not any(image_url.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"]):
         return None
+    safe_pid = re.sub(r"[^a-zA-Z0-9_-]", "", str(post_id or ""))[:48] or "post"
     try:
+        from webhook_engine import safe_http_request
         headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
-        res = requests.get(image_url, headers=headers, timeout=6)
+        res = safe_http_request(requests.get, image_url, max_redirects=2, max_bytes=6 * 1024 * 1024, headers=headers, timeout=6)
         if res.status_code == 200 and len(res.content) > 3000:
             os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-            local_path = os.path.join(DOWNLOAD_DIR, f"reddit_{post_id}.jpg")
+            local_path = os.path.join(DOWNLOAD_DIR, f"reddit_{safe_pid}.jpg")
             with open(local_path, "wb") as f:
                 f.write(res.content)
             return local_path
@@ -81,7 +83,9 @@ def get_reddit_trending_posts(genre_key="ALL"):
                     if post.get("score", 0) > 80:
                         raw_title = post.get("title", "").strip()
                         title = html.unescape(raw_title)
-                        permalink = post.get("permalink", "")
+                        permalink = str(post.get("permalink", "") or "").strip()
+                        if not title or not permalink.startswith("/"):
+                            continue
                         post_id = post.get("id") or get_deterministic_id(permalink or title)
                         img_url = post.get("url", "")
                         local_img = download_reddit_image(img_url, post_id)

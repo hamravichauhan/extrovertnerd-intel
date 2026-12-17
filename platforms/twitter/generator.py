@@ -100,7 +100,8 @@ def build_twitter_story_teardown(
     title = story.get("title", "High-Signal Breakthrough")
     cat = (story.get("category") or "Tech Intelligence").upper()
     source = story.get("source") or "Verified Wire"
-    link = story.get("link") or story.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
+    raw_link = str(story.get("link") or story.get("primary_url") or "").strip()
+    link = raw_link if raw_link.lower().startswith(("http://", "https://")) else ""
     summary = story.get("summary", "")
     why = story.get("why_it_matters", "")
     metrics = story.get("metrics") or []
@@ -164,9 +165,10 @@ def build_twitter_story_teardown(
     tweets.append(t4.strip())
 
     # Tweet 5: Summary & ExtrovertNerd Research Wire CTA
+    wire_block = f"Direct Source Wire:\n{link}\n\n" if link else ""
     t5 = (
         f"[RESEARCH WIRE & FULL DOSSIER]\n\n"
-        f"Direct Source Wire:\n{link}\n\n"
+        f"{wire_block}"
         f"For real-time institutional dossiers and context interrogation:\n"
         f"https://t.me/extrovertNerd_news_bot\n\n"
         f"[Thread: 5/5 | ExtrovertNerd Tech Intelligence]"

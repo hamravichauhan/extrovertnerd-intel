@@ -517,11 +517,12 @@ def fuse_cluster_intelligence(members: List[Dict[str, Any]]) -> Dict[str, Any]:
     brief_sentences = []
 
     for src, fact in extracted_facts[:4]:
-        clean_fact = fact.rstrip(".") + "."
+        clean_fact = " ".join(fact.split()[:40]).rstrip(".") + "."
         key_developments.append(f"[{src}] {clean_fact}")
         brief_sentences.append(clean_fact)
 
-    fused_brief = " ".join(brief_sentences[:3])
+    from collectors import finalize_complete_summary
+    fused_brief = finalize_complete_summary(" ".join(brief_sentences[:3]), max_words=55)
 
     head_member = members[0]
     deep_meta = extract_deep_metadata(

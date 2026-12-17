@@ -22,6 +22,7 @@ import time
 import json
 import signal
 import argparse
+import threading
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 
@@ -34,7 +35,7 @@ from collectors import collect_all_sources
 from intelligence import cluster_and_enrich_stories, assign_tiers
 from timeline import link_chronological_story_arcs
 from data_refiner import batch_refine_high_signal_stories
-from vault import save_stories_to_vault, get_vault_stats, get_db_connection
+from vault import save_stories_to_vault, get_vault_stats, get_db_connection, acquire_process_lock, release_process_lock, atomic_write_json
 from platforms.telegram_pro.dispatcher import dispatch_high_signal_stories
 from platforms.telegram_pro.churn_manager import run_churn_cycle
 from velocity import compute_trend_velocity
@@ -55,8 +56,13 @@ def prune_old_media_assets(days: int = 10) -> Dict[str, int]:
         DOWNLOAD_DIR,
         os.path.join(BASE_DIR, "instagram_posts"),
         os.path.join(BASE_DIR, "static", "audio"),
+        os.path.join(BASE_DIR, "static", "cards"),
         os.path.join(DATA_DIR, "exports", "b2b_reports"),
         os.path.join(DATA_DIR, "exports", "linkedin"),
+        os.path.join(DATA_DIR, "exports", "story_dossiers"),
+        os.path.join(DATA_DIR, "exports", "pro_reports"),
+        os.path.join(DATA_DIR, "exports", "twitter"),
+        os.path.join(DATA_DIR, "exports", "newsletter"),
     ]
     files_deleted = 0
     for d in target_dirs:
@@ -212,7 +218,7 @@ def run_alpha_tracking_step(stories: List[Dict[str, Any]]) -> Dict[str, int]:
 
 
 def update_health_telemetry(cycle_stats: Dict[str, Any]):
-    """Records real-time operational health and execution telemetry."""
+    """Records real-time operational health and execution telemetry atomically."""
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         telemetry = {
@@ -225,11 +231,11 @@ def update_health_telemetry(cycle_stats: Dict[str, Any]):
             "dispatches_routed": cycle_stats.get("dispatches_routed", 0),
             "subscribers_paged": cycle_stats.get("subscribers_paged", 0),
             "duplicates_prevented": cycle_stats.get("duplicates_prevented", 0),
+            "error": cycle_stats.get("error", ""),
             "by_channel": cycle_stats.get("by_channel", {}),
             "source_distribution": cycle_stats.get("source_distribution", {})
         }
-        with open(HEALTH_FILE, "w", encoding="utf-8") as f:
-            json.dump(telemetry, f, indent=2)
+        atomic_write_json(HEALTH_FILE, telemetry)
     except Exception as e:
         print(f"[Telemetry Notice] Could not update health file: {e}")
 
@@ -244,6 +250,11 @@ def run_autonomous_cycle(
     Executes a complete, end-to-end autonomous ingestion, refinement,
     vault indexing, and tailored channel dispatch cycle.
     """
+    lock_fh = acquire_process_lock("autonomous_cycle", lock_dir=DATA_DIR, nonblocking=True)
+    if lock_fh is None:
+        print("[AUTONOMOUS CYCLE] Another autonomous cycle already holds the lock; skipping duplicate run.")
+        return {"status": "SKIPPED", "reason": "Another autonomous cycle is already running"}
+
     start_time = time.time()
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -271,9 +282,11 @@ def run_autonomous_cycle(
         raw_stories = collect_all_sources(genre)
         stats["harvested"] = len(raw_stories)
         if not raw_stories:
-            print("[Autonomous Pipeline] No raw stories harvested this cycle. Cycle concluded.")
-            stats["status"] = "SUCCESS"
+            print("[Autonomous Pipeline] No raw stories harvested this cycle.")
+            stats["status"] = "DEGRADED"
+            stats["error"] = "zero stories harvested from all sources"
             stats["duration_seconds"] = round(time.time() - start_time, 2)
+            notify_admin_failure("Zero stories harvested across all feed/API collectors.")
             update_health_telemetry(stats)
             return stats
 
@@ -355,6 +368,7 @@ def run_autonomous_cycle(
                 print("    [Scheduled Editions] No pending scheduled editions for this cycle window.")
         except Exception as e_err:
             print(f"    [Scheduled Editions Notice] {e_err}")
+            notify_admin_failure(f"Scheduled editions check failed: {e_err}")
 
         # Run Churn & Subscription Lifecycle Check
         try:
@@ -380,6 +394,7 @@ def run_autonomous_cycle(
                 stats["webhooks_delivered"] = wh_res.get("delivered", 0)
             except Exception as w_err:
                 print(f"    [Webhook Notice] {w_err}")
+                notify_admin_failure(f"Webhook dispatch error: {w_err}")
 
             try:
                 pruned = prune_old_media_assets(days=10)
@@ -401,12 +416,15 @@ def run_autonomous_cycle(
         notify_admin_failure(str(e))
 
     update_health_telemetry(stats)
-    if not dry_run:
+    if not dry_run and stats.get("status") == "SUCCESS":
         try:
             from hf_vault_sync import backup_vault_to_hf
-            backup_vault_to_hf()
+            bk_res = backup_vault_to_hf()
+            if bk_res.get("status") == "error":
+                notify_admin_failure(f"HF backup error: {bk_res.get('errors')}")
         except Exception as hf_err:
             print(f"    [HF Sync Notice] {hf_err}")
+            notify_admin_failure(f"HF backup exception: {hf_err}")
     try:
         from ripple_engine import invalidate_intel_cache, warm_all_intel_caches
         invalidate_intel_cache()
@@ -414,6 +432,7 @@ def run_autonomous_cycle(
             warm_all_intel_caches()
     except Exception:
         pass
+    release_process_lock(lock_fh)
     import gc
     gc.collect()
     return stats
@@ -447,9 +466,8 @@ class AutonomousDaemon:
 
     def _shutdown(self, signum, frame):
         sig_name = signal.Signals(signum).name
-        print(f"\n[Autonomous Daemon] Received shutdown signal {sig_name}. Gracefully exiting...")
+        print(f"\n[Autonomous Daemon] Received shutdown signal {sig_name}. Finishing cleanly...")
         self.running = False
-        sys.exit(0)
 
     def start(self, run_immediately: bool = True):
         self.running = True
@@ -459,40 +477,53 @@ class AutonomousDaemon:
         print(f"Signal Floor: {self.min_score} | Max Per Channel: {self.max_per_channel}")
         print(f"{'='*65}\n")
 
-        if run_immediately:
-            print("[Daemon] Triggering immediate cycle #1...")
-            self.cycle_count += 1
-            run_autonomous_cycle(
-                genre=self.genre,
-                min_score=self.min_score,
-                max_per_channel=self.max_per_channel
-            )
-
-        while self.running:
-            sleep_sec = self.interval_minutes * 60
-            next_run = datetime.now(timezone.utc) + timedelta(seconds=sleep_sec)
-            print(f"\n[Daemon Standby] Next cycle scheduled for {next_run.strftime('%Y-%m-%d %H:%M:%S UTC')} (in {self.interval_minutes}m)...")
-
-            # Responsive sleep in 5-second increments; check scheduled editions every 30s
-            wake_target = time.time() + sleep_sec
-            last_edition_check = 0.0
-            while self.running and time.time() < wake_target:
-                if time.time() - last_edition_check >= 30.0:
-                    try:
-                        check_and_dispatch_scheduled_editions(dry_run=False)
-                    except Exception as ed_err:
-                        print(f"[Standby Edition Notice] {ed_err}")
-                    last_edition_check = time.time()
-                time.sleep(min(5.0, max(0.5, wake_target - time.time())))
-
-            if self.running:
+        try:
+            if run_immediately and self.running:
+                print("[Daemon] Triggering immediate cycle #1...")
                 self.cycle_count += 1
-                print(f"\n[Daemon Cycle #{self.cycle_count}] Starting scheduled intelligence run...")
                 run_autonomous_cycle(
                     genre=self.genre,
                     min_score=self.min_score,
                     max_per_channel=self.max_per_channel
                 )
+
+            while self.running:
+                sleep_sec = self.interval_minutes * 60
+                next_run = datetime.now(timezone.utc) + timedelta(seconds=sleep_sec)
+                print(f"\n[Daemon Standby] Next cycle scheduled for {next_run.strftime('%Y-%m-%d %H:%M:%S UTC')} (in {self.interval_minutes}m)...")
+
+                # Responsive sleep in 5-second increments; check scheduled editions every 30s
+                wake_target = time.time() + sleep_sec
+                last_edition_check = 0.0
+                while self.running and time.time() < wake_target:
+                    if time.time() - last_edition_check >= 30.0:
+                        try:
+                            sent_ed = check_and_dispatch_scheduled_editions(dry_run=False)
+                            if sent_ed:
+                                try:
+                                    from hf_vault_sync import backup_vault_to_hf
+                                    backup_vault_to_hf()
+                                except Exception:
+                                    pass
+                        except Exception as ed_err:
+                            print(f"[Standby Edition Notice] {ed_err}")
+                        last_edition_check = time.time()
+                    time.sleep(min(5.0, max(0.5, wake_target - time.time())))
+
+                if self.running:
+                    self.cycle_count += 1
+                    print(f"\n[Daemon Cycle #{self.cycle_count}] Starting scheduled intelligence run...")
+                    run_autonomous_cycle(
+                        genre=self.genre,
+                        min_score=self.min_score,
+                        max_per_channel=self.max_per_channel
+                    )
+        finally:
+            try:
+                from hf_vault_sync import backup_vault_to_hf
+                backup_vault_to_hf()
+            except Exception:
+                pass
 
 
 def main():

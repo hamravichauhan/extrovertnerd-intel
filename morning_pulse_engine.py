@@ -204,53 +204,114 @@ DAILY_EDITIONS = {
 }
 
 
+_EDITIONS_INIT_DB_PATH: Optional[str] = None
+
+
 def init_daily_editions_db():
     """Ensures ledger table exists for tracking scheduled edition dispatches."""
+    global _EDITIONS_INIT_DB_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _EDITIONS_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
+        return
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS daily_edition_dispatches (
-            date_str TEXT,
-            slot_code TEXT,
-            channel_id TEXT,
-            dispatched_at TEXT,
-            story_count INTEGER,
-            status TEXT,
-            PRIMARY KEY (date_str, slot_code, channel_id)
-        );
-    """)
-    conn.commit()
-    conn.close()
-
-
-init_daily_editions_db()
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS daily_edition_dispatches (
+                date_str TEXT,
+                slot_code TEXT,
+                channel_id TEXT,
+                dispatched_at TEXT,
+                story_count INTEGER,
+                status TEXT,
+                PRIMARY KEY (date_str, slot_code, channel_id)
+            );
+        """)
+        conn.commit()
+        _EDITIONS_INIT_DB_PATH = cur_db
+    finally:
+        conn.close()
 
 
 def is_daily_edition_dispatched(date_str: str, slot_code: str, channel_id: str) -> bool:
-    """Checks whether an edition was already successfully dispatched today."""
+    """Checks whether an edition was already claimed/dispatched (or recently failed within 15m)."""
+    init_daily_editions_db()
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT 1 FROM daily_edition_dispatches
-        WHERE date_str = ? AND slot_code = ? AND channel_id = ? AND status = 'SUCCESS'
-    """, (date_str, slot_code, channel_id))
-    row = cur.fetchone()
-    conn.close()
-    return bool(row)
+    try:
+        row = conn.execute("""
+            SELECT status, dispatched_at FROM daily_edition_dispatches
+            WHERE date_str = ? AND slot_code = ? AND channel_id = ?
+        """, (date_str, slot_code, channel_id)).fetchone()
+        if not row:
+            return False
+        st = str(row["status"] or "")
+        if st in ("SUCCESS", "IN_PROGRESS", "PARTIAL"):
+            return True
+        if st == "FAILED":
+            try:
+                dt = datetime.strptime(str(row["dispatched_at"]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                if (datetime.now(timezone.utc) - dt).total_seconds() < 900:
+                    return True
+            except Exception:
+                return True
+        return False
+    finally:
+        conn.close()
+
+
+def claim_daily_edition_dispatch(date_str: str, slot_code: str, channel_id: str, story_count: int = 0) -> bool:
+    """Atomically claims an edition dispatch slot before sending any assets."""
+    init_daily_editions_db()
+    conn = get_db_connection()
+    try:
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        row = conn.execute("""
+            SELECT status, dispatched_at FROM daily_edition_dispatches
+            WHERE date_str = ? AND slot_code = ? AND channel_id = ?
+        """, (date_str, slot_code, channel_id)).fetchone()
+        if row:
+            st = str(row["status"] or "")
+            if st in ("SUCCESS", "IN_PROGRESS", "PARTIAL"):
+                return False
+            if st == "FAILED":
+                try:
+                    dt = datetime.strptime(str(row["dispatched_at"]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                    if (datetime.now(timezone.utc) - dt).total_seconds() < 900:
+                        return False
+                except Exception:
+                    return False
+                cur = conn.execute("""
+                    UPDATE daily_edition_dispatches
+                    SET status = 'IN_PROGRESS', dispatched_at = ?, story_count = ?
+                    WHERE date_str = ? AND slot_code = ? AND channel_id = ? AND status = 'FAILED'
+                """, (now_str, story_count, date_str, slot_code, channel_id))
+                conn.commit()
+                return (cur.rowcount or 0) == 1
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO daily_edition_dispatches
+            (date_str, slot_code, channel_id, dispatched_at, story_count, status)
+            VALUES (?, ?, ?, ?, ?, 'IN_PROGRESS')
+        """, (date_str, slot_code, channel_id, now_str, story_count))
+        conn.commit()
+        return (cur.rowcount or 0) == 1
+    finally:
+        conn.close()
 
 
 def record_daily_edition_dispatch(date_str: str, slot_code: str, channel_id: str, story_count: int, status: str = "SUCCESS"):
     """Logs the edition dispatch into the permanent vault."""
+    init_daily_editions_db()
     conn = get_db_connection()
-    cur = conn.cursor()
-    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
-    cur.execute("""
-        INSERT OR REPLACE INTO daily_edition_dispatches
-        (date_str, slot_code, channel_id, dispatched_at, story_count, status)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (date_str, slot_code, channel_id, now_str, story_count, status))
-    conn.commit()
-    conn.close()
+    try:
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute("""
+            INSERT OR REPLACE INTO daily_edition_dispatches
+            (date_str, slot_code, channel_id, dispatched_at, story_count, status)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (date_str, slot_code, channel_id, now_str, story_count, status))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def determine_current_edition_slot(now_dt: Optional[datetime] = None) -> str:
@@ -290,8 +351,7 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
         f"<i>{edition_meta['subtitle']}</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>MACRO TECH TELEMETRY:</b>\n"
-        f"• <b>Signal Density:</b> <code>98.4% Verified</code>\n"
-        f"• <b>Active Sagacity Arcs:</b> <code>{stats.get('active_arcs', 3)} In Progress</code>\n"
+        f"• <b>Active Story Arcs:</b> <code>{stats.get('active_arcs', 0)} In Progress</code>\n"
         f"• <b>Vault Story Pool:</b> <code>{stats.get('total_stories', 0)} Indexed</code>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<b>TOP EXECUTIVE INTELLIGENCE:</b>\n\n"
@@ -303,11 +363,13 @@ def generate_edition_digest(stories: List[Dict[str, Any]], slot_code: str = "MOR
         sector_name = s.get("sector_label") or s.get("category", "Tech")
         score = s.get("virality_score", 95)
         summary = s.get("summary", "")
-        link = s.get("link") or s.get("primary_url") or "https://t.me/extrovertNerd_news_bot"
+        from platforms.telegram_pro.config import safe_tg_href
+        link = s.get("link") or s.get("primary_url") or ""
         publisher = get_clean_publisher_name(s.get("source", ""), link)
-        source_anchor = f"<a href='{link}'>{html.escape(publisher)}</a>"
+        safe_lnk = safe_tg_href(link)
+        source_anchor = f"<a href='{safe_lnk}'>{html.escape(publisher)}</a>" if safe_lnk else html.escape(publisher)
 
-        msg += f"<b>{num_str} [{sector_name.upper()}]</b>\n"
+        msg += f"<b>{num_str} [{html.escape(str(sector_name).upper())}]</b>\n"
         msg += f"<b>{title}</b>\n"
         if summary:
             clean_summary = summary.rstrip(" .…")
@@ -372,13 +434,16 @@ def dispatch_scheduled_edition(
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    if not force and is_daily_edition_dispatched(today_str, resolved_slot, channel_id):
-        print(f"[*] [Scheduled Edition] {resolved_slot} already dispatched for {today_str} to {channel_id}. Skipping.")
-        return {"success": True, "skipped": True, "reason": "Already dispatched today"}
+    if not force:
+        if not claim_daily_edition_dispatch(today_str, resolved_slot, channel_id):
+            print(f"[*] [Scheduled Edition] {resolved_slot} already claimed/dispatched for {today_str} to {channel_id}. Skipping.")
+            return {"success": True, "skipped": True, "reason": "Already dispatched or in progress"}
 
     rows = get_balanced_pulse_stories(limit=5)
     if not rows:
         print("[-] [Scheduled Edition] No stories available in vault to build edition.")
+        if not force:
+            record_daily_edition_dispatch(today_str, resolved_slot, channel_id, 0, "FAILED")
         return {"success": False, "error": "Empty vault"}
 
     print(f"\n[Scheduled Edition] Dispatching [{resolved_slot}] ({edition_meta['slot_label']}) to {channel_id}...")
@@ -433,6 +498,10 @@ def dispatch_scheduled_edition(
         record_daily_edition_dispatch(today_str, resolved_slot, channel_id, len(rows), "SUCCESS")
         print(f"[OK] [Scheduled Edition] {resolved_slot} successfully dispatched! Status: {results}")
         return {"success": True, "results": results, "slot": resolved_slot}
+    elif results["audio_podcast"] or results["pdf_dossier"]:
+        record_daily_edition_dispatch(today_str, resolved_slot, channel_id, len(rows), "PARTIAL")
+        print(f"[-] [Scheduled Edition] {resolved_slot} partial dispatch (front_page failed; marked PARTIAL to prevent duplicate media loop). Status: {results}")
+        return {"success": False, "partial": True, "results": results, "slot": resolved_slot}
     else:
         record_daily_edition_dispatch(today_str, resolved_slot, channel_id, len(rows), "FAILED")
         print(f"[-] [Scheduled Edition] {resolved_slot} front-page dispatch failed. Status: {results}")

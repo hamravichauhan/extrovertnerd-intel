@@ -16,10 +16,17 @@ from typing import List, Dict, Any, Optional
 from vault import get_db_connection
 from morning_pulse_engine import (
     get_clean_publisher_name,
+    claim_daily_edition_dispatch,
     is_daily_edition_dispatched,
     record_daily_edition_dispatch,
 )
-from platforms.telegram_pro.dispatcher import is_story_dispatched, record_story_dispatch
+from platforms.telegram_pro.dispatcher import (
+    claim_story_dispatch,
+    get_stable_story_id,
+    is_story_dispatched,
+    record_story_dispatch,
+    release_story_dispatch_claim,
+)
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
@@ -223,18 +230,24 @@ def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str =
             max_sentences=1,
         )
 
+        from platforms.telegram_pro.config import safe_tg_href
+        safe_lnk = safe_tg_href(link)
         msg += f"<b>{sector}</b>\n"
         msg += f"<b>{title}</b>\n"
-        if takeaway:
-            msg += f"{html.escape(takeaway)} — <a href='{link}'>{html.escape(pub)}</a>\n\n"
+        if takeaway and safe_lnk:
+            msg += f"{html.escape(takeaway)} — <a href='{safe_lnk}'>{html.escape(pub)}</a>\n\n"
+        elif takeaway:
+            msg += f"{html.escape(takeaway)} — {html.escape(pub)}\n\n"
+        elif safe_lnk:
+            msg += f"Read more — <a href='{safe_lnk}'>{html.escape(pub)}</a>\n\n"
         else:
-            msg += f"Read more — <a href='{link}'>{html.escape(pub)}</a>\n\n"
+            msg += f"Read more — {html.escape(pub)}\n\n"
 
     signal_line = _build_daily_signal_line(stories[:6])
     if signal_line:
-        msg += f"<blockquote>{signal_line}</blockquote>\n"
+        msg += f"<blockquote>{html.escape(signal_line)}</blockquote>\n"
     portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
-    msg += f"\n<i>Live Funding, CVEs &amp; Heat Map:</i> <a href='{portal_base}/intel'>Open Intel Hub</a>"
+    msg += f"\n<i>Live Funding, CVEs &amp; Heat Map:</i> <a href='{html.escape(portal_base, quote=True)}/intel'>Open Intel Hub</a>"
     return msg.strip()
 
 
@@ -255,9 +268,14 @@ def format_public_breaking_alert(story: Dict[str, Any]) -> str:
     if not impact:
         impact = _clean_takeaway(title_raw, story.get("why_it_matters") or "", "", max_chars=240, max_sentences=1)
 
+    from platforms.telegram_pro.config import safe_tg_href
+    safe_lnk = safe_tg_href(link)
     line1 = f"<b>BREAKING | {sector}</b>"
     line2 = f"<b>{title}</b>"
-    line3 = f"{html.escape(impact)} — <a href='{link}'>{html.escape(pub)}</a>" if impact else f"<a href='{link}'>{html.escape(pub)}</a>"
+    if safe_lnk:
+        line3 = f"{html.escape(impact)} — <a href='{safe_lnk}'>{html.escape(pub)}</a>" if impact else f"<a href='{safe_lnk}'>{html.escape(pub)}</a>"
+    else:
+        line3 = f"{html.escape(impact)} — {html.escape(pub)}" if impact else html.escape(pub)
     return f"{line1}\n{line2}\n{line3}"
 
 
@@ -287,11 +305,16 @@ def dispatch_public_scheduled_edition(slot_code: str, dry_run: bool = False, for
     channel_id = get_public_channel_id()
     today_str = time.strftime("%Y-%m-%d", time.gmtime())
 
-    if not force and is_daily_edition_dispatched(today_str, f"PUB_{slot_code}", channel_id):
+    if not dry_run and not force:
+        if not claim_daily_edition_dispatch(today_str, f"PUB_{slot_code}", channel_id):
+            return {"success": True, "skipped": True, "slot": slot_code}
+    elif dry_run and not force and is_daily_edition_dispatched(today_str, f"PUB_{slot_code}", channel_id):
         return {"success": True, "skipped": True, "slot": slot_code}
 
     stories = get_public_6_sector_stories()
     if not stories:
+        if not dry_run and not force:
+            record_daily_edition_dispatch(today_str, f"PUB_{slot_code}", channel_id, 0, "FAILED")
         return {"success": False, "error": "No external stories available"}
 
     text = format_public_edition_digest(stories, slot_code=slot_code)
@@ -302,6 +325,8 @@ def dispatch_public_scheduled_edition(slot_code: str, dry_run: bool = False, for
     ok = _send_public_message(text)
     if ok:
         record_daily_edition_dispatch(today_str, f"PUB_{slot_code}", channel_id, len(stories), "SUCCESS")
+    else:
+        record_daily_edition_dispatch(today_str, f"PUB_{slot_code}", channel_id, len(stories), "FAILED")
     return {"success": ok, "slot": slot_code, "stories": len(stories)}
 
 
@@ -326,9 +351,8 @@ def dispatch_public_breaking_news(
     for s in candidates:
         if posted >= max_posts:
             break
-        sid = str(s.get("id") or abs(hash(s.get("title", ""))))[:12]
-        if is_story_dispatched(sid, channel_id):
-            continue
+        sid = get_stable_story_id(s)
+        short_sid = sid[:12]
 
         text = format_public_breaking_alert(s)
         portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
@@ -337,16 +361,21 @@ def dispatch_public_breaking_news(
         kb = {
             "inline_keyboard": [[
                 {"text": "[Read on Web]", "url": web_url},
-                {"text": "[Ask AI]", "url": f"https://t.me/extrovertNerd_news_bot?start=ask_{sid}"},
+                {"text": "[Ask AI]", "url": f"https://t.me/extrovertNerd_news_bot?start=ask_{short_sid}"},
             ]]
         }
 
         if dry_run:
+            if is_story_dispatched(sid, channel_id):
+                continue
             posted += 1
             continue
 
+        if not claim_story_dispatch(sid, channel_id, int(s.get("virality_score", 0))):
+            continue
         if _send_public_message(text, reply_markup=kb):
-            record_story_dispatch(sid, channel_id, int(s.get("virality_score", 0)))
             posted += 1
+        else:
+            release_story_dispatch_claim(sid, channel_id)
 
     return posted

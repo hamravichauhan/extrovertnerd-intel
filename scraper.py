@@ -56,6 +56,12 @@ def clean_summary_text(raw_html: str, max_words: int = 35) -> str:
         # Skip sentences that still carry read more artifacts
         if any(bad in s_clean.lower() for bad in ["read more", "continue reading", "photo by"]):
             continue
+        words = s_clean.split()
+        if word_count + len(words) <= max_words or not extracted:
+            extracted.append(s_clean)
+            word_count += len(words)
+        else:
+            break
 
     from collectors import finalize_complete_summary
     brief = finalize_complete_summary(" ".join(extracted).strip() or text, max_words=max_words)
@@ -97,14 +103,23 @@ def extract_best_image_url(entry) -> str:
 
 
 def download_media_file(image_url: str, unique_id: str) -> str:
-    """Downloads image with strict timeout to prevent pipeline hangs."""
+    """Downloads image with strict timeout, SSRF guard, and sanitized local filename."""
     if not image_url or not isinstance(image_url, str):
         return None
+    safe_uid = re.sub(r"[^a-zA-Z0-9_-]", "", str(unique_id or ""))[:48] or "media"
     try:
-        res = requests.get(image_url, headers=REALISTIC_HEADERS, timeout=4)
+        from webhook_engine import safe_http_request
+        res = safe_http_request(
+            requests.get,
+            image_url,
+            max_redirects=3,
+            max_bytes=6 * 1024 * 1024,
+            headers=REALISTIC_HEADERS,
+            timeout=4,
+        )
         if res.status_code == 200 and len(res.content) > 3000:
             os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-            local_path = os.path.join(DOWNLOAD_DIR, f"feed_{unique_id}.jpg")
+            local_path = os.path.join(DOWNLOAD_DIR, f"feed_{safe_uid}.jpg")
             with open(local_path, "wb") as f:
                 f.write(res.content)
             return local_path
@@ -117,7 +132,15 @@ def fetch_single_feed(url: str):
     """Parses a single RSS feed endpoint with hard 4s circuit breaker."""
     results = []
     try:
-        resp = requests.get(url, headers=REALISTIC_HEADERS, timeout=4)
+        from webhook_engine import safe_http_request
+        resp = safe_http_request(
+            requests.get,
+            url,
+            max_redirects=3,
+            max_bytes=4 * 1024 * 1024,
+            headers=REALISTIC_HEADERS,
+            timeout=4,
+        )
         if resp.status_code == 200:
             feed = feedparser.parse(resp.content)
             source_raw = feed.feed.get("title", "Global Media")
@@ -126,11 +149,11 @@ def fetch_single_feed(url: str):
             for entry in feed.entries[:8]:
                 raw_title = entry.get("title", "").strip()
                 title = html.unescape(raw_title)
-                link = entry.get("link", "")
+                link = str(entry.get("link", "") or "").strip()
                 summary_raw = entry.get("summary", "") or entry.get("description", "")
                 summary = html.unescape(clean_summary_text(summary_raw))
 
-                if not title or len(title) < 15:
+                if not title or len(title) < 15 or not link.lower().startswith(("http://", "https://")):
                     continue
 
                 raw_img = extract_best_image_url(entry)
@@ -163,13 +186,16 @@ def fetch_api_sources(genre_key: str):
                 for item in res.json()[:4]:
                     uid = str(item.get("id"))
                     title = item.get("title", "").strip()
+                    item_link = str(item.get("url", "") or "").strip()
+                    if not title or not item_link.lower().startswith(("http://", "https://")):
+                        continue
                     img_url = item.get("cover_image")
 
                     api_stories.append({
                         "id": f"devto_{uid}",
                         "title": title,
                         "summary": clean_summary_text(item.get("description", "")),
-                        "link": item.get("url", ""),
+                        "link": item_link,
                         "source": "Dev.to",
                         "image_url": img_url,
                         "image_path": None,
@@ -185,11 +211,14 @@ def fetch_api_sources(genre_key: str):
                 for item in res.json()[:3]:
                     title = item.get("title", "").strip()
                     uid = str(item.get("short_id"))
+                    lob_link = str(item.get("url") or item.get("comments_url") or "").strip()
+                    if not title or not lob_link.lower().startswith(("http://", "https://")):
+                        continue
                     api_stories.append({
                         "id": f"lobsters_{uid}",
                         "title": title,
                         "summary": clean_summary_text(item.get("description", "")),
-                        "link": item.get("url", ""),
+                        "link": lob_link,
                         "source": "Lobste.rs",
                         "image_url": None,
                         "image_path": None,

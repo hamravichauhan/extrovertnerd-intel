@@ -175,10 +175,9 @@ def process_webhook_update(update: Dict[str, Any]):
             niche_key = data.replace("select_", "")
             handle_niche_selection(chat_id, user_id, username, niche_key)
         elif data.startswith("pay_stars_") or data.startswith("pay_card_"):
-            niche_key = data.split("_", 2)[-1]
-            # Demo simulated payment reference
-            simulated_ref = f"txn_{int(time.time())}_{user_id}"
-            complete_subscription_onboarding(user_id, username, niche_key, payment_ref=simulated_ref)
+            if os.getenv("ENABLE_LEGACY_BOT", "false").lower() != "true":
+                return
+            raise RuntimeError("Legacy simulated payment gateway disabled in production.")
         elif data == "menu_back":
             handle_start_command(chat_id, username)
 

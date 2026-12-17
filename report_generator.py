@@ -1,7 +1,13 @@
 import os
+import html as html_lib
 import json
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
+from xml.sax.saxutils import escape as xml_escape
+
+
+def _xml_safe(val: Any) -> str:
+    return xml_escape(html_lib.unescape(str(val or "")))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -158,17 +164,17 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
 
         for arc in active_arcs:
             arc_name = arc.get('arc_title') or arc.get('name') or 'Developing Story Arc'
-            story_elements.append(Paragraph(f"<b>⏳ {arc_name.upper()}</b>", style_h2))
+            story_elements.append(Paragraph(f"<b>⏳ {_xml_safe(arc_name.upper())}</b>", style_h2))
             if arc.get("summary_arc"):
-                story_elements.append(Paragraph(f"{arc['summary_arc']}", style_body))
+                story_elements.append(Paragraph(f"{_xml_safe(arc['summary_arc'])}", style_body))
 
             timeline = arc.get("timeline", [])
             if timeline and isinstance(timeline, list):
                 for ch in timeline[-4:]:  # Show up to 4 most recent milestones
                     if isinstance(ch, dict):
-                        ch_date = ch.get('date', 'Recent')
-                        ch_source = ch.get('source', 'Wire')
-                        ch_title = ch.get('title', 'Milestone')
+                        ch_date = _xml_safe(ch.get('date', 'Recent'))
+                        ch_source = _xml_safe(ch.get('source', 'Wire'))
+                        ch_title = _xml_safe(ch.get('title', 'Milestone'))
                         story_elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;• <b>{ch_date}</b> [{ch_source}]: {ch_title}", style_body))
             story_elements.append(Spacer(1, 8))
         story_elements.append(Spacer(1, 10))
@@ -188,20 +194,23 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     conn.close()
 
     for idx, item in enumerate(top_items, start=1):
-        story_elements.append(Paragraph(f"<b>0{idx}. {item['title']}</b> &nbsp;[Score: {item['virality_score']}/100 | {item['source']}]", style_h2))
-        story_elements.append(Paragraph(f"{item['summary']}", style_body))
+        story_elements.append(Paragraph(f"<b>0{idx}. {_xml_safe(item['title'])}</b> &nbsp;[Score: {int(item['virality_score'] or 0)}/100 | {_xml_safe(item['source'])}]", style_h2))
+        story_elements.append(Paragraph(f"{_xml_safe(item['summary'])}", style_body))
         
         # Parse metrics if present
         if item['metrics']:
             try:
                 m_list = json.loads(item['metrics']) if isinstance(item['metrics'], str) else item['metrics']
                 if m_list:
-                    story_elements.append(Paragraph(f"<b>[HARD METRICS]</b> {', '.join(m_list)}", style_impact))
+                    story_elements.append(Paragraph(f"<b>[HARD METRICS]</b> {', '.join(_xml_safe(m) for m in m_list)}", style_impact))
             except Exception:
                 pass
 
         if item['why_it_matters']:
-            story_elements.append(Paragraph(f"<b>[STRATEGIC IMPACT]</b> {item['why_it_matters']}", style_impact))
+            story_elements.append(Paragraph(f"<b>[STRATEGIC IMPACT]</b> {_xml_safe(item['why_it_matters'])}", style_impact))
+        src_url = str(item['link'] or "").strip()
+        if src_url.lower().startswith(("http://", "https://")):
+            story_elements.append(Paragraph(f"<b>[SOURCE URL]</b> {_xml_safe(src_url)}", style_body))
         story_elements.append(Spacer(1, 6))
 
     story_elements.append(Spacer(1, 10))
@@ -213,9 +222,9 @@ def generate_b2b_executive_report(output_filename: str = None) -> str:
     for cat, items in digest.items():
         if not items:
             continue
-        story_elements.append(Paragraph(f"<b>[CATEGORY: {cat.upper()}]</b>", style_h2))
+        story_elements.append(Paragraph(f"<b>[CATEGORY: {_xml_safe(cat.upper())}]</b>", style_h2))
         for itm in items[:2]:
-            story_elements.append(Paragraph(f"• <b>{itm['title']}</b> — {itm['summary']} <i>({itm['source']})</i>", style_body))
+            story_elements.append(Paragraph(f"• <b>{_xml_safe(itm['title'])}</b> — {_xml_safe(itm['summary'])} <i>({_xml_safe(itm['source'])})</i>", style_body))
         story_elements.append(Spacer(1, 4))
 
     # Footer note

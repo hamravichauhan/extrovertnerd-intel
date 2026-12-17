@@ -1,6 +1,20 @@
+import html as html_lib
 import os
 from dotenv import load_dotenv
 from security import mask_secret
+
+
+def esc_tg(val) -> str:
+    """Escapes untrusted text for Telegram parse_mode='HTML'."""
+    return html_lib.escape(str(val or ""), quote=True)
+
+
+def safe_tg_href(url) -> str:
+    """Validates http(s) scheme and HTML-escapes URL for Telegram <a href='...'>."""
+    s = str(url or "").strip()
+    if s.lower().startswith(("http://", "https://")) and "\n" not in s and "\r" not in s:
+        return html_lib.escape(s, quote=True)
+    return ""
 
 # Ensure .env is loaded
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -23,7 +37,7 @@ NICHE_CATALOG = {
         "price_usd": 15,
         "stars": 750,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_AI", ""),
-        "invite_link": "https://t.me/+xJPIZqVvZhc1YzI1"
+        "invite_link": ""
     },
     "CYBER_SECURITY": {
         "title": "Cybersecurity & Zero-Days",
@@ -31,7 +45,7 @@ NICHE_CATALOG = {
         "price_usd": 15,
         "stars": 750,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_SECURITY", ""),
-        "invite_link": "https://t.me/+vi3ixjQ1jcAzYzg1"
+        "invite_link": ""
     },
     "DEEPTECH_SPACE": {
         "title": "SpaceTech & DeepTech",
@@ -39,7 +53,7 @@ NICHE_CATALOG = {
         "price_usd": 12,
         "stars": 600,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_SPACE", ""),
-        "invite_link": "https://t.me/+KEjSWoyjxpE0ZDk1"
+        "invite_link": ""
     },
     "DEV_INFRA": {
         "title": "Dev & Cloud Infrastructure",
@@ -47,7 +61,7 @@ NICHE_CATALOG = {
         "price_usd": 12,
         "stars": 600,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_DEV", ""),
-        "invite_link": "https://t.me/+JShnrn2k7P9kMWVl"
+        "invite_link": ""
     },
     "STARTUPS_VENTURE": {
         "title": "Startups & Venture Capital",
@@ -55,7 +69,7 @@ NICHE_CATALOG = {
         "price_usd": 15,
         "stars": 750,
         "channel_id": os.getenv("TELEGRAM_CHANNEL_STARTUPS", ""),
-        "invite_link": "https://t.me/+MLL7nZjSSRQ0MjZl"
+        "invite_link": ""
     },
     "ALL_ACCESS": {
         "title": "All-Access VIP Master Pass",
@@ -63,7 +77,7 @@ NICHE_CATALOG = {
         "price_usd": 29,
         "stars": 500,
         "channel_id": (os.getenv("TELEGRAM_CHANNEL_VIP") or os.getenv("TELEGRAM_VIP_CHANNEL_ID") or "").strip(),
-        "invite_link": "https://t.me/+iVNY5Qu7BDpjNmQ9"
+        "invite_link": ""
     }
 }
 

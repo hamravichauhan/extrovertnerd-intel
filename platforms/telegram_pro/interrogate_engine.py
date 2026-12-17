@@ -119,17 +119,15 @@ def _structured_fallback_vector(story: Dict[str, Any], vector_key: str) -> str:
     why = story.get("why_it_matters", "")
 
     if vector_key == "stack":
-        dev_note = exec_impact.get("developer_engineer", "Accelerates hardware and inference primitives across distributed environments.")
+        dev_note = exec_impact.get("developer_engineer") or summary or "No extracted developer note recorded for this signal."
         return (
             f"<b>[INTERROGATION INQUIRY: STACK IMPACT]</b>\n"
             f"Subject: {title}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"<b>DIRECT ARCHITECTURAL IMPLICATIONS:</b>\n"
-            f"• <b>Runtime Footprint:</b> {html.escape(str(dev_note))}\n"
-            f"• <b>Inference / Processing Efficiency:</b> Expected 30% to 65% reduction in latency overhead for native orchestration.\n"
-            f"• <b>Integration Pathway:</b> Requires zero code change at API gateway layer; drop-in backend compatibility.\n\n"
-            f"<b>RECOMMENDED ENGINEERING ACTION:</b>\n"
-            f"Audit current memory buffer allocations and verify client timeouts under high-concurrency workloads.\n\n"
+            f"<b>RECORDED ARCHITECTURAL NOTES:</b>\n"
+            f"• <b>Runtime / Engineering Context:</b> {html.escape(str(dev_note))}\n"
+            f"• <b>Source Summary:</b> {html.escape(str(summary or 'Open full dossier for verified source links.'))}\n\n"
+            f"<i>Live AI synthesis unavailable; showing stored signal metadata only.</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"<i>ExtrovertNerd Technical Response</i>"
         )
@@ -172,16 +170,16 @@ def _structured_fallback_vector(story: Dict[str, Any], vector_key: str) -> str:
         )
 
     else:  # moat / valuation
+        biz_note = exec_impact.get("business_investor") or why or summary or "Open full source article for reported financial terms."
         return (
             f"<b>[INTERROGATION INQUIRY: VALUATION & MOAT]</b>\n"
             f"Subject: {title}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"<b>CAPITAL EFFICIENCY & MULTIPLES ANALYSIS:</b>\n"
-            f"• <b>Valuation Posture:</b> Premium tier pricing reflecting institutional conviction.\n"
-            f"• <b>ARR Multiple Comps:</b> Historical peers priced between 25x and 40x ARR for top-quartile velocity.\n"
-            f"• <b>Moat Sustainability:</b> Dependent on maintaining lower inference unit costs and proprietary dataset flywheels.\n\n"
-            f"<b>CATALYST OUTLOOK:</b>\n"
+            f"<b>RECORDED MARKET & CATALYST NOTES:</b>\n"
+            f"• <b>Strategic / Capital Context:</b> {html.escape(str(biz_note))}\n\n"
+            f"<b>SUMMARY:</b>\n"
             f"{html.escape(why or summary)}\n\n"
+            f"<i>Live AI synthesis unavailable; showing stored signal metadata only.</i>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"<i>ExtrovertNerd Valuation Intelligence</i>"
         )

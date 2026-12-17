@@ -131,10 +131,12 @@ def format_perspective_post(story: Dict[str, Any], perspective: str = "executive
                 f"<i>\"{html.escape(str(quotes[0]))}\"</i>\n\n"
             )
 
+    from platforms.telegram_pro.config import safe_tg_href
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n"
     msg += f"<b>Source:</b> {source}"
-    if link:
-        msg += f" | <a href='{link}'>Direct Wire Link</a>"
+    safe_lnk = safe_tg_href(link)
+    if safe_lnk:
+        msg += f" | <a href='{safe_lnk}'>Direct Wire Link</a>"
     msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
@@ -166,14 +168,22 @@ def build_perspective_keyboard(story: Dict[str, Any], current_perspective: str =
             label = f"[= {PERSPECTIVE_LABELS[k]} =]"
         p_buttons_row2.append({"text": label, "callback_data": f"persp_{k}_{sid}_{channel_key}"})
 
+    from platforms.telegram_pro.conviction_engine import get_conviction_stats
+    from platforms.telegram_pro.config import safe_tg_href
+    try:
+        conv_stats = get_conviction_stats(str(story.get("id") or sid))
+    except Exception:
+        conv_stats = {"signal_label": "[Vote Signal (0)]", "overhype_label": "[Vote Overhyped (0)]"}
+    safe_source_url = safe_tg_href(story.get("link"))
+
     buttons = [
         # Perspective Mutation Toggles
         p_buttons_row1,
         p_buttons_row2,
         # Live Institutional Conviction
         [
-            {"text": "[Signal: 88% (42)]", "callback_data": f"conv_sig_{sid}"},
-            {"text": "[Overhyped: 12% (6)]", "callback_data": f"conv_hyp_{sid}"}
+            {"text": conv_stats["signal_label"], "callback_data": f"conv_sig_{sid}"},
+            {"text": conv_stats["overhype_label"], "callback_data": f"conv_hyp_{sid}"}
         ],
         # Context Interrogation & Executive PDF Dossier
         [
@@ -183,7 +193,7 @@ def build_perspective_keyboard(story: Dict[str, Any], current_perspective: str =
         # Direct Share & Source
         [
             {"text": "[1-Tap Share]", "url": share_deep_link},
-            {"text": "[Source Wire]", "url": story.get("link") or bot_base}
+            *([{"text": "[Source Wire]", "url": safe_source_url}] if safe_source_url else []),
         ],
         [
             {"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"},

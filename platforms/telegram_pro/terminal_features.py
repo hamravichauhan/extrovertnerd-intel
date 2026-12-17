@@ -129,11 +129,13 @@ def format_contrarian_radar(limit: int = 5) -> str:
         ""
     ]
     for i, c in enumerate(top, 1):
+        from platforms.telegram_pro.config import safe_tg_href
         vote_str = f"Signal: {c['signal_pct']}% | Overhype: {c['overhype_pct']}% ({c['votes']} votes)" if c["votes"] > 0 else "Awaiting community votes"
         lines.append(f"<b>{i}. {html.escape(c['title'])}</b>")
         lines.append(f"   Media Virality: {c['score']}/100 | {vote_str}")
-        if c.get("link"):
-            lines.append(f"   <a href='{c['link']}'>Source</a>")
+        s_href = safe_tg_href(c.get("link"))
+        if s_href:
+            lines.append(f"   <a href='{s_href}'>Source</a>")
         lines.append("")
     return "\n".join(lines)
 
@@ -167,7 +169,7 @@ def format_weekly_recap(limit: int = 3) -> str:
     if top_rows:
         lines.append("<b>TOP VERIFIED SIGNALS:</b>")
         for r in top_rows:
-            lines.append(f"- <b>{html.escape(r['title'])}</b> ({r['virality_score']}/100 | {r['category']})")
+            lines.append(f"- <b>{html.escape(r['title'])}</b> ({r['virality_score']}/100 | {html.escape(str(r['category']))})")
             if r["why_it_matters"]:
                 lines.append(f"  Impact: {html.escape(str(r['why_it_matters'])[:120])}")
     return "\n".join(lines)
@@ -235,8 +237,9 @@ def format_cross_story_brief_tg(topic: str, limit: int = 6) -> str:
         "━━━━━━━━━━━━━━━━━━━━━━",
         ""
     ]
+    from platforms.telegram_pro.config import safe_tg_href
     if brief["aggregated_metrics"]:
-        lines.append(f"<b>QUANTITATIVE SIGNALS:</b> <code>{' | '.join(brief['aggregated_metrics'][:6])}</code>\n")
+        lines.append(f"<b>QUANTITATIVE SIGNALS:</b> <code>{' | '.join(html.escape(str(m)) for m in brief['aggregated_metrics'][:6])}</code>\n")
     if brief["key_impacts"]:
         lines.append("<b>STRATEGIC SYNTHESIS:</b>")
         for imp in brief["key_impacts"][:3]:
@@ -246,7 +249,11 @@ def format_cross_story_brief_tg(topic: str, limit: int = 6) -> str:
         lines.append(f"<b>EXECUTIVE VOICE:</b>\n<i>\"{html.escape(brief['executive_quotes'][0])}\"</i>\n")
     lines.append("<b>PRIMARY CITATIONS:</b>")
     for src in brief["sources"][:4]:
-        lines.append(f"- [{src['score']}/100] <a href='{src['link']}'>{html.escape(str(src['title'])[:65])}</a>")
+        s_href = safe_tg_href(src.get("link"))
+        if s_href:
+            lines.append(f"- [{src['score']}/100] <a href='{s_href}'>{html.escape(str(src['title'])[:65])}</a>")
+        else:
+            lines.append(f"- [{src['score']}/100] {html.escape(str(src['title'])[:65])}")
     return "\n".join(lines)
 
 
@@ -317,8 +324,9 @@ def format_entity_battlecard_tg(entity: str) -> str:
         "━━━━━━━━━━━━━━━━━━━━━━",
         ""
     ]
+    from platforms.telegram_pro.config import safe_tg_href
     if bc["key_metrics"]:
-        lines.append(f"<b>EXTRACTED MILESTONES:</b>\n<code>{' | '.join(bc['key_metrics'][:6])}</code>\n")
+        lines.append(f"<b>EXTRACTED MILESTONES:</b>\n<code>{' | '.join(html.escape(str(m)) for m in bc['key_metrics'][:6])}</code>\n")
     if bc["active_arcs"]:
         lines.append("<b>ONGOING STORY ARCS:</b>")
         for a in bc["active_arcs"]:
@@ -328,7 +336,11 @@ def format_entity_battlecard_tg(entity: str) -> str:
         lines.append(f"<b>KEY QUOTE:</b>\n<i>\"{html.escape(bc['executive_quotes'][0])}\"</i>\n")
     lines.append("<b>RECENT MOVES:</b>")
     for mv in bc["recent_moves"]:
-        lines.append(f"- [{mv['date']}] ({mv['score']}/100) <a href='{mv['link']}'>{html.escape(mv['title'][:65])}</a>")
+        m_href = safe_tg_href(mv.get("link"))
+        if m_href:
+            lines.append(f"- [{html.escape(str(mv['date']))}] ({mv['score']}/100) <a href='{m_href}'>{html.escape(mv['title'][:65])}</a>")
+        else:
+            lines.append(f"- [{html.escape(str(mv['date']))}] ({mv['score']}/100) {html.escape(mv['title'][:65])}")
     return "\n".join(lines)
 
 
@@ -354,10 +366,10 @@ def format_team_brief(story_id_prefix: str) -> Optional[str]:
 
     return (
         f"[EXTROVERTNERD TEAM BRIEF - READY TO FORWARD]\n"
-        f"Headline: {s.get('title', '')}\n"
-        f"Key Metrics: {metric_line}\n"
-        f"Impact: {why}\n"
-        f"Source: {s.get('link', '')}"
+        f"Headline: {html.escape(str(s.get('title', '')))}\n"
+        f"Key Metrics: {html.escape(metric_line)}\n"
+        f"Impact: {html.escape(str(why))}\n"
+        f"Source: {html.escape(str(s.get('link', '')))}"
     )
 
 

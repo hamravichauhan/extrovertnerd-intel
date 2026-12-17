@@ -179,9 +179,14 @@ def poll_updates():
                     data = cq.get("data", "")
 
                     # Acknowledge button press immediately to dismiss loading wheel
-                    requests.post(f"{BASE_URL}/answerCallbackQuery", json={"callback_query_id": cq_id})
+                    try:
+                        requests.post(f"{BASE_URL}/answerCallbackQuery", json={"callback_query_id": cq_id}, timeout=5)
+                    except Exception:
+                        pass
 
                     if data.startswith("GENRE_"):
+                        if os.getenv("ENABLE_LEGACY_BOT", "false").lower() != "true":
+                            continue
                         selected_genre = data.replace("GENRE_", "")
 
                         # Prevent overlapping double-triggers

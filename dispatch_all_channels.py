@@ -22,7 +22,10 @@ from platforms.telegram_pro.dispatcher import (
     format_pro_alert,
     send_telegram_alert,
     build_channel_post_keyboard,
-    send_telegram_document
+    send_telegram_document,
+    claim_story_dispatch,
+    get_stable_story_id,
+    release_story_dispatch_claim,
 )
 from platforms.telegram_pro.tailored_formatters import (
     format_tailored_alert,
@@ -103,6 +106,9 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
 
         delivered = 0
         for s in top_stories:
+            sid = get_stable_story_id(s)
+            if not claim_story_dispatch(sid, ch_id, int(s.get("virality_score", 0))):
+                continue
             # Ensure visual exists (photo or procedural graphic or tailored visual card)
             ensure_story_visual(s)
             alert_text = format_tailored_alert(s, channel_key=spec_key)
@@ -120,6 +126,7 @@ def run_live_dispatch_to_all_channels(stories_per_channel: int = 3):
                 delivered += 1
                 print(f"   [Posted] {s.get('title')[:55]}...")
             else:
+                release_story_dispatch_claim(sid, ch_id)
                 print(f"   [-] Failed to post: {s.get('title')[:55]}...")
             time.sleep(1.2)  # Avoid rate limit
 

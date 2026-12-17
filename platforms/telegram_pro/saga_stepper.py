@@ -41,12 +41,12 @@ def get_story_arc_chapters(story_id: str) -> List[Dict[str, Any]]:
     conn.close()
 
     if not timeline:
-        # Default synthesized 3-chapter saga for demonstrations
-        timeline = [
-            {"date": "Prior Month", "title": "Initial Architectural Disclosure & Research Phase", "status": "Foundational"},
-            {"date": "Past 14 Days", "title": "Closed Alpha Syndication & Early Benchmarks", "status": "Acceleration"},
-            {"date": "Today", "title": "Public Milestone & Market Deployment", "status": "Current Breakthrough"}
-        ]
+        if row:
+            timeline = [
+                {"date": "Latest", "title": "Single-milestone signal (no multi-chapter arc indexed yet)", "status": "Indexed"}
+            ]
+        else:
+            timeline = []
 
     return timeline
 
@@ -54,13 +54,15 @@ def get_story_arc_chapters(story_id: str) -> List[Dict[str, Any]]:
 def format_saga_chapter_post(story_id: str, chapter_idx: int = 0) -> str:
     """Renders the chronological saga chapter with ASCII branch diagram."""
     chapters = get_story_arc_chapters(story_id)
+    if not chapters:
+        return "<b>[CHRONOLOGICAL STORY SAGA DOSSIER]</b>\nNo recorded timeline chapters found for this signal."
     total = len(chapters)
     idx = max(0, min(chapter_idx, total - 1))
     current_chap = chapters[idx]
 
     c_title = html.escape(str(current_chap.get("title", "Developing Intelligence Saga")))
     c_date = html.escape(str(current_chap.get("date", "Recent")))
-    c_status = html.escape(str(current_chap.get("status", "Milestone Verified")))
+    c_status = html.escape(str(current_chap.get("status", "Recorded")))
 
     # Monospace ASCII Chronological Tree
     ascii_tree = "<pre><code>"
@@ -69,8 +71,8 @@ def format_saga_chapter_post(story_id: str, chapter_idx: int = 0) -> str:
     ascii_tree += "+-----------------------------------------------+\n"
 
     for i, ch in enumerate(chapters):
-        ch_d = str(ch.get("date", "Phase"))[:10]
-        ch_t = str(ch.get("title", "Milestone"))[:28]
+        ch_d = html.escape(str(ch.get("date", "Phase"))[:10])
+        ch_t = html.escape(str(ch.get("title", "Milestone"))[:28])
         if i == idx:
             ascii_tree += f"  ==> [{ch_d}] {ch_t} (CURRENT)\n"
         else:

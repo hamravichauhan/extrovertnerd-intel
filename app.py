@@ -57,11 +57,14 @@ with gr.Blocks(title="ExtrovertNerd Engine Console") as gradio_console:
     refresh_btn.click(fn=_gpu_health_check, outputs=status_box)
 
 
-# Keep '/' serving templates/index.html; mount Gradio cleanly at '/gradio'
-mount_kwargs = {"path": "/gradio"}
-if "ssr_mode" in inspect.signature(gr.mount_gradio_app).parameters:
-    mount_kwargs["ssr_mode"] = False
-app = gr.mount_gradio_app(fastapi_app, gradio_console, **mount_kwargs)
+# Keep '/' serving templates/index.html; mount Gradio console only when opted-in
+if os.getenv("ENABLE_GRADIO_UI", "false").lower() == "true":
+    mount_kwargs = {"path": "/gradio"}
+    if "ssr_mode" in inspect.signature(gr.mount_gradio_app).parameters:
+        mount_kwargs["ssr_mode"] = False
+    app = gr.mount_gradio_app(fastapi_app, gradio_console, **mount_kwargs)
+else:
+    app = fastapi_app
 
 
 if __name__ == "__main__":

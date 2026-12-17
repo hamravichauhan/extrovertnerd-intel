@@ -6,9 +6,9 @@
 
 {% block content %}
 <div class="page-heading">
-    <div class="eyebrow"><span class="tiny-square"></span> 04 / MEMBERSHIP &amp; ACCESS</div>
+    <div class="eyebrow"><span class="tiny-square"></span> MEMBERSHIP &amp; ACCESS</div>
     <h1>Membership &amp; Pro Access</h1>
-    <p>Independent intelligence. Clear pricing. Choose the depth your decisions deserve.</p>
+    <p>Independent intelligence with transparent pricing for readers and teams.</p>
 </div>
 
 <div class="pricing-grid">
@@ -60,7 +60,7 @@
         <a href="#checkout" onclick="selectPlan('ultra')" class="button dark">Choose Ultra ($79/mo)</a>
         <div class="plan-features">
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Everything in Pro (unlimited PDFs, Battlecards, CSV)</div>
-            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Real-time Bespoke Signal Pager ($50M+, CVSS 9.0+)</div>
+            <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Real-time Signal Pager ($50M+, CVSS 9.0+)</div>
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> All 6 Telegram channels + VIP Master Channel</div>
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Unlimited /ask, /brief_me, /battlecard &amp; /team_brief</div>
             <div><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/></svg> Personal API key (25k/day) + MCP tools + HMAC webhooks</div>
@@ -93,14 +93,17 @@
             <h3>Activate Pro or Ultra via Stripe</h3>
             <p>Choose Pro ($29/mo for Web PDFs &amp; Watchlists) or Ultra ($79/mo for Web + Telegram VIP + API).</p>
             <form onsubmit="handlePricingCheckout(event)" style="display:flex; flex-direction:column; gap:10px; margin-top:16px;">
+                <label for="proPlan" class="sr-only">Subscription plan</label>
                 <select id="proPlan" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:13px;" aria-label="Select plan">
                     <option value="pro">Pro Plan — $29/mo (Web PDFs &amp; Research Packets)</option>
                     <option value="ultra">Ultra Plan — $79/mo (Web + Telegram VIP + API + Webhooks)</option>
                 </select>
+                <label for="proEmail" class="sr-only">Subscriber email</label>
                 <input type="email" id="proEmail" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Subscriber email (required)" required>
+                <label for="proTelegramId" class="sr-only">Telegram user ID (optional)</label>
                 <input type="number" id="proTelegramId" style="border:1px solid var(--line); background:var(--white); padding:10px 12px; font-size:12px;" placeholder="Telegram user ID (optional, for bot sync)">
-                <button type="submit" class="button primary">Proceed to Stripe checkout</button>
-                <div id="proMsg" class="mono" style="font-size:11px;"></div>
+                <button type="submit" id="proCheckoutBtn" class="button primary">Proceed to Stripe checkout</button>
+                <div id="proMsg" class="mono" aria-live="polite" style="font-size:11px;"></div>
             </form>
         </div>
 
@@ -134,21 +137,31 @@
         const plan = (document.getElementById('proPlan') || {}).value || 'pro';
         const tgIdRaw = document.getElementById('proTelegramId').value.trim();
         const msg = document.getElementById('proMsg');
+        const btn = document.getElementById('proCheckoutBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Starting checkout...'; }
         msg.innerText = 'Initializing Stripe checkout session...';
         const payload = { email, plan };
         if (tgIdRaw) payload.telegram_user_id = parseInt(tgIdRaw, 10);
-        const res = await fetch('/api/v1/billing/checkout', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (res.ok && data.checkout_url) {
-            window.location.href = data.checkout_url;
-        } else if (res.ok && data.status === 'sandbox_offline') {
-            msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
-        } else {
-            msg.innerText = 'Error: ' + (data.detail || 'Checkout initialization failed.');
+        try {
+            const res = await fetch('/api/v1/billing/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const raw = await res.text();
+            let data = {};
+            try { data = JSON.parse(raw); } catch (_) {}
+            if (res.ok && data.checkout_url) {
+                window.location.href = data.checkout_url;
+            } else if (res.ok && data.status === 'sandbox_offline') {
+                msg.innerText = 'Sandbox: ' + (data.message || 'Stripe keys not configured.');
+            } else {
+                msg.innerText = 'Error: ' + ((typeof data.detail === 'string' && data.detail) || `Checkout initialization failed (${res.status}).`);
+            }
+        } catch (err) {
+            msg.innerText = 'Network error starting checkout.';
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Proceed to Stripe checkout'; }
         }
     }
 </script>

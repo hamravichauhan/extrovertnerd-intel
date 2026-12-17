@@ -151,6 +151,7 @@ def build_or_update_story_arc(story: Dict[str, Any], hours_back: int = 168) -> O
     for idx, p in enumerate(unique_past, start=1):
         timeline.append({
             "chapter": idx,
+            "story_id": p.get("id"),
             "date": format_story_date(p.get("harvested_at")),
             "title": p.get("title"),
             "source": p.get("source", "Verified"),
@@ -162,6 +163,7 @@ def build_or_update_story_arc(story: Dict[str, Any], hours_back: int = 168) -> O
     latest_chapter_num = len(timeline) + 1
     timeline.append({
         "chapter": latest_chapter_num,
+        "story_id": story.get("id"),
         "date": "Today (Latest)",
         "title": story.get("title"),
         "source": story.get("covered_by") or story.get("source", "Verified"),

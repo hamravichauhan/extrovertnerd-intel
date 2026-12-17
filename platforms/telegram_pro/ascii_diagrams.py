@@ -19,6 +19,8 @@ def render_ai_pipeline_ascii(story: Dict[str, Any]) -> str:
             scale = m_str
             break
 
+    import html as html_lib
+    safe_scale = html_lib.escape(str(scale or "")[:10])
     return (
         "<pre><code>"
         "+-----------------------------------------------+\n"
@@ -27,7 +29,7 @@ def render_ai_pipeline_ascii(story: Dict[str, Any]) -> str:
         "  User Prompt\n"
         "       |\n"
         "       v\n"
-        "  [Tokenizer & FP8 KV-Cache] ---> Latency: sub-25ms\n"
+        "  [Tokenizer &amp; FP8 KV-Cache] ---&gt; Latency: sub-25ms\n"
         "       |\n"
         "       +-----------------------+\n"
         "       |                       |\n"
@@ -40,7 +42,7 @@ def render_ai_pipeline_ascii(story: Dict[str, Any]) -> str:
         "                   v\n"
         "        [Speculative Decoding]\n"
         "                   |\n"
-        f"                   v [Scale: {scale[:10]}]\n"
+        f"                   v [Scale: {safe_scale}]\n"
         "        Verified Output Stream\n"
         "+-----------------------------------------------+"
         "</code></pre>"

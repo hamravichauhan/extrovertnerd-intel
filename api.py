@@ -176,9 +176,11 @@ def _load_ledger_entity_map() -> Dict[str, str]:
     if not ledger_db:
         return {}
     now_ts = time.time()
+    empty_retry_s = 5.0
+    ttl_s = empty_retry_s if not _LEDGER_ENTITY_CACHE["map"] else 120.0
     if (
         _LEDGER_ENTITY_CACHE["db_path"] == ledger_db
-        and (now_ts - _LEDGER_ENTITY_CACHE["ts"]) < 120.0
+        and (now_ts - _LEDGER_ENTITY_CACHE["ts"]) < ttl_s
     ):
         return _LEDGER_ENTITY_CACHE["map"]
 
@@ -186,6 +188,7 @@ def _load_ledger_entity_map() -> Dict[str, str]:
     conn = None
     try:
         conn = sqlite3.connect(f"file:{ledger_db}?mode=ro", uri=True, timeout=5.0)
+        conn.execute("PRAGMA busy_timeout=5000;")
         conn.row_factory = sqlite3.Row
         rows = conn.execute("SELECT slug, name, aliases FROM entities WHERE tracked = 1").fetchall()
         for r in rows:
@@ -351,20 +354,56 @@ def _verify_token(token: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+_CONSUMED_TOKEN_INIT_PATH: Optional[str] = None
+
+
+def _is_token_revoked(jti: str) -> bool:
+    global _CONSUMED_TOKEN_INIT_PATH
+    if not jti:
+        return False
+    conn = None
+    try:
+        import vault as _v
+        cur_db = _v.DB_PATH
+        conn = get_db_connection()
+        if _CONSUMED_TOKEN_INIT_PATH != cur_db:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS consumed_auth_tokens (
+                    jti TEXT PRIMARY KEY,
+                    exp INTEGER NOT NULL
+                );
+            """)
+            conn.commit()
+            _CONSUMED_TOKEN_INIT_PATH = cur_db
+        row = conn.execute("SELECT 1 FROM consumed_auth_tokens WHERE jti = ?", (jti,)).fetchone()
+        return row is not None
+    except Exception:
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _get_portal_session(request: Request) -> Optional[Dict[str, Any]]:
     token = request.cookies.get("en_session", "")
     data = _verify_token(token)
     if not data or data.get("type") != "session":
+        return None
+    jti = str(data.get("jti") or "")
+    if jti and _is_token_revoked(jti):
         return None
     return data
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true" and not os.path.exists(VAULT_DB_PATH):
+    if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
         try:
             from hf_vault_sync import restore_vault_from_hf
-            restore_vault_from_hf()
+            restore_vault_from_hf(only_if_missing=True)
         except Exception as hf_err:
             print(f"[LIFESPAN] HF restore notice: {hf_err}")
 
@@ -374,6 +413,26 @@ async def lifespan(_app: FastAPI):
     init_agency_tables()
     init_alpha_tables()
     init_webhooks_table()
+    try:
+        from platforms.telegram_pro.dispatcher import init_dispatch_db
+        init_dispatch_db()
+    except Exception:
+        pass
+    try:
+        from morning_pulse_engine import init_daily_editions_db
+        init_daily_editions_db()
+    except Exception:
+        pass
+    try:
+        from platforms.telegram_pro.conviction_engine import init_conviction_db
+        init_conviction_db()
+    except Exception:
+        pass
+    try:
+        from bot_service import init_bot_db
+        init_bot_db()
+    except Exception:
+        pass
 
     if os.getenv("LOCAL_TEST_MODE", "false").lower() != "true":
         try:
@@ -410,9 +469,10 @@ async def lifespan(_app: FastAPI):
                 print(f"[LIFESPAN] Cache warmup notice: {w_err}")
         threading.Thread(target=_backfill_embeddings, daemon=True).start()
 
-    # Self-healing check: if database is completely empty on startup, trigger initial background harvest
+    # Self-healing check: if database is empty and autonomous daemon is disabled, seed in background
+    daemon_enabled = os.getenv("ENABLE_AUTONOMOUS_DAEMON", "true").lower() in ("true", "1")
     stats = get_vault_stats()
-    if stats.get("total_stories", 0) == 0:
+    if stats.get("total_stories", 0) == 0 and not daemon_enabled:
         import threading
         def _seed_vault():
             try:
@@ -639,7 +699,10 @@ async def add_rate_limit_and_security_headers(request: Request, call_next):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if key:
-        quota = get_key_quota_info(key)
+        try:
+            quota = get_key_quota_info(key, client_ip=_get_client_ip(request))
+        except HTTPException as auth_exc:
+            return JSONResponse(status_code=auth_exc.status_code, content={"detail": auth_exc.detail})
         if quota:
             response.headers["X-RateLimit-Limit"] = str(quota.get("daily_limit", 100))
             response.headers["X-RateLimit-Remaining"] = str(quota.get("remaining", 100))
@@ -719,19 +782,30 @@ def _validate_portal_redirect_url(raw_url: Any, fallback_url: str, request: Requ
 
 def _verify_csrf_origin(request: Request) -> None:
     """Rejects cross-site browser requests on cookie-authenticated mutations."""
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site in ("cross-site",):
+        raise HTTPException(status_code=403, detail="Cross-site mutation rejected.")
+
     origin = request.headers.get("origin", "").strip()
     referer = request.headers.get("referer", "").strip()
     source_url = origin or referer
     if not source_url:
+        if os.getenv("ENV", "dev").lower() == "production" and sec_fetch_site not in ("same-origin", "none", ""):
+            raise HTTPException(status_code=403, detail="Missing Origin/Referer on mutation.")
         return
-    origin_netloc = urllib.parse.urlparse(source_url).netloc.lower()
-    base_netloc = urllib.parse.urlparse(_resolve_public_base_url(request)).netloc.lower()
-    req_netloc = urllib.parse.urlparse(str(request.base_url).rstrip("/")).netloc.lower()
-    allowed = {base_netloc, req_netloc}
+
+    parsed_src = urllib.parse.urlparse(source_url)
+    origin_pair = (parsed_src.scheme.lower(), parsed_src.netloc.lower())
+    base_parsed = urllib.parse.urlparse(_resolve_public_base_url(request))
+    allowed = {(base_parsed.scheme.lower(), base_parsed.netloc.lower())}
+    if os.getenv("ENV", "dev").lower() != "production":
+        req_parsed = urllib.parse.urlparse(str(request.base_url).rstrip("/"))
+        allowed.add((req_parsed.scheme.lower(), req_parsed.netloc.lower()))
     for o in _ALLOWED_ORIGINS:
         if o != "*":
-            allowed.add(urllib.parse.urlparse(o).netloc.lower())
-    if origin_netloc not in allowed:
+            po = urllib.parse.urlparse(o)
+            allowed.add((po.scheme.lower(), po.netloc.lower()))
+    if origin_pair not in allowed:
         raise HTTPException(status_code=403, detail="Cross-origin mutation rejected.")
 
 
@@ -759,7 +833,8 @@ def _consume_magic_jti(jti: str, exp: int) -> bool:
 def serialize_story_row(r: Any) -> Dict[str, Any]:
     """Transforms a raw SQLite story row or dictionary into an enterprise-ready JSON document."""
     d = dict(r) if not isinstance(r, dict) else dict(r)
-    d["link"] = _sanitize_http_url(d.get("link"), "#")
+    d.pop("raw_json", None)
+    d["link"] = _sanitize_http_url(d.get("link"), "")
     d["image_url"] = _sanitize_http_url(d.get("image_url"), "")
     d["metrics"] = safe_json_loads(d.get("metrics"), [])
     d["key_quotes"] = safe_json_loads(d.get("key_quotes"), [])
@@ -802,7 +877,7 @@ def serialize_story_row(r: Any) -> Dict[str, Any]:
         evidence_parts.append(str(d["why_it_matters"]))
     d["signal_vs_reality"] = {
         "claim": d.get("title") or "",
-        "evidence": " | ".join(evidence_parts) if evidence_parts else "Tracked across independent wire telemetry.",
+        "evidence": " | ".join(evidence_parts) if evidence_parts else "Awaiting multi-source corroboration.",
     }
     return d
 
@@ -810,11 +885,27 @@ def serialize_story_row(r: Any) -> Dict[str, Any]:
 # ============================================================
 #  1. HEALTH, METRICS & KEY MANAGEMENT
 # ============================================================
+def _quick_sqlite_alive() -> bool:
+    conn = None
+    try:
+        conn = get_db_connection()
+        conn.execute("SELECT 1 FROM stories LIMIT 1").fetchone()
+        return True
+    except Exception:
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 @app.head("/health", include_in_schema=False)
 @app.head("/api/v1/health", include_in_schema=False)
 def api_health_head():
-    """Zero-body HEAD heartbeat for external uptime monitors (cron-job.org, UptimeRobot)."""
-    return Response(status_code=200)
+    """Zero-body HEAD heartbeat with live SQLite check for uptime monitors."""
+    return Response(status_code=200 if _quick_sqlite_alive() else 503)
 
 
 @app.api_route("/ping", methods=["GET", "HEAD"], include_in_schema=False)
@@ -826,37 +917,84 @@ def api_ping():
 @app.get("/health", tags=["System & Health"], include_in_schema=False)
 @app.get("/api/v1/health", tags=["System & Health"])
 def api_health():
-    """System heartbeat and database health check."""
+    """System heartbeat with live SQLite verification, daemon telemetry freshness, and Ledger status."""
+    conn = None
     try:
-        stats = get_vault_stats()
-        bot_state = {}
-        try:
-            from bot_service import get_bot_runtime_state
-            bot_state = get_bot_runtime_state()
-        except Exception:
-            pass
-
-        return {
-            "status": "healthy",
-            "service": "ExtrovertNerd Intelligence API",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "database": {
-                "status": "connected",
-                "indexed_stories": stats.get("total_stories", 0),
-                "categories": len(stats.get("by_category", {}))
-            },
-            "telegram": {
-                "bot_token_configured": bool(
-                    os.getenv("TELEGRAM_BOT_TOKEN")
-                    or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
-                    or os.getenv("ELEGRAM_BOT_TOKEN")
-                ),
-                "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP")),
-                "bot_service_status": bot_state
-            }
-        }
+        conn = get_db_connection()
+        row = conn.execute("SELECT COUNT(*) FROM stories").fetchone()
+        live_story_count = int(row[0]) if row else 0
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database connection error: {str(e)}")
+        raise HTTPException(status_code=503, detail=f"Database connection error: {str(e)}")
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    stats = get_vault_stats()
+    bot_state = {}
+    try:
+        from bot_service import get_bot_runtime_state
+        bot_state = get_bot_runtime_state()
+    except Exception:
+        pass
+
+    pipeline_health: Dict[str, Any] = {}
+    degraded_reasons: List[str] = []
+    h_path = os.path.join(DATA_DIR, "health_status.json")
+    if os.path.exists(h_path):
+        try:
+            with open(h_path, "r", encoding="utf-8") as hf:
+                pipeline_health = json.load(hf)
+            if str(pipeline_health.get("status", "")).upper() in ("DEGRADED", "FAILED", "CRITICAL"):
+                degraded_reasons.append(f"pipeline_status={pipeline_health.get('status')}")
+            last_ts = str(pipeline_health.get("last_cycle_timestamp") or "")
+            if last_ts and os.getenv("ENV", "dev").lower() == "production":
+                try:
+                    dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    age_h = (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0
+                    if age_h > 4.0:
+                        degraded_reasons.append(f"pipeline_stale_{round(age_h, 1)}h")
+                except Exception:
+                    pass
+        except Exception as h_err:
+            degraded_reasons.append(f"health_file_corrupt: {h_err}")
+
+    ledger_db = _resolve_ledger_db_path()
+    overall_status = "degraded" if degraded_reasons else "healthy"
+
+    return {
+        "status": overall_status,
+        "service": "ExtrovertNerd Intelligence API",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "degraded_reasons": degraded_reasons,
+        "database": {
+            "status": "connected",
+            "indexed_stories": live_story_count,
+            "cached_stories": stats.get("total_stories", 0),
+            "categories": len(stats.get("by_category", {})),
+        },
+        "pipeline": {
+            "status": pipeline_health.get("status", "UNKNOWN"),
+            "last_cycle_timestamp": pipeline_health.get("last_cycle_timestamp"),
+            "stories_harvested": pipeline_health.get("stories_harvested", 0),
+        },
+        "ledger": {
+            "db_present": bool(ledger_db),
+        },
+        "telegram": {
+            "bot_token_configured": bool(
+                os.getenv("TELEGRAM_BOT_TOKEN")
+                or os.getenv("TELEGRAM_PRO_BOT_TOKEN")
+                or os.getenv("ELEGRAM_BOT_TOKEN")
+            ),
+            "vip_channel_configured": bool(os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHANNEL_VIP")),
+            "bot_service_status": bot_state,
+        },
+    }
 
 
 @app.get("/api/v1/stats", tags=["System & Health"])
@@ -1005,11 +1143,12 @@ def get_contrarian_feed(limit: int = Query(10, ge=1, le=25)):
     for r in rows:
         d = serialize_story_row(r)
         stats = get_conviction_stats(str(d.get("id", "")))
-        overhype_pct = 100 - int(stats.get("signal_pct", 50)) if stats.get("total", 0) > 0 else 0
+        real_votes = int(stats.get("total_votes", 0) or 0)
+        overhype_pct = 100 - int(stats.get("signal_pct", 50)) if real_votes > 0 else 0
         d["conviction"] = {
             "signal_pct": stats.get("signal_pct", 0),
             "overhype_pct": overhype_pct,
-            "votes": stats.get("total", 0)
+            "votes": real_votes,
         }
         items.append(d)
 
@@ -1040,7 +1179,7 @@ def _is_pro_request(request: Request) -> Optional[Dict[str, Any]]:
     """Checks if the incoming request carries a Pro/Ultra API key or an active Pro/Ultra portal session."""
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if api_key:
-        quota = get_key_quota_info(api_key)
+        quota = get_key_quota_info(api_key, client_ip=_get_client_ip(request))
         if quota and quota.get("tier") in ("pro", "ultra", "vip", "enterprise", "admin"):
             return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None, "tier": quota.get("tier")}
     sess = _get_portal_session(request)
@@ -1055,7 +1194,7 @@ def _is_ultra_request(request: Request) -> Optional[Dict[str, Any]]:
     """Checks if the incoming request carries an Ultra/Enterprise API key or an active Ultra portal session."""
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if api_key:
-        quota = get_key_quota_info(api_key)
+        quota = get_key_quota_info(api_key, client_ip=_get_client_ip(request))
         if quota and quota.get("tier") in ("ultra", "vip", "enterprise", "admin"):
             return {"mode": "api_key", "email": quota.get("owner", ""), "user_id": None, "tier": quota.get("tier")}
     sess = _get_portal_session(request)
@@ -1073,7 +1212,7 @@ def _get_client_ip(request: Request) -> str:
 
 
 def _check_and_consume_free_daily_pdf(request: Request) -> bool:
-    """Allows 1 free story PDF download per IP per UTC day. Returns True if allowed, False if limit reached."""
+    """Atomically enforces 1 free story PDF download per IP per UTC day."""
     client_ip = _get_client_ip(request)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn = get_db_connection()
@@ -1085,25 +1224,19 @@ def _check_and_consume_free_daily_pdf(request: Request) -> bool:
             PRIMARY KEY (client_ip, usage_date)
         );
     """)
-    row = conn.execute(
-        "SELECT count FROM free_pdf_daily_usage WHERE client_ip = ? AND usage_date = ?",
-        (client_ip, today_str),
-    ).fetchone()
-    used = int(row[0]) if row else 0
-    if used >= 1:
-        conn.close()
-        return False
-    conn.execute(
+    cur = conn.execute(
         """
         INSERT INTO free_pdf_daily_usage (client_ip, usage_date, count)
         VALUES (?, ?, 1)
-        ON CONFLICT(client_ip, usage_date) DO UPDATE SET count = count + 1
+        ON CONFLICT(client_ip, usage_date) DO UPDATE SET count = free_pdf_daily_usage.count + 1
+        WHERE free_pdf_daily_usage.count < 1
         """,
         (client_ip, today_str),
     )
+    allowed = (cur.rowcount or 0) == 1
     conn.commit()
     conn.close()
-    return True
+    return allowed
 
 
 @app.get("/api/v1/stories/{story_id}/pdf", tags=["Stories & Radar"])
@@ -1112,7 +1245,14 @@ def download_story_pdf(story_id: str, request: Request):
     if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
         raise HTTPException(status_code=400, detail="Invalid story ID format.")
 
+    _check_endpoint_rate_limit(f"pdf_burst:{_get_client_ip(request)}", max_calls=15, window_seconds=60)
     is_pro = bool(_is_pro_request(request))
+    if not is_pro and not _check_and_consume_free_daily_pdf(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Free daily limit reached (1 PDF dossier per day). Upgrade to ExtrovertNerd Pro ($29/mo) for unlimited PDF dossiers."
+        )
+
     cached_pdf = os.path.join(DOSSIER_DIR, f"ExtrovertNerd_Dossier_{story_id[:14]}.pdf")
     if os.path.exists(cached_pdf):
         pdf_path = cached_pdf
@@ -1129,12 +1269,6 @@ def download_story_pdf(story_id: str, request: Request):
     if not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="PDF dossier file not found.")
 
-    if not is_pro and not _check_and_consume_free_daily_pdf(request):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Free daily limit reached (1 PDF dossier per day). Upgrade to ExtrovertNerd Pro ($29/mo) for unlimited PDF dossiers."
-        )
-
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
@@ -1147,6 +1281,7 @@ def download_battlecard_pdf(entity: str, request: Request, limit: int = Query(12
     """(Pro/Enterprise) Generates and returns a Company / Competitor Battlecard PDF."""
     if not _is_pro_request(request):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    _check_endpoint_rate_limit(f"pro_pdf:{_get_client_ip(request)}", max_calls=20, window_seconds=60)
     if not re.match(r"^[a-zA-Z0-9 ._-]{1,64}$", entity):
         raise HTTPException(status_code=400, detail="Invalid entity format.")
     pdf_path = generate_battlecard_pdf(entity, limit=limit)
@@ -1158,6 +1293,7 @@ def download_dealflow_pdf(request: Request, limit: int = Query(18, ge=1, le=40))
     """(Pro/Enterprise) Generates and returns the Venture & M&A Deal Flow PDF."""
     if not _is_pro_request(request):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    _check_endpoint_rate_limit(f"pro_pdf:{_get_client_ip(request)}", max_calls=20, window_seconds=60)
     pdf_path = generate_dealflow_pdf(limit=limit)
     return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
 
@@ -1188,6 +1324,7 @@ def download_security_brief_pdf(request: Request, limit: int = Query(15, ge=1, l
     """(Pro/Enterprise) Generates and returns the CTO & Security Threat Advisory Brief PDF."""
     if not _is_pro_request(request):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    _check_endpoint_rate_limit(f"pro_pdf:{_get_client_ip(request)}", max_calls=20, window_seconds=60)
     pdf_path = generate_security_brief_pdf(limit=limit)
     return FileResponse(path=pdf_path, media_type="application/pdf", filename=os.path.basename(pdf_path))
 
@@ -1202,6 +1339,7 @@ def download_executive_digest_pdf(
     pro_ctx = _is_pro_request(request)
     if not pro_ctx:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active Pro subscription or Pro API key required.")
+    _check_endpoint_rate_limit(f"pro_pdf:{_get_client_ip(request)}", max_calls=20, window_seconds=60)
     watchlist_keywords: Optional[List[str]] = None
     if scope == "watchlist":
         uid = pro_ctx.get("user_id")
@@ -1239,9 +1377,11 @@ def get_single_story(
 async def ask_story_ai(
     story_id: str,
     payload: Dict[str, Any],
+    request: Request,
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """Runs ZeroGPU AI analysis or custom Q&A grounded in a specific story (non-blocking)."""
+    _check_endpoint_rate_limit(f"ask:{_get_client_ip(request)}", max_calls=12, window_seconds=60)
     if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", story_id):
         raise HTTPException(status_code=400, detail="Invalid story ID format.")
     conn = get_db_connection()
@@ -1299,12 +1439,15 @@ def _stories_to_markdown(title: str, rows: List[Dict[str, Any]]) -> str:
 
 @app.get("/api/v1/search", tags=["Stories & Radar"])
 def search_stories(
+    request: Request = None,
     q: str = Query(..., min_length=2, description="Search keyword or phrase"),
     limit: int = Query(25, ge=1, le=100),
     format: str = Query("json", pattern="^(json|csv|markdown)$"),
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """BM25-ranked FTS5 full-text search across titles, summaries, entities, and strategic impact."""
+    if request is not None:
+        _check_endpoint_rate_limit(f"search:{_get_client_ip(request)}", max_calls=30, window_seconds=60)
     raw_rows = search_stories_fts(q, limit=limit)
     rows = [serialize_story_row(r) for r in raw_rows]
 
@@ -1336,10 +1479,11 @@ def get_entity_battlecard_api(
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """(Pro/Enterprise) Returns a live competitor/company battlecard synthesized from tech_vault.db."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Battlecards.")
     from platforms.telegram_pro.terminal_features import generate_entity_battlecard
     bc = generate_entity_battlecard(entity, limit=limit)
+    safe_slug = re.sub(r"[^a-zA-Z0-9._-]", "_", entity.strip().lower()).strip("._")[:48] or "entity"
     if format == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -1349,7 +1493,7 @@ def get_entity_battlecard_api(
         return Response(
             content=buf.getvalue(),
             media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.csv"}
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{safe_slug}.csv"}
         )
     if format == "markdown":
         lines = [
@@ -1364,7 +1508,7 @@ def get_entity_battlecard_api(
         return Response(
             content="\n".join(lines),
             media_type="text/markdown",
-            headers={"Content-Disposition": f"attachment; filename=battlecard_{entity.lower()}.md"}
+            headers={"Content-Disposition": f"attachment; filename=battlecard_{safe_slug}.md"}
         )
     return bc
 
@@ -1376,7 +1520,7 @@ def get_cross_story_brief_api(
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """(Pro/Enterprise) Synthesizes multiple matching stories into a single cross-story research brief."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro tier API key required for Cross-Story Briefs.")
     from platforms.telegram_pro.terminal_features import generate_cross_story_brief
     return generate_cross_story_brief(topic, limit=limit)
@@ -1488,7 +1632,7 @@ def get_ai_economics_vertical(
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """(Pro/Enterprise) Specialized vertical feed for AI compute, inference economics, and capex."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
     conn = get_db_connection()
     rows = conn.execute("""
@@ -1506,7 +1650,7 @@ def get_zero_day_vertical(
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """(Pro/Enterprise) Specialized vertical feed for critical CVEs, CVSS 9.0+, and zero-day exploits."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise tier required.")
     conn = get_db_connection()
     rows = conn.execute("""
@@ -1582,9 +1726,11 @@ def get_mcp_tool_schema():
 @app.post("/api/v1/mcp", tags=["AI Agents & MCP"], include_in_schema=False)
 def mcp_jsonrpc_endpoint(
     payload: Dict[str, Any],
+    request: Request,
     auth: Dict[str, Any] = Depends(authenticate_api_key)
 ):
     """Live JSON-RPC 2.0 MCP Server supporting initialize, tools/list, and tools/call."""
+    _check_endpoint_rate_limit(f"mcp:{_get_client_ip(request)}", max_calls=30, window_seconds=60)
     rpc_id = payload.get("id")
     method = str(payload.get("method", ""))
     params = payload.get("params") or {}
@@ -1609,7 +1755,7 @@ def mcp_jsonrpc_endpoint(
         if tool_name == "get_breaking_tech_radar":
             res_data = get_top_stories(limit=int(args.get("limit", 10)), domain=args.get("domain"), min_score=50, auth=auth)
         elif tool_name == "search_tech_vault":
-            res_data = search_stories(q=str(args.get("query", "")), limit=10, auth=auth)
+            res_data = search_stories(request=request, q=str(args.get("query", "")), limit=10, auth=auth)
         elif tool_name == "get_story_arc_timeline":
             res_data = get_arc_detail(arc_id=str(args.get("arc_id", "")), auth=auth)
         elif tool_name == "get_funding_and_cve_metrics":
@@ -1632,7 +1778,7 @@ def mcp_jsonrpc_endpoint(
 @app.get("/api/v1/webhooks", tags=["Developer Webhooks"])
 def get_developer_webhooks(auth: Dict[str, Any] = Depends(authenticate_api_key)):
     """Lists outbound HMAC-signed webhooks registered by the caller."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
     return {"webhooks": list_webhooks(str(auth.get("owner", "")))}
 
@@ -1640,7 +1786,7 @@ def get_developer_webhooks(auth: Dict[str, Any] = Depends(authenticate_api_key))
 @app.post("/api/v1/webhooks", tags=["Developer Webhooks"])
 def create_developer_webhook(payload: Dict[str, Any], auth: Dict[str, Any] = Depends(authenticate_api_key)):
     """Registers a new outbound HMAC-SHA256 webhook for high-signal tech intelligence events."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
     url = str(payload.get("url", "")).strip()
     event_filter = str(payload.get("event_filter", "ALL"))
@@ -1659,7 +1805,7 @@ def create_developer_webhook(payload: Dict[str, Any], auth: Dict[str, Any] = Dep
 @app.delete("/api/v1/webhooks/{webhook_id}", tags=["Developer Webhooks"])
 def remove_developer_webhook(webhook_id: int, auth: Dict[str, Any] = Depends(authenticate_api_key)):
     """Deletes an outbound webhook owned by the caller."""
-    if auth.get("tier") not in ("pro", "enterprise", "admin"):
+    if auth.get("tier") not in ("pro", "ultra", "vip", "enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Pro or Enterprise API key required for webhooks.")
     deleted = delete_webhook(str(auth.get("owner", "")), webhook_id)
     if not deleted:
@@ -1751,6 +1897,7 @@ def newsletter_subscribe(payload: Dict[str, Any], request: Request):
 @app.post("/api/v1/billing/checkout", tags=["Billing & Subscriptions"])
 def create_stripe_checkout(payload: Dict[str, Any], request: Request):
     """Creates a Stripe Checkout Session for ExtrovertNerd Pro ($29/mo)."""
+    _check_endpoint_rate_limit(f"checkout:{_get_client_ip(request)}", max_calls=10, window_seconds=300)
     email = str(payload.get("email", "")).strip()
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Valid subscriber email is required.")
@@ -2060,7 +2207,7 @@ def billing_status(
     """Returns active subscription tier for the authenticated subscriber or Admin caller."""
     sess = _get_portal_session(request)
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
-    quota = get_key_quota_info(api_key) if api_key else None
+    quota = get_key_quota_info(api_key, client_ip=_get_client_ip(request)) if api_key else None
     is_admin = bool(quota and quota.get("tier") == "admin")
 
     if not sess and not is_admin:
@@ -2131,7 +2278,7 @@ def request_magic_link(payload: Dict[str, str], request: Request):
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Valid email address is required.")
 
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     _check_endpoint_rate_limit(f"magic:{client_ip}", max_calls=10, window_seconds=60)
     _check_endpoint_rate_limit(f"magic_email:{email}", max_calls=5, window_seconds=300)
 
@@ -2147,11 +2294,13 @@ def request_magic_link(payload: Dict[str, str], request: Request):
     dispatched = False
     try:
         from platforms.newsletter.dispatcher import dispatch_newsletter_edition
+        safe_magic = html_lib.escape(magic_url, quote=True)
         nl_res = dispatch_newsletter_edition(
             subject="ExtrovertNerd Portal Sign-In Link",
-            html_content=f"<p>Sign in to the ExtrovertNerd Tech Intelligence Portal:</p><p><a href='{magic_url}'>{magic_url}</a></p><p>Link expires in 15 minutes.</p>",
+            html_content=f"<p>Sign in to the ExtrovertNerd Tech Intelligence Portal:</p><p><a href='{safe_magic}'>{safe_magic}</a></p><p>Link expires in 15 minutes.</p>",
             markdown_content=f"Sign in to ExtrovertNerd Tech Intelligence: {magic_url}",
-            recipients=[email]
+            recipients=[email],
+            transactional_only=True,
         )
         dispatched = nl_res.get("status") in ("published", "published_webhook")
     except Exception:
@@ -2187,16 +2336,26 @@ def verify_magic_link(token: str, request: Request):
             save_subscriber(email, cadence="weekly", topics=["ALL"])
     except Exception:
         pass
-    session_token = _sign_token({"type": "session", "email": email, "exp": int(time.time()) + 86400 * 7})
+    session_token = _sign_token({
+        "type": "session",
+        "email": email,
+        "jti": secrets.token_hex(16),
+        "exp": int(time.time()) + 86400 * 7,
+    })
     if "application/json" in request.headers.get("accept", ""):
         res = JSONResponse({"status": "authenticated", "email": email})
     else:
         res = RedirectResponse(url="/?auth=ok", status_code=302)
+    is_https = (
+        request.url.scheme == "https"
+        or (request.headers.get("x-forwarded-proto") or "").strip().lower() == "https"
+        or os.getenv("ENV", "dev").lower() == "production"
+    )
     res.set_cookie(
         key="en_session",
         value=session_token,
         httponly=True,
-        secure=(request.url.scheme == "https" or os.getenv("ENV", "dev").lower() == "production"),
+        secure=is_https,
         samesite="lax",
         max_age=86400 * 7
     )
@@ -2225,6 +2384,10 @@ def get_current_subscriber(request: Request):
 @app.post("/api/v1/auth/logout", tags=["Portal Auth & Self-Service"])
 def logout_subscriber(request: Request):
     _verify_csrf_origin(request)
+    token = request.cookies.get("en_session", "")
+    data = _verify_token(token)
+    if data and data.get("type") == "session" and data.get("jti"):
+        _consume_magic_jti(str(data["jti"]), int(data.get("exp") or int(time.time()) + 86400))
     res = JSONResponse({"status": "logged_out"})
     res.delete_cookie("en_session")
     return res
@@ -2502,7 +2665,12 @@ def get_agency_workspaces(auth: Dict[str, Any] = Depends(authenticate_api_key)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
-    return {"workspaces": list_workspaces()}
+    return {
+        "workspaces": list_workspaces(
+            owner=str(auth.get("owner", "")),
+            is_admin=(auth.get("tier") == "admin"),
+        )
+    }
 
 
 @app.post("/api/v1/agency/workspaces", tags=["Agency & White-Label"])
@@ -2531,16 +2699,21 @@ def upsert_agency_workspace(payload: Dict[str, Any], auth: Dict[str, Any] = Depe
             clean_feeds.append(validate_webhook_url(f_str))
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"Invalid custom_feeds URL: {ve}")
-    return create_or_update_workspace(
-        workspace_id=ws_id,
-        brand_name=brand_name,
-        brand_tagline=str(payload.get("brand_tagline", "Institutional Tech Intelligence")),
-        footer_text=str(payload.get("footer_text", "")),
-        accent_color=str(payload.get("accent_color", "#38bdf8")),
-        custom_feeds=clean_feeds,
-        slack_webhook_url=slack_url,
-        require_approval=bool(payload.get("require_approval", True))
-    )
+    try:
+        return create_or_update_workspace(
+            workspace_id=ws_id,
+            brand_name=brand_name,
+            brand_tagline=str(payload.get("brand_tagline", "Institutional Tech Intelligence")),
+            footer_text=str(payload.get("footer_text", "")),
+            accent_color=str(payload.get("accent_color", "#38bdf8")),
+            custom_feeds=clean_feeds,
+            slack_webhook_url=slack_url,
+            require_approval=bool(payload.get("require_approval", True)),
+            owner=str(auth.get("owner", "")),
+            is_admin=(auth.get("tier") == "admin"),
+        )
+    except PermissionError as pe:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
 
 
 @app.get("/api/v1/agency/approvals", tags=["Agency & White-Label"])
@@ -2553,7 +2726,14 @@ def get_agency_approvals(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agency endpoints are disabled.")
     if auth.get("tier") not in ("enterprise", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
-    return {"items": list_pending_approvals(workspace_id=workspace_id, status=item_status.upper())}
+    return {
+        "items": list_pending_approvals(
+            workspace_id=workspace_id,
+            status=item_status.upper(),
+            owner=str(auth.get("owner", "")),
+            is_admin=(auth.get("tier") == "admin"),
+        )
+    }
 
 
 @app.post("/api/v1/agency/approvals/{item_id}/review", tags=["Agency & White-Label"])
@@ -2568,7 +2748,15 @@ def review_agency_approval(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enterprise or Admin privileges required.")
     decision = str(payload.get("decision", "")).strip().upper()
     try:
-        updated = review_approval_item(item_id, decision, reviewer=str(auth.get("owner", "admin")))
+        updated = review_approval_item(
+            item_id,
+            decision,
+            reviewer=str(auth.get("owner", "admin")),
+            owner=str(auth.get("owner", "")),
+            is_admin=(auth.get("tier") == "admin"),
+        )
+    except PermissionError as pe:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not updated:
@@ -2761,8 +2949,11 @@ def public_rss_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le=
     for s in stories:
         title = html_lib.escape(str(s.get("title") or ""))
         sid = str(s.get("id") or "")
-        link = html_lib.escape(f"{base_url}/story/{sid}" if sid else str(s.get("link") or base_url))
-        desc = html_lib.escape(str(s.get("why_it_matters") or s.get("summary") or "")[:500])
+        ext_link = _sanitize_http_url(s.get("link"), "")
+        link = html_lib.escape(f"{base_url}/story/{sid}" if sid else (ext_link or base_url))
+        raw_desc = str(s.get("why_it_matters") or s.get("summary") or "")[:420]
+        src_note = f" Source: {s.get('source') or 'Wire'}" + (f" ({ext_link})" if ext_link else "")
+        desc = html_lib.escape((raw_desc + src_note)[:500])
         cat = html_lib.escape(str(s.get("category") or "Tech"))
         items_xml.append(
             f"<item><title>{title}</title><link>{link}</link>"
@@ -2795,7 +2986,7 @@ def public_json_feed(sector: str = Query("all"), limit: int = Query(25, ge=1, le
             {
                 "id": s.get("id"),
                 "url": f"{base_url}/story/{s.get('id')}",
-                "external_url": s.get("link"),
+                **({"external_url": _sanitize_http_url(s.get("link"), "")} if _sanitize_http_url(s.get("link"), "") else {}),
                 "title": s.get("title"),
                 "summary": s.get("why_it_matters") or s.get("summary"),
                 "date_published": s.get("harvested_at"),
@@ -2848,7 +3039,12 @@ def seo_sitemap_xml():
     base_url = get_public_portal_url()
     total_stories = get_vault_stats().get("total_stories", 0)
     ledger_db = _resolve_ledger_db_path()
-    ledger_mtime = int(os.path.getmtime(ledger_db)) if (ledger_db and os.path.exists(ledger_db)) else 0
+    ledger_mtime = 0
+    if ledger_db and os.path.exists(ledger_db):
+        ledger_mtime = int(os.path.getmtime(ledger_db))
+        wal_path = f"{ledger_db}-wal"
+        if os.path.exists(wal_path):
+            ledger_mtime = max(ledger_mtime, int(os.path.getmtime(wal_path)))
     sm_key = f"{base_url}:{VAULT_DB_PATH}:{total_stories}:{ledger_mtime}"
     now_ts = time.time()
     if _SITEMAP_CACHE["xml"] and _SITEMAP_CACHE["key"] == sm_key and (now_ts - _SITEMAP_CACHE["ts"]) < 300.0:
@@ -2960,12 +3156,14 @@ def seo_sitemap_xml():
         lconn = None
         try:
             lconn = sqlite3.connect(f"file:{ledger_db}?mode=ro", uri=True, timeout=5.0)
+            lconn.execute("PRAGMA busy_timeout=5000;")
             lconn.row_factory = sqlite3.Row
             l_entities = lconn.execute(
                 """
                 SELECT e.slug, e.country, e.entity_type, COUNT(c.id) AS claim_count
                 FROM entities e
-                LEFT JOIN entity_claims c ON c.entity_id = e.id AND COALESCE(c.review_status, 'approved') != 'rejected'
+                LEFT JOIN entity_claims c ON c.entity_id = e.id AND c.review_status = 'approved'
+                  AND NOT EXISTS (SELECT 1 FROM entity_claims s WHERE s.supersedes_id = c.id)
                 WHERE e.tracked = 1
                 GROUP BY e.id
                 ORDER BY claim_count DESC, e.slug ASC
@@ -3006,10 +3204,12 @@ def seo_sitemap_xml():
 
             l_claims = lconn.execute(
                 """
-                SELECT id, COALESCE(claim_date, created_at) AS lastmod
-                FROM entity_claims
-                WHERE COALESCE(review_status, 'approved') != 'rejected'
-                ORDER BY id DESC
+                SELECT c.id, COALESCE(c.claim_date, c.created_at) AS lastmod
+                FROM entity_claims c
+                JOIN entities e ON e.id = c.entity_id
+                WHERE c.review_status = 'approved' AND e.tracked = 1
+                  AND NOT EXISTS (SELECT 1 FROM entity_claims s WHERE s.supersedes_id = c.id)
+                ORDER BY c.id DESC
                 LIMIT 5000
                 """
             ).fetchall()
@@ -3151,6 +3351,16 @@ def web_radar_page(request: Request):
     from source_manager import get_source_telemetry
     source_telemetry = get_source_telemetry(limit=12)
 
+    public_channels = {
+        k: {
+            "title": ch.get("title", ""),
+            "description": ch.get("description", ""),
+            "price_usd": ch.get("price_usd", 0),
+            "stars": ch.get("stars", 0),
+        }
+        for k, ch in NICHE_CATALOG.items()
+    }
+
     resp = templates.TemplateResponse(
         request=request,
         name="radar.html",
@@ -3159,7 +3369,7 @@ def web_radar_page(request: Request):
             "trends": trends,
             "funding_stories": [serialize_story_row(r) for r in funding_rows],
             "security_stories": [serialize_story_row(r) for r in security_rows],
-            "channels": NICHE_CATALOG,
+            "channels": public_channels,
             "source_telemetry": source_telemetry,
         }
     )

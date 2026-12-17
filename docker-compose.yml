@@ -7,6 +7,9 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      - ENABLE_BOT_SERVICE=false
+      - ENABLE_AUTONOMOUS_DAEMON=false
     volumes:
       - ./data:/app/data
     restart: unless-stopped

@@ -389,7 +389,7 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
             "sector": sec_label,
             "source": r.get("source") or "External Wire",
             "date": str(r.get("harvested_at") or "")[:10],
-            "link": r.get("link") or "#",
+            "link": r.get("link") if str(r.get("link") or "").lower().startswith(("http://", "https://")) else "",
             "convergence": int(r.get("convergence_count") or 1),
         })
     deals.sort(key=lambda d: (d["date"], d["amount_m"]), reverse=True)
@@ -420,7 +420,7 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
                 "summary": (r.get("summary") or "")[:180],
                 "source": r.get("source") or "Security Wire",
                 "date": str(r.get("harvested_at") or "")[:10],
-                "link": r.get("link") or "#",
+                "link": r.get("link") if str(r.get("link") or "").lower().startswith(("http://", "https://")) else "",
             })
 
     # 3. 6-Sector Heat Map (Last 3 Days vs Prior 3 Days for real, non-zero momentum)
@@ -500,7 +500,7 @@ def get_intel_dashboard_data() -> Dict[str, Any]:
                 "source": r.get("source") or "Primary Wire",
                 "score": score,
                 "date": str(r.get("harvested_at") or "")[:10],
-                "link": r.get("link") or "#",
+                "link": r.get("link") if str(r.get("link") or "").lower().startswith(("http://", "https://")) else "",
             })
 
     return _cache_set("intel_dashboard", {

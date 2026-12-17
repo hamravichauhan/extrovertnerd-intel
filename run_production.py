@@ -99,6 +99,11 @@ def supervise_all(poll_interval: float = 3.0) -> None:
             except subprocess.TimeoutExpired:
                 print(f"[SUPERVISOR] Force killing '{name}' (PID {proc.pid})...")
                 proc.kill()
+        try:
+            from hf_vault_sync import backup_vault_to_hf
+            backup_vault_to_hf()
+        except Exception as bk_err:
+            print(f"[SUPERVISOR] Final HF backup notice: {bk_err}")
         print("[OK] All ExtrovertNerd production services stopped cleanly.")
 
 

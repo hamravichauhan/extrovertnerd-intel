@@ -56,6 +56,8 @@ def load_posted_history():
         return []
 
 
+from vault import init_vault, save_stories_to_vault, atomic_write_json
+
 def save_posted_history(history_data):
     os.makedirs(DATA_DIR, exist_ok=True)
     cutoff = (datetime.now() - timedelta(hours=48)).isoformat()
@@ -67,8 +69,7 @@ def save_posted_history(history_data):
         elif isinstance(item, str):
             cleaned.append({"title": item, "timestamp": datetime.now().isoformat()})
 
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(cleaned, f, indent=2)
+    atomic_write_json(HISTORY_FILE, cleaned)
 
 
 def get_selected_genre():
@@ -163,16 +164,6 @@ def run(target_genre=None):
     print("\n📸 [PLATFORM 2: INSTAGRAM] Rendering Isolated Mobile Carousel...")
     ig_result = build_instagram_carousel(top_10, date_display, DIR_INSTAGRAM)
 
-    # Record to 48h history only in production
-    if not LOCAL_TEST_MODE:
-        for story in top_10:
-            history.append({
-                "title": story.get("title", ""),
-                "genre": genre,
-                "timestamp": datetime.now().isoformat()
-            })
-        save_posted_history(history)
-
     # -------------------------------------------------------------
     # 7. PLATFORM 3: DEDICATED EMAIL NEWSLETTER ENGINE (BEEHIIV / SUBSTACK)
     # -------------------------------------------------------------
@@ -238,6 +229,15 @@ def run(target_genre=None):
         print(f"✅ Delivered {len(slide_urls)}-slide [{genre}] carousel directly to Telegram.")
     except Exception as tg_err:
         print(f"[-] Telegram dispatch notice: {tg_err}")
+
+    if dispatch_success:
+        for story in top_10:
+            history.append({
+                "title": story.get("title", ""),
+                "genre": genre,
+                "timestamp": datetime.now().isoformat()
+            })
+        save_posted_history(history)
 
     # Production Dispatch: Instagram
     try:

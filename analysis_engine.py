@@ -225,10 +225,10 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
-            msg += f"   <i>Signal: {score}/100 | {s.get('source')}</i>\n\n"
+            msg += f"   <i>Signal: {score}/100 | {html.escape(str(s.get('source') or ''))}</i>\n\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -260,7 +260,7 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
@@ -295,7 +295,7 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
@@ -351,7 +351,7 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
@@ -374,10 +374,10 @@ def generate_day_analysis(channel_key_raw: str, target_date: Optional[str] = Non
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
-            cat = s.get("category", "Tech")
+            cat = html.escape(str(s.get("category", "Tech")))
             score = s.get("virality_score", 95)
             msg += f"<b>{idx+1}. [{cat}] {title}</b>\n"
-            msg += f"   <i>Signal: {score}/100 | {s.get('source')}</i>\n\n"
+            msg += f"   <i>Signal: {score}/100 | {html.escape(str(s.get('source') or ''))}</i>\n\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -418,10 +418,10 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
-            msg += f"   <i>Signal: {score}/100 | {s.get('source')}</i>\n\n"
+            msg += f"   <i>Signal: {score}/100 | {html.escape(str(s.get('source') or ''))}</i>\n\n"
 
         msg += (
             "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -452,7 +452,7 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
@@ -481,7 +481,7 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
                 try:
                     m = json.loads(s["metrics"]) if isinstance(s["metrics"], str) else s["metrics"]
                     if m:
-                        msg += f"   <code>{', '.join(m[:3])}</code>\n"
+                        msg += f"   <code>{', '.join(html.escape(str(x)) for x in m[:3])}</code>\n"
                 except Exception:
                     pass
             msg += "\n"
@@ -504,7 +504,7 @@ def generate_month_analysis(channel_key_raw: str, target_month: Optional[str] = 
         )
         for idx, s in enumerate(stories[:5]):
             title = html.escape(s.get("title", ""))
-            cat = s.get("category", "Tech")
+            cat = html.escape(str(s.get("category", "Tech")))
             msg += f"<b>{idx+1}. [{cat}] {title}</b>\n\n"
 
         msg += (

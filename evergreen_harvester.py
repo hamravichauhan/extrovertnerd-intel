@@ -24,15 +24,16 @@ def get_trending_tech_seeds():
     """Finds rising tech/science terms from Google Trends and Reddit."""
     seeds = set()
     
-    # 1. Google Trends (India)
+    # 1. Google Trends (India) with explicit network timeout
     try:
-        feed = feedparser.parse(TRENDS_RSS_INDIA)
-        for entry in feed.entries[:15]:
-            title = entry.title.strip()
-            # Clean non-alphanumeric
-            cleaned = re.sub(r'[^a-zA-Z0-9\s]', '', title)
-            words = [w for w in cleaned.split() if len(w) > 3]
-            seeds.update(words)
+        tr_resp = requests.get(TRENDS_RSS_INDIA, headers={"User-Agent": "ExtrovernerdEvergreen/2.0"}, timeout=10)
+        if tr_resp.status_code == 200:
+            feed = feedparser.parse(tr_resp.content)
+            for entry in feed.entries[:15]:
+                title = entry.title.strip()
+                cleaned = re.sub(r'[^a-zA-Z0-9\s]', '', title)
+                words = [w for w in cleaned.split() if len(w) > 3]
+                seeds.update(words)
     except Exception as e:
         print(f"[-] Trends fetch error: {e}")
 
@@ -108,10 +109,12 @@ def download_hd_image(image_url, post_id):
     if not image_url:
         # Fallback to Unsplash Source API if Wikipedia has no photo
         image_url = f"https://images.unsplash.com/photo-1518770660439-4636190af475?w=1600&auto=format&fit=crop&q=80"
+    safe_pid = re.sub(r"[^a-zA-Z0-9_-]", "", str(post_id or ""))[:48] or "eg"
     try:
-        res = requests.get(image_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        from webhook_engine import safe_http_request
+        res = safe_http_request(requests.get, image_url, max_redirects=3, max_bytes=8 * 1024 * 1024, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
         if res.status_code == 200 and len(res.content) > 5000:
-            local_path = os.path.join(DOWNLOAD_DIR, f"{post_id}.jpg")
+            local_path = os.path.join(DOWNLOAD_DIR, f"{safe_pid}.jpg")
             with open(local_path, "wb") as f:
                 f.write(res.content)
             return local_path

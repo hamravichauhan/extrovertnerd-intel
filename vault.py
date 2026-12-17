@@ -3,8 +3,11 @@ import re
 import json
 import html
 import time
+import fcntl
 import sqlite3
+import tempfile
 import threading
+import contextlib
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from config import DATA_DIR, get_deterministic_id
@@ -31,6 +34,19 @@ def get_db_connection():
     except sqlite3.OperationalError:
         pass
     return conn
+
+
+@contextlib.contextmanager
+def db_connection():
+    """Context manager guaranteeing SQLite connection closure on normal exit or exception."""
+    conn = get_db_connection()
+    try:
+        yield conn
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 def init_vault():
@@ -338,7 +354,11 @@ def search_stories_fts(query: str, limit: int = 25) -> List[Dict[str, Any]]:
     conn = get_db_connection()
     cursor = conn.cursor()
     clean_q = query.strip()
-    tokens = [t.strip('"\'()*:') for t in clean_q.split() if t.strip('"\'()*:')]
+    tokens = []
+    for raw_tok in clean_q.split():
+        sanitized = re.sub(r'["\'()*:^]+', "", raw_tok).strip()
+        if sanitized:
+            tokens.append(sanitized)
 
     rows = []
     if tokens:
@@ -405,16 +425,17 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
     updated_count = 0
 
     for story in stories:
-        link = story.get("link", "")
+        link = str(story.get("link", "") or "").strip()
         raw_title = story.get("title", "").strip()
         title = html.unescape(html.unescape(raw_title))
-        if not title:
+        if not title or not link.lower().startswith(("http://", "https://")):
             continue
         summary = html.unescape(html.unescape(story.get("summary", "")))
         from collectors import is_consumer_noise, finalize_complete_summary
         if is_consumer_noise(title, summary):
             continue
         summary = finalize_complete_summary(summary, title=title)
+        story["summary"] = summary
 
         sid = str(story.get("id") or get_deterministic_id(link or title))
         source = story.get("source", "Verified Source")
@@ -436,15 +457,14 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
         quotes_json = json.dumps(story.get("key_quotes", []), ensure_ascii=False)
         arc_id = story.get("arc_id")
         arc_timeline_json = json.dumps(story.get("arc_timeline", []), ensure_ascii=False) if story.get("arc_timeline") else None
-        raw_json = json.dumps(
-            {k: v for k, v in story.items() if not str(k).startswith("_")},
-            ensure_ascii=False,
-        )
+        raw_payload = {
+            k: v for k, v in story.items()
+            if not str(k).startswith("_") and k not in ("raw_text", "content", "full_text")
+        }
+        raw_payload["summary"] = summary
+        raw_json = json.dumps(raw_payload, ensure_ascii=False)
 
-        if link:
-            cursor.execute("SELECT id FROM stories WHERE id = ? OR link = ? LIMIT 1", (sid, link))
-        else:
-            cursor.execute("SELECT id FROM stories WHERE id = ? LIMIT 1", (sid,))
+        cursor.execute("SELECT id FROM stories WHERE id = ? OR link = ? LIMIT 1", (sid, link))
         existing = cursor.fetchone()
 
         if existing:
@@ -453,6 +473,7 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                 UPDATE stories
                 SET title = ?,
                     summary = ?,
+                    link = CASE WHEN COALESCE(link, '') NOT LIKE 'http%' THEN ? ELSE link END,
                     virality_score = MAX(virality_score, ?),
                     tier = CASE WHEN ? = 'TOP_10' THEN 'TOP_10' ELSE tier END,
                     image_path = COALESCE(?, image_path),
@@ -471,7 +492,7 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
                     harvested_at = ?
                 WHERE id = ?
             """, (
-                title, summary,
+                title, summary, link,
                 score, tier, image_path, why_it_matters,
                 primary_entity, event_type, urgency,
                 key_people_json, tech_tags_json, exec_impact_json, key_devs_json,
@@ -502,15 +523,18 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
             ))
             inserted_count += 1
 
-    try:
-        from semantic_engine import store_story_embeddings
-        store_story_embeddings(stories, conn)
-    except Exception:
-        pass
-
     conn.commit()
     conn.close()
     invalidate_vault_stats_cache()
+
+    # Compute/store ONNX embeddings outside the stories write transaction so concurrent writers never stall
+    try:
+        from semantic_engine import store_story_embeddings
+        with db_connection() as emb_conn:
+            store_story_embeddings(stories, emb_conn)
+            emb_conn.commit()
+    except Exception:
+        pass
 
     return {
         "inserted": inserted_count,
@@ -521,39 +545,18 @@ def save_stories_to_vault(stories: List[Dict[str, Any]]) -> Dict[str, int]:
 
 def get_stories_by_tier(tier: str = "TOP_10", hours: int = 24, limit: int = 10) -> List[Dict[str, Any]]:
     init_vault()
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+    with db_connection() as conn:
+        cursor = conn.cursor()
+        cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
 
-    cursor.execute("""
-        SELECT * FROM stories
-        WHERE tier = ? AND harvested_at >= ?
-        ORDER BY virality_score DESC
-        LIMIT ?
-    """, (tier, cutoff, limit))
+        cursor.execute("""
+            SELECT * FROM stories
+            WHERE tier = ? AND harvested_at >= ?
+            ORDER BY virality_score DESC
+            LIMIT ?
+        """, (tier, cutoff, limit))
 
-    rows = [dict(r) for r in cursor.fetchall()]
-    # Hybrid Semantic Fallback / Augmentation
-    try:
-        from semantic_engine import semantic_search_candidates
-        sem_hits = semantic_search_candidates(clean_q, conn, limit=limit, min_sim=0.48)
-        if sem_hits:
-            existing_ids = {str(r.get("id", "")) for r in rows}
-            missing_ids = [sid for sid, _ in sem_hits if sid not in existing_ids]
-            if missing_ids:
-                placeholders = ",".join("?" for _ in missing_ids)
-                sem_rows = conn.execute(
-                    f"SELECT * FROM stories WHERE id IN ({placeholders})",
-                    missing_ids,
-                ).fetchall()
-                by_id = {str(r["id"]): dict(r) for r in sem_rows}
-                for sid in missing_ids:
-                    if sid in by_id:
-                        rows.append(by_id[sid])
-    except Exception:
-        pass
-
-    conn.close()
+        rows = [dict(r) for r in cursor.fetchall()]
     return _dedupe_story_rows(rows)[:limit]
 
 
@@ -704,41 +707,21 @@ def find_candidate_historical_stories(entity: str, hours_back: int = 168, limit:
         return []
 
     init_vault()
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cutoff = (datetime.now() - timedelta(hours=hours_back)).isoformat()
+    with db_connection() as conn:
+        cursor = conn.cursor()
+        cutoff = (datetime.now() - timedelta(hours=hours_back)).isoformat()
 
-    cursor.execute("""
-        SELECT id, title, summary, link, source, category, virality_score,
-               harvested_at, primary_entity, event_type, key_people, arc_id
-        FROM stories
-        WHERE primary_entity = ? AND harvested_at >= ?
-        ORDER BY harvested_at ASC
-        LIMIT ?
-    """, (entity, cutoff, limit))
+        cursor.execute("""
+            SELECT id, title, summary, link, source, category, virality_score,
+                   harvested_at, primary_entity, event_type, key_people, arc_id
+            FROM stories
+            WHERE primary_entity = ? AND harvested_at >= ?
+            ORDER BY harvested_at ASC
+            LIMIT ?
+        """, (entity, cutoff, limit))
 
-    rows = [dict(r) for r in cursor.fetchall()]
-    # Hybrid Semantic Fallback / Augmentation
-    try:
-        from semantic_engine import semantic_search_candidates
-        sem_hits = semantic_search_candidates(clean_q, conn, limit=limit, min_sim=0.48)
-        if sem_hits:
-            existing_ids = {str(r.get("id", "")) for r in rows}
-            missing_ids = [sid for sid, _ in sem_hits if sid not in existing_ids]
-            if missing_ids:
-                placeholders = ",".join("?" for _ in missing_ids)
-                sem_rows = conn.execute(
-                    f"SELECT * FROM stories WHERE id IN ({placeholders})",
-                    missing_ids,
-                ).fetchall()
-                by_id = {str(r["id"]): dict(r) for r in sem_rows}
-                for sid in missing_ids:
-                    if sid in by_id:
-                        rows.append(by_id[sid])
-    except Exception:
-        pass
+        rows = [dict(r) for r in cursor.fetchall()]
 
-    conn.close()
     return _dedupe_story_rows(rows)[:limit]
 
 
@@ -772,6 +755,70 @@ def save_subscriber(
         return False
     finally:
         conn.close()
+
+
+def acquire_process_lock(name: str, lock_dir: Optional[str] = None, nonblocking: bool = True):
+    """Acquires an exclusive advisory flock handle for single-leader workers; returns handle or None."""
+    target_dir = lock_dir or DATA_DIR
+    os.makedirs(target_dir, exist_ok=True)
+    safe_name = re.sub(r"[^a-zA-Z0-9_.-]+", "_", name or "worker")
+    lock_path = os.path.join(target_dir, f".{safe_name}.lock")
+    fh = open(lock_path, "a+", encoding="utf-8")
+    flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0)
+    try:
+        fcntl.flock(fh.fileno(), flags)
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f"{os.getpid()}\n")
+        fh.flush()
+        return fh
+    except OSError:
+        try:
+            fh.close()
+        except Exception:
+            pass
+        return None
+
+
+def release_process_lock(fh) -> None:
+    """Releases an advisory flock handle obtained via acquire_process_lock."""
+    if fh is None:
+        return
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        fh.close()
+    except Exception:
+        pass
+
+
+def atomic_write_json(path: str, data: Any, *, chmod_mode: Optional[int] = None) -> None:
+    """Atomically writes JSON using a temporary file in the destination directory + os.replace."""
+    dest_dir = os.path.dirname(path) or DATA_DIR
+    os.makedirs(dest_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.tmp_", dir=dest_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+        if chmod_mode is not None:
+            try:
+                os.chmod(path, chmod_mode)
+            except OSError:
+                pass
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def get_subscribers_count() -> int:

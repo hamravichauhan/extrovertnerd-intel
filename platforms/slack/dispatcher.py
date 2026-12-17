@@ -52,13 +52,22 @@ def dispatch_slack_briefing(
         text_msg += f"Source: {link}"
 
     try:
-        res = requests.post(target_url, json={"text": text_msg}, timeout=15)
+        from webhook_engine import safe_http_request
+        res = safe_http_request(
+            requests.post,
+            target_url,
+            max_redirects=0,
+            require_https=(os.getenv("ENV", "dev").lower() == "production"),
+            fail_closed_dns=(os.getenv("ENV", "dev").lower() == "production"),
+            json={"text": text_msg},
+            timeout=15,
+        )
         if res.status_code in (200, 201, 204):
             result["status"] = "published"
             result["message"] = "Briefing delivered to Slack workspace."
         else:
             result["status"] = "api_error"
-            result["error"] = res.text
+            result["error"] = f"Slack webhook returned HTTP {res.status_code}"
     except Exception as e:
         result["status"] = "failed"
         result["error"] = str(e)

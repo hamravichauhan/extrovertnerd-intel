@@ -201,14 +201,24 @@ def export_daily_newsletter(
         "<h2>🔥 Top Developments</h2>"
     ]
 
+    import html as html_lib
+
+    def _ex_esc(v):
+        return html_lib.escape(str(v or ""), quote=True)
+
+    def _ex_url(u):
+        su = str(u or "").strip()
+        return _ex_esc(su) if su.lower().startswith(("http://", "https://")) and "\n" not in su and "\r" not in su else ""
+
     for idx, s in enumerate(top_stories[:3], start=1):
-        why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {s.get('why_it_matters')}</div>" if s.get('why_it_matters') else ""
-        link_html = f"<br><a href='{s.get('link')}'>Read full story on {s.get('source')} →</a>" if s.get('link') else ""
+        why_html = f"<div class='why-box'>💡 <strong>Why it matters:</strong> {_ex_esc(s.get('why_it_matters'))}</div>" if s.get('why_it_matters') else ""
+        safe_link = _ex_url(s.get('link'))
+        link_html = f"<br><a href='{safe_link}'>Read full story on {_ex_esc(s.get('source'))} →</a>" if safe_link else ""
         html_lines.append(
             f"<div class='story-card'>"
-            f"<h3>{idx}. {s.get('title')}</h3>"
+            f"<h3>{idx}. {_ex_esc(s.get('title'))}</h3>"
             f"{why_html}"
-            f"<p>{s.get('summary', '')}{link_html}</p>"
+            f"<p>{_ex_esc(s.get('summary', ''))}{link_html}</p>"
             f"</div>"
         )
 
@@ -216,10 +226,11 @@ def export_daily_newsletter(
     for cat, items in categorized_digest.items():
         if not items:
             continue
-        html_lines.append(f"<h3>📌 {cat}</h3><ul>")
+        html_lines.append(f"<h3>📌 {_ex_esc(cat)}</h3><ul>")
         for item in items[:4]:
-            link_part = f" — <a href='{item.get('link')}'>Source</a>" if item.get('link') else ""
-            html_lines.append(f"<li><strong>{item.get('title')}</strong>: {item.get('summary', '')}{link_part}</li>")
+            safe_item_url = _ex_url(item.get('link'))
+            link_part = f" — <a href='{safe_item_url}'>Source</a>" if safe_item_url else ""
+            html_lines.append(f"<li><strong>{_ex_esc(item.get('title'))}</strong>: {_ex_esc(item.get('summary', ''))}{link_part}</li>")
         html_lines.append("</ul>")
 
     html_lines.extend([

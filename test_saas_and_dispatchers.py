@@ -701,9 +701,9 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         res_bad_id = self.client.get("/api/v1/stories/%25/pdf", headers={"X-API-Key": _TEST_PRO_KEY})
         self.assertEqual(res_bad_id.status_code, 400)
 
-        # 5. javascript: XSS URLs stripped
+        # 5. javascript: XSS URLs stripped cleanly to empty string (no broken '#')
         sanitized = serialize_story_row({"link": "javascript:alert(1)", "image_url": "data:text/html,<script>"})
-        self.assertEqual(sanitized["link"], "#")
+        self.assertEqual(sanitized["link"], "")
         self.assertEqual(sanitized["image_url"], "")
 
         # 6. Telegram admin gate rejects non-admin

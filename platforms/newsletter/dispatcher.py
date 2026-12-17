@@ -47,12 +47,14 @@ def dispatch_newsletter_edition(
     html_content: str,
     output_dir: Optional[str] = None,
     markdown_content: str = "",
-    recipients: Optional[List[str]] = None
+    recipients: Optional[List[str]] = None,
+    transactional_only: bool = False,
 ) -> Dict[str, Any]:
     """
-    Publishes the daily email edition via Webhook, Beehiiv API v2, Resend API, or Mailgun API.
-    Operates in isolated sandbox: never halts main pipeline if credentials are unset.
+    Publishes the daily email edition via Resend/Mailgun, or (unless transactional_only)
+    Webhook / Beehiiv API v2. Strips CRLF from subject to block header injection.
     """
+    subject = str(subject or "").replace("\r", " ").replace("\n", " ").strip()[:200]
     beehiiv_key = os.getenv("BEEHIIV_API_KEY", "").strip()
     beehiiv_pub_id = os.getenv("BEEHIIV_PUBLICATION_ID", "").strip()
     webhook_url = os.getenv("NEWSLETTER_WEBHOOK_URL", "").strip()
@@ -85,12 +87,15 @@ def dispatch_newsletter_edition(
         return result
 
     # 1. Dispatch to Webhook (Make / Zapier / Substack proxy)
-    if has_webhook:
+    if has_webhook and not transactional_only:
         try:
-            res = requests.post(
+            from webhook_engine import safe_http_request
+            res = safe_http_request(
+                requests.post,
                 webhook_url,
+                max_redirects=0,
                 json={"subject": subject, "html": html_content, "markdown": markdown_content},
-                timeout=15
+                timeout=15,
             )
             if res.status_code in (200, 201, 204):
                 result["status"] = "published_webhook"
@@ -102,7 +107,7 @@ def dispatch_newsletter_edition(
             result["webhook_error"] = str(e)
 
     # 2. Dispatch to Beehiiv API v2
-    if has_beehiiv:
+    if has_beehiiv and not transactional_only:
         try:
             url = f"https://api.beehiiv.com/v2/publications/{beehiiv_pub_id}/posts"
             headers = {

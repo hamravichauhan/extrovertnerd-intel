@@ -133,7 +133,15 @@ def fetch_og_article_metadata(url: str, timeout: int = 3) -> Dict[str, Optional[
         return result
 
     try:
-        resp = requests.get(url, headers=REALISTIC_HEADERS, timeout=timeout)
+        from webhook_engine import safe_http_request
+        resp = safe_http_request(
+            requests.get,
+            url,
+            max_redirects=3,
+            max_bytes=2 * 1024 * 1024,
+            headers=REALISTIC_HEADERS,
+            timeout=timeout,
+        )
         if resp.status_code == 200 and len(resp.content) > 1000:
             soup = BeautifulSoup(resp.content, "html.parser")
 
@@ -180,7 +188,8 @@ def refine_single_story(story: Dict[str, Any], fetch_remote: bool = False, ensur
     if fetch_remote and link and (is_truncated or has_procedural_only):
         og_data = fetch_og_article_metadata(link, timeout=3)
         if og_data.get("og_description") and is_truncated:
-            story["summary"] = og_data["og_description"]
+            from collectors import finalize_complete_summary
+            story["summary"] = finalize_complete_summary(og_data["og_description"], title=clean_title, max_words=55)
             summary_raw = story["summary"]
 
         if og_data.get("og_image") and has_procedural_only:
@@ -212,11 +221,15 @@ def batch_refine_high_signal_stories(stories: List[Dict[str, Any]], max_workers:
     Completes in ~1-2 seconds for the entire batch.
     """
     def _worker(s):
-        score = s.get("virality_score", 0)
-        source_count = s.get("source_count", 1)
-        # Fetch remote metadata only for top stories to preserve high performance
-        fetch_remote = (score >= 60 or source_count > 1)
-        return refine_single_story(s, fetch_remote=fetch_remote)
+        try:
+            score = s.get("virality_score", 0)
+            source_count = s.get("source_count", 1)
+            # Fetch remote metadata only for top stories to preserve high performance
+            fetch_remote = (score >= 60 or source_count > 1)
+            return refine_single_story(s, fetch_remote=fetch_remote)
+        except Exception as ref_err:
+            print(f"[-] Story refiner notice: {ref_err}")
+            return s
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         refined = list(executor.map(_worker, stories))

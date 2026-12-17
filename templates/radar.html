@@ -6,7 +6,7 @@
 
 {% block content %}
 <div class="page-heading">
-    <div class="eyebrow"><span class="tiny-square"></span> 03 / VELOCITY &amp; CHANNELS</div>
+    <div class="eyebrow"><span class="tiny-square"></span> VELOCITY &amp; CHANNELS</div>
     <h1>Radar &amp; Telemetry</h1>
     <p>Live pre-viral keyword acceleration, venture capital rounds, critical CVE advisories, and the 6-channel Telegram wire.</p>
 </div>
@@ -37,7 +37,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
             {% for s in funding_stories %}
             <div style="font-size:13px; border-left:2px solid var(--line); padding-left:10px;">
-                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Wire' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
+                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Wire' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>{% if s.link and s.link.startswith('http') %} · <a href="{{ s.link }}" target="_blank" rel="noopener" class="mono" style="font-size:10.5px; text-decoration:underline;">Source</a>{% endif %}
             </div>
             {% else %}
             <p class="story-summary">No recent funding rounds indexed yet.</p>
@@ -51,7 +51,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
             {% for s in security_stories %}
             <div style="font-size:13px; border-left:2px solid var(--line); padding-left:10px;">
-                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Advisory' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>
+                <span class="mono" style="font-size:11px; color:var(--muted);">{{ s.source or 'Advisory' }}</span> · <a href="/story/{{ s.id }}"><strong>{{ s.title[:72] }}</strong></a>{% if s.link and s.link.startswith('http') %} · <a href="{{ s.link }}" target="_blank" rel="noopener" class="mono" style="font-size:10.5px; text-decoration:underline;">Source</a>{% endif %}
             </div>
             {% else %}
             <p class="story-summary">No critical security advisories indexed yet.</p>
@@ -76,13 +76,11 @@
         <h3>{{ ch.title }}</h3>
         <p class="story-summary" style="margin-bottom:18px;">{{ ch.description }}</p>
         <div class="story-actions">
-            {% if ch.invite_link %}
-            <a href="{{ ch.invite_link }}" target="_blank" rel="noopener" class="text-link">Open Telegram channel</a>
-            {% else %}
-            <a href="https://t.me/extrovertnerd" target="_blank" rel="noopener" class="text-link">Follow @extrovertnerd</a>
-            {% endif %}
+            <a href="/pricing" class="text-link">View Pro plan &rarr;</a>
         </div>
     </article>
+    {% else %}
+    <article class="story-card" style="padding:24px;"><p class="story-summary">No Telegram channels configured.</p></article>
     {% endfor %}
 </div>
 {% endblock %}

@@ -5,25 +5,27 @@
 
 {% block content %}
 <div class="page-heading">
-    <div class="eyebrow"><span class="tiny-square"></span> 05 / SUBSCRIBER WORKSPACE</div>
+    <div class="eyebrow"><span class="tiny-square"></span> SUBSCRIBER WORKSPACE</div>
     <h1>Subscriber Portal</h1>
-    <p>Manage your ExtrovertNerd account, Signal Pager thresholds, synced bookmarks, API keys, and Telegram channel linking.</p>
+    <p>Sign in with a magic link to manage Signal Pager thresholds, synced bookmarks, API keys, and Telegram linking.</p>
 </div>
 
 <div class="story-grid" style="margin-bottom: 64px;">
     <section class="story-card" style="padding:24px; gap:14px;">
         <div class="story-badges"><span class="tag accent-tag">SESSION &amp; ACCOUNT</span></div>
-        <div id="portalAuthStatus" class="mono" style="font-size:12px; color:var(--muted);">Checking session...</div>
-        <div id="portalAuthControls" style="display:flex; flex-direction:column; gap:10px;">
-            <input type="email" id="loginEmail" style="border:1px solid var(--line); background:var(--paper); padding:10px 12px; font-size:12px;" placeholder="Subscriber email">
-            <button type="button" class="button primary" onclick="requestPortalMagicLink()">Send magic link</button>
-        </div>
-        <div id="portalActionMsg" class="mono" style="font-size:11px; word-break:break-word;"></div>
+        <h2 style="font-size:18px; margin:0;">Account Sign-In</h2>
+        <div id="portalAuthStatus" class="mono" aria-live="polite" style="font-size:12px; color:var(--muted);">Checking session...</div>
+        <form id="portalAuthControls" onsubmit="event.preventDefault(); requestPortalMagicLink();" style="display:flex; flex-direction:column; gap:10px;">
+            <label for="loginEmail" class="sr-only">Subscriber email</label>
+            <input type="email" id="loginEmail" style="border:1px solid var(--line); background:var(--paper); padding:10px 12px; font-size:12px;" placeholder="Subscriber email" required>
+            <button type="submit" id="magicLinkBtn" class="button primary">Send magic link</button>
+        </form>
+        <div id="portalActionMsg" class="mono" aria-live="polite" style="font-size:11px; word-break:break-word;"></div>
     </section>
 
     <section class="story-card" style="padding:24px; gap:14px;">
-        <div class="story-badges"><span class="tag accent-tag">BESPOKE SIGNAL PAGER (ULTRA)</span></div>
-        <h3>Alert Thresholds (Ultra)</h3>
+        <div class="story-badges"><span class="tag accent-tag">SIGNAL PAGER (ULTRA)</span></div>
+        <h2 style="font-size:18px; margin:0;">Alert Thresholds (Ultra)</h2>
         <form onsubmit="savePortalPager(event)" style="display:flex; flex-direction:column; gap:10px;">
             <label class="mono" style="font-size:11px; color:var(--muted);">Minimum deal floor ($ Millions)
                 <input type="number" id="cfgDeal" value="50" style="width:100%; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px; margin-top:4px;">
@@ -34,31 +36,32 @@
             <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
                 <input type="checkbox" id="cfgActive" checked> Enable real-time Signal Pager
             </label>
-            <button type="submit" class="button dark">Save Pager thresholds</button>
-            <div id="cfgMsg" class="mono" style="font-size:11px;"></div>
+            <button type="submit" id="savePagerBtn" class="button dark">Save Pager thresholds</button>
+            <div id="cfgMsg" class="mono" aria-live="polite" style="font-size:11px;"></div>
         </form>
     </section>
 
     <section class="story-card" style="padding:24px; gap:14px;">
         <div class="story-badges"><span class="tag accent-tag">SYNCED BOOKMARKS</span></div>
-        <h3>Saved Intelligence</h3>
-        <div id="bookmarksContainer" class="mono" style="font-size:12px; color:var(--muted);">Sign in to view your saved stories across Web and Telegram.</div>
+        <h2 style="font-size:18px; margin:0;">Saved Intelligence</h2>
+        <div id="bookmarksContainer" class="mono" aria-live="polite" style="font-size:12px; color:var(--muted);">Sign in to view your saved stories across Web and Telegram.</div>
     </section>
 
     <section class="story-card" style="padding:24px; gap:14px;">
         <div class="story-badges"><span class="tag accent-tag">CUSTOM WATCHLIST (PRO)</span></div>
-        <h3>Tracked Companies &amp; Tech</h3>
+        <h2 style="font-size:18px; margin:0;">Tracked Companies &amp; Tech</h2>
         <form onsubmit="addPortalWatchlist(event)" style="display:flex; gap:8px;">
-            <input type="text" id="watchlistInput" style="flex:1; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px;" placeholder="e.g. Nvidia, Anthropic, Rust">
-            <button type="submit" class="button outline" style="min-height:34px; padding:0 12px;">Track</button>
+            <label for="watchlistInput" class="sr-only">Company or topic to track</label>
+            <input type="text" id="watchlistInput" style="flex:1; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px;" placeholder="e.g. Nvidia, Anthropic, Rust" required>
+            <button type="submit" id="addWatchlistBtn" class="button outline" style="min-height:36px; padding:0 12px;">Track</button>
         </form>
-        <div id="watchlistContainer" class="mono" style="font-size:12px; color:var(--muted);">Sign in to manage your custom watchlist.</div>
+        <div id="watchlistContainer" class="mono" aria-live="polite" style="font-size:12px; color:var(--muted);">Sign in to manage your custom watchlist.</div>
         <a href="/api/v1/reports/digest/pdf?scope=watchlist" onclick="return handlePdfClick(event, 'watchlist')" class="button primary" style="margin-top:auto;">Download Watchlist Briefing PDF</a>
     </section>
 
     <section class="story-card" style="padding:24px; gap:14px;">
         <div class="story-badges"><span class="tag accent-tag">PRO RESEARCH PACKETS</span></div>
-        <h3>Institutional Reports &amp; Exports</h3>
+        <h2 style="font-size:18px; margin:0;">PDF Briefings &amp; Exports</h2>
         <div style="display:flex; flex-direction:column; gap:8px;">
             <a href="/api/v1/reports/digest/pdf" onclick="return handlePdfClick(event, 'digest')" class="button outline" style="justify-content:flex-start;">Executive Intelligence Digest PDF</a>
             <a href="/api/v1/reports/dealflow/pdf" onclick="return handlePdfClick(event, 'dealflow')" class="button outline" style="justify-content:flex-start;">Venture &amp; M&amp;A Deal Flow PDF</a>
@@ -66,8 +69,9 @@
             <a href="/api/v1/reports/dealflow/export?format=csv" onclick="return handlePdfClick(event, 'dealflow_csv')" class="button ghost" style="justify-content:flex-start;">Export Deal Flow CSV</a>
         </div>
         <div style="display:flex; gap:8px; margin-top:auto;">
+            <label for="battlecardEntity" class="sr-only">Company name for battlecard PDF</label>
             <input type="text" id="battlecardEntity" value="Nvidia" style="flex:1; border:1px solid var(--line); background:var(--paper); padding:8px 10px; font-size:12px;" placeholder="Company (e.g. Nvidia)">
-            <button type="button" class="button dark" style="min-height:34px; padding:0 12px;" onclick="downloadBattlecardPdf(event)">Battlecard PDF</button>
+            <button type="button" class="button dark" style="min-height:36px; padding:0 12px;" onclick="downloadBattlecardPdf(event)">Battlecard PDF</button>
         </div>
     </section>
 </div>
@@ -96,163 +100,252 @@
         await loadPortalWatchlist();
     };
 
+    async function _safeParseJson(res) {
+        const raw = await res.text();
+        try { return JSON.parse(raw); } catch (_) { return {}; }
+    }
+
     async function requestPortalMagicLink() {
         const email = document.getElementById('loginEmail').value.trim();
-        if (!email) return;
         const statusEl = document.getElementById('portalAuthStatus');
-        const res = await fetch('/api/v1/auth/magic-link', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
-        });
-        const data = await res.json();
-        if (res.ok && data.magic_link) {
-            statusEl.innerHTML = `Magic link ready: <a href="${escapeHtml(data.magic_link)}" class="text-link">Click to sign in</a>`;
-        } else if (res.ok) {
-            statusEl.innerText = `Sign-in link dispatched to ${email}.`;
-        } else {
-            statusEl.innerText = `Error: ${data.detail || 'Unable to send magic link.'}`;
+        const btn = document.getElementById('magicLinkBtn');
+        if (!email) {
+            statusEl.innerText = 'Please enter your subscriber email address.';
+            return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+        statusEl.innerText = 'Sending magic sign-in link...';
+        try {
+            const res = await fetch('/api/v1/auth/magic-link', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email })
+            });
+            const data = await _safeParseJson(res);
+            if (res.ok && data.magic_link) {
+                statusEl.innerHTML = `Magic link ready: <a href="${escapeHtml(data.magic_link)}" class="text-link">Click to sign in</a>`;
+            } else if (res.ok) {
+                statusEl.innerText = `Sign-in link dispatched to ${email}.`;
+            } else {
+                statusEl.innerText = `Error: ${(typeof data.detail === 'string' && data.detail) || `Unable to send magic link (${res.status}).`}`;
+            }
+        } catch (err) {
+            statusEl.innerText = 'Network error while sending magic link.';
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Send magic link'; }
         }
     }
 
     async function loadPortalBookmarks() {
         const box = document.getElementById('bookmarksContainer');
-        const res = await fetch('/api/v1/portal/bookmarks');
-        if (!res.ok) return;
-        const data = await res.json();
-        const items = data.bookmarks || [];
-        box.innerHTML = items.length
-            ? items.map(b => `
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line);">
-                    <a href="/story/${encodeURIComponent(b.id)}" class="text-link">${escapeHtml(b.title)}</a>
-                    <button type="button" class="tag bookmark-remove-btn" data-story-id="${escapeHtml(b.id)}">Remove</button>
-                </div>
-            `).join('')
-            : 'No saved bookmarks yet.';
-        box.querySelectorAll('.bookmark-remove-btn').forEach(btn => {
-            btn.addEventListener('click', () => removePortalBookmark(btn.dataset.storyId || ''));
-        });
+        box.innerText = 'Loading saved stories...';
+        try {
+            const res = await fetch('/api/v1/portal/bookmarks');
+            if (!res.ok) {
+                box.innerText = `Could not load bookmarks (${res.status}).`;
+                return;
+            }
+            const data = await res.json();
+            const items = data.bookmarks || [];
+            box.innerHTML = items.length
+                ? items.map(b => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line);">
+                        <a href="/story/${encodeURIComponent(b.id)}" class="text-link">${escapeHtml(b.title)}</a>
+                        <button type="button" class="tag bookmark-remove-btn" data-story-id="${escapeHtml(b.id)}">Remove</button>
+                    </div>
+                `).join('')
+                : 'No saved bookmarks yet.';
+            box.querySelectorAll('.bookmark-remove-btn').forEach(btn => {
+                btn.addEventListener('click', () => removePortalBookmark(btn.dataset.storyId || '', btn));
+            });
+        } catch (err) {
+            box.innerText = 'Network error loading bookmarks.';
+        }
     }
 
-    async function removePortalBookmark(storyId) {
-        const res = await fetch(`/api/v1/portal/bookmarks/${encodeURIComponent(storyId)}`, { method: 'DELETE' });
-        if (res.ok) await loadPortalBookmarks();
+    async function removePortalBookmark(storyId, btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`/api/v1/portal/bookmarks/${encodeURIComponent(storyId)}`, { method: 'DELETE' });
+            if (res.ok) await loadPortalBookmarks();
+            else document.getElementById('bookmarksContainer').innerText = `Failed to remove bookmark (${res.status}).`;
+        } catch (err) {
+            document.getElementById('bookmarksContainer').innerText = 'Network error removing bookmark.';
+        }
     }
 
     async function loadPortalPager() {
-        const res = await fetch('/api/v1/portal/pager');
-        if (!res.ok) return;
-        const data = await res.json();
-        document.getElementById('cfgDeal').value = data.min_deal_millions || 50;
-        document.getElementById('cfgCvss').value = data.min_cvss || 9.0;
-        document.getElementById('cfgActive').checked = Boolean(data.pager_active);
+        try {
+            const res = await fetch('/api/v1/portal/pager');
+            if (!res.ok) return;
+            const data = await res.json();
+            document.getElementById('cfgDeal').value = data.min_deal_millions || 50;
+            document.getElementById('cfgCvss').value = data.min_cvss || 9.0;
+            document.getElementById('cfgActive').checked = Boolean(data.pager_active);
+        } catch (_) {}
     }
 
     async function savePortalPager(e) {
         e.preventDefault();
         const msg = document.getElementById('cfgMsg');
-        const payload = {
-            min_deal_millions: parseInt(document.getElementById('cfgDeal').value, 10),
-            min_cvss: parseFloat(document.getElementById('cfgCvss').value),
-            pager_active: document.getElementById('cfgActive').checked
-        };
-        const res = await fetch('/api/v1/portal/pager', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        if (res.ok) {
-            msg.innerText = 'Signal Pager thresholds saved.';
-        } else {
-            const data = await res.json();
-            msg.innerText = data.detail || 'Pro subscription required.';
+        const btn = document.getElementById('savePagerBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+        msg.innerText = 'Saving Signal Pager thresholds...';
+        try {
+            const payload = {
+                min_deal_millions: parseInt(document.getElementById('cfgDeal').value, 10),
+                min_cvss: parseFloat(document.getElementById('cfgCvss').value),
+                pager_active: document.getElementById('cfgActive').checked
+            };
+            const res = await fetch('/api/v1/portal/pager', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                msg.innerText = 'Signal Pager thresholds saved.';
+            } else {
+                const data = await _safeParseJson(res);
+                msg.innerText = (typeof data.detail === 'string' && data.detail) || `Pro subscription required (${res.status}).`;
+            }
+        } catch (err) {
+            msg.innerText = 'Network error saving thresholds.';
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Save Pager thresholds'; }
         }
     }
 
     async function fetchPersonalApiKey(rotate = false) {
         const msg = document.getElementById('portalActionMsg');
-        const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rotate }) });
-        const data = await res.json();
-        if (res.ok && data.api_key) {
-            msg.innerHTML = `Pro API key (copy now — shown once): <code>${escapeHtml(data.api_key)}</code>`;
-        } else if (res.ok && data.already_provisioned) {
-            msg.innerHTML = `Key active (<code>${escapeHtml(data.key_prefix || 'hashed')}...</code>). <button type="button" class="text-link" onclick="fetchPersonalApiKey(true)">Rotate key</button>`;
-        } else {
-            msg.innerHTML = escapeHtml(data.detail || 'Pro subscription required for personal API keys.');
+        msg.innerText = 'Checking API key...';
+        try {
+            const res = await fetch('/api/v1/portal/api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rotate }) });
+            const data = await _safeParseJson(res);
+            if (res.ok && data.api_key) {
+                msg.innerHTML = `Pro API key (copy now — shown once): <code>${escapeHtml(data.api_key)}</code>`;
+            } else if (res.ok && data.already_provisioned) {
+                msg.innerHTML = `Key active (<code>${escapeHtml(data.key_prefix || 'hashed')}...</code>). <button type="button" class="text-link" onclick="fetchPersonalApiKey(true)">Rotate key</button>`;
+            } else {
+                msg.innerHTML = escapeHtml((typeof data.detail === 'string' && data.detail) || 'Pro subscription required for personal API keys.');
+            }
+        } catch (err) {
+            msg.innerText = 'Network error retrieving API key.';
         }
     }
 
     async function generateTelegramCode() {
         const msg = document.getElementById('portalActionMsg');
-        const res = await fetch('/api/v1/portal/telegram-link-code', { method: 'POST' });
-        const data = await res.json();
-        msg.innerHTML = (res.ok && data.instruction)
-            ? `Send in Telegram bot: <code>${escapeHtml(data.instruction)}</code>`
-            : escapeHtml(data.detail || 'Pro subscription required to link Telegram.');
+        msg.innerText = 'Generating Telegram link code...';
+        try {
+            const res = await fetch('/api/v1/portal/telegram-link-code', { method: 'POST' });
+            const data = await _safeParseJson(res);
+            msg.innerHTML = (res.ok && data.instruction)
+                ? `Send in Telegram bot: <code>${escapeHtml(data.instruction)}</code>`
+                : escapeHtml((typeof data.detail === 'string' && data.detail) || 'Pro subscription required to link Telegram.');
+        } catch (err) {
+            msg.innerText = 'Network error generating Telegram code.';
+        }
     }
 
     async function openBillingPortal() {
         const msg = document.getElementById('portalActionMsg');
-        const res = await fetch('/api/v1/billing/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        const data = await res.json();
-        if (res.ok && data.portal_url) {
-            window.location.href = data.portal_url;
-        } else {
-            msg.innerText = data.message || data.detail || 'Billing portal unavailable in sandbox mode.';
+        msg.innerText = 'Opening billing portal...';
+        try {
+            const res = await fetch('/api/v1/billing/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const data = await _safeParseJson(res);
+            if (res.ok && data.portal_url) {
+                window.location.href = data.portal_url;
+            } else {
+                msg.innerText = (typeof data.message === 'string' && data.message) || (typeof data.detail === 'string' && data.detail) || 'Billing portal unavailable in sandbox mode.';
+            }
+        } catch (err) {
+            msg.innerText = 'Network error opening billing portal.';
         }
     }
 
     async function logoutSubscriber() {
-        await fetch('/api/v1/auth/logout', { method: 'POST' });
+        try {
+            await fetch('/api/v1/auth/logout', { method: 'POST' });
+        } catch (_) {}
         window.location.reload();
     }
 
     async function loadPortalWatchlist() {
         const box = document.getElementById('watchlistContainer');
-        const res = await fetch('/api/v1/portal/watchlist');
-        if (!res.ok) return;
-        const data = await res.json();
-        const items = data.keywords || [];
-        box.innerHTML = items.length
-            ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">` + items.map(it =>
-                `<span class="tag" style="display:inline-flex; align-items:center; gap:6px;">${escapeHtml(it.keyword)} <button type="button" class="watchlist-remove-btn" data-keyword="${escapeHtml(it.keyword)}" aria-label="Remove" style="font-weight:700;">x</button></span>`
-              ).join('') + `</div>`
-            : 'No tracked keywords yet. Add a company or stack above.';
-        box.querySelectorAll('.watchlist-remove-btn').forEach(btn => {
-            btn.addEventListener('click', () => removePortalWatchlist(btn.dataset.keyword || ''));
-        });
+        box.innerText = 'Loading watchlist...';
+        try {
+            const res = await fetch('/api/v1/portal/watchlist');
+            if (!res.ok) {
+                box.innerText = `Could not load watchlist (${res.status}).`;
+                return;
+            }
+            const data = await res.json();
+            const items = data.keywords || [];
+            box.innerHTML = items.length
+                ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">` + items.map(it =>
+                    `<span class="tag" style="display:inline-flex; align-items:center; gap:6px;">${escapeHtml(it.keyword)} <button type="button" class="watchlist-remove-btn" data-keyword="${escapeHtml(it.keyword)}" aria-label="Remove ${escapeHtml(it.keyword)}" style="font-weight:700;">x</button></span>`
+                  ).join('') + `</div>`
+                : 'No tracked keywords yet. Add a company or stack above.';
+            box.querySelectorAll('.watchlist-remove-btn').forEach(btn => {
+                btn.addEventListener('click', () => removePortalWatchlist(btn.dataset.keyword || '', btn));
+            });
+        } catch (err) {
+            box.innerText = 'Network error loading watchlist.';
+        }
     }
 
     async function addPortalWatchlist(e) {
         e.preventDefault();
         const inp = document.getElementById('watchlistInput');
+        const btn = document.getElementById('addWatchlistBtn');
+        const box = document.getElementById('watchlistContainer');
         const kw = (inp.value || '').trim();
         if (!kw) return;
-        const res = await fetch('/api/v1/portal/watchlist', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ keyword: kw })
-        });
-        if (res.status === 401) {
-            document.getElementById('watchlistContainer').innerText = 'Sign in first to save watchlist keywords.';
-            return;
-        }
-        if (res.ok) {
-            inp.value = '';
-            await loadPortalWatchlist();
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+        try {
+            const res = await fetch('/api/v1/portal/watchlist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ keyword: kw })
+            });
+            if (res.status === 401) {
+                box.innerText = 'Sign in first to save watchlist keywords.';
+                return;
+            }
+            if (res.ok) {
+                inp.value = '';
+                await loadPortalWatchlist();
+            } else {
+                const data = await _safeParseJson(res);
+                box.innerText = (typeof data.detail === 'string' && data.detail) || `Failed to save keyword (${res.status}).`;
+            }
+        } catch (err) {
+            box.innerText = 'Network error saving watchlist keyword.';
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Track'; }
         }
     }
 
-    async function removePortalWatchlist(kw) {
-        const res = await fetch(`/api/v1/portal/watchlist/${encodeURIComponent(kw)}`, { method: 'DELETE' });
-        if (res.ok) await loadPortalWatchlist();
+    async function removePortalWatchlist(kw, btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`/api/v1/portal/watchlist/${encodeURIComponent(kw)}`, { method: 'DELETE' });
+            if (res.ok) await loadPortalWatchlist();
+            else document.getElementById('watchlistContainer').innerText = `Failed to remove keyword (${res.status}).`;
+        } catch (err) {
+            document.getElementById('watchlistContainer').innerText = 'Network error removing keyword.';
+        }
     }
 
     function downloadBattlecardPdf(e) {
-        if (!handlePdfClick(e, 'battlecard')) return false;
         const entity = (document.getElementById('battlecardEntity').value || '').trim();
-        if (!entity) return false;
-        window.open(`/api/v1/reports/battlecard/${encodeURIComponent(entity)}/pdf`, '_blank', 'noopener');
+        if (!entity) {
+            document.getElementById('portalActionMsg').innerText = 'Enter a company name for the Battlecard PDF.';
+            return false;
+        }
+        const bcUrl = `/api/v1/reports/battlecard/${encodeURIComponent(entity)}/pdf`;
+        if (!handlePdfClick(e, `battlecard_${entity}`, bcUrl)) return false;
+        window.open(bcUrl, '_blank', 'noopener');
         return true;
     }
 </script>

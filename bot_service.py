@@ -52,7 +52,7 @@ def get_api_base() -> str:
 
 
 TELEGRAM_BOT_TOKEN = get_bot_token()
-TELEGRAM_ADMIN_CHAT_ID = os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHAT_ID", "").strip()
+TELEGRAM_ADMIN_CHAT_ID = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
 API_BASE = get_api_base()
 
 BOT_RUNTIME_STATE: Dict[str, Any] = {
@@ -142,44 +142,52 @@ from platforms.telegram_pro.terminal_features import (
 )
 
 
+_BOT_INIT_DB_PATH: Optional[str] = None
+
+
 def init_bot_db():
     """Initializes user notification preferences, bookmarks, and reactions tables in tech vault."""
+    global _BOT_INIT_DB_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _BOT_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
+        return
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS user_alert_prefs (
-        user_id INTEGER PRIMARY KEY,
-        ai INTEGER DEFAULT 1,
-        cve INTEGER DEFAULT 1,
-        funding INTEGER DEFAULT 1,
-        space INTEGER DEFAULT 1,
-        updated_at TEXT
-    );
-    """)
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS user_bookmarks (
-        user_id INTEGER,
-        story_id TEXT,
-        title TEXT,
-        link TEXT,
-        saved_at TEXT,
-        PRIMARY KEY (user_id, story_id)
-    );
-    """)
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS story_reactions (
-        story_id TEXT,
-        user_id INTEGER,
-        reaction_type TEXT,
-        created_at TEXT,
-        PRIMARY KEY (story_id, user_id, reaction_type)
-    );
-    """)
-    conn.commit()
-    conn.close()
-
-
-init_bot_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_alert_prefs (
+            user_id INTEGER PRIMARY KEY,
+            ai INTEGER DEFAULT 1,
+            cve INTEGER DEFAULT 1,
+            funding INTEGER DEFAULT 1,
+            space INTEGER DEFAULT 1,
+            updated_at TEXT
+        );
+        """)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_bookmarks (
+            user_id INTEGER,
+            story_id TEXT,
+            title TEXT,
+            link TEXT,
+            saved_at TEXT,
+            PRIMARY KEY (user_id, story_id)
+        );
+        """)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS story_reactions (
+            story_id TEXT,
+            user_id INTEGER,
+            reaction_type TEXT,
+            created_at TEXT,
+            PRIMARY KEY (story_id, user_id, reaction_type)
+        );
+        """)
+        conn.commit()
+        _BOT_INIT_DB_PATH = cur_db
+    finally:
+        conn.close()
 
 
 def send_tg_message(chat_id: Any, text: str, reply_markup: Dict = None) -> bool:
@@ -339,11 +347,7 @@ def get_channels_menu_keyboard() -> Dict[str, Any]:
         ]
     ]
     for key, spec in NICHE_CATALOG.items():
-        link = spec.get("invite_link")
-        if link:
-            buttons.append([{"text": f"[Join {spec.get('title', key)}]", "url": link}])
-        else:
-            buttons.append([{"text": f"[{spec.get('title', key)}]", "callback_data": f"chan_{key}"}])
+        buttons.append([{"text": f"[{spec.get('title', key)}]", "callback_data": f"chan_{key}"}])
     buttons.append([{"text": "[Back to Main Menu]", "callback_data": "menu_main"}])
     return {"inline_keyboard": buttons}
 
@@ -355,6 +359,7 @@ build_channels_menu = get_channels_menu_keyboard
 
 def get_story_reactions(story_id_prefix: str) -> Dict[str, int]:
     """Returns reaction counts for a story."""
+    init_bot_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -371,6 +376,7 @@ def get_story_reactions(story_id_prefix: str) -> Dict[str, int]:
 
 def toggle_story_reaction(story_id_prefix: str, user_id: int, rx_type: str) -> (bool, Dict[str, int]):
     """Toggles a user's reaction for a story and returns updated counts."""
+    init_bot_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT id FROM stories WHERE id LIKE ? LIMIT 1", (f"%{story_id_prefix}%",))
@@ -571,9 +577,11 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
     title = html.escape(story.get("title", ""))
     cat = story.get("sector_label") or story.get("category", "Technology")
     score = story.get("virality_score", 95)
-    link = story.get("link") or "https://t.me/extrovertNerd_news_bot"
+    from platforms.telegram_pro.config import safe_tg_href
+    link = story.get("link") or ""
     publisher = get_clean_publisher_name(story.get("source", ""), link)
-    source = f"<a href='{link}'>{html.escape(publisher)}</a>"
+    safe_lnk = safe_tg_href(link)
+    source = f"<a href='{safe_lnk}'>{html.escape(publisher)}</a>" if safe_lnk else html.escape(publisher)
     summary = story.get("summary", "")
     why = story.get("why_it_matters", "")
 
@@ -683,8 +691,8 @@ def render_briefing_perspective(story: Dict[str, Any], perspective: str = "scan"
             msg += f"<b>WHY IT MATTERS:</b>\n{html.escape(why)}\n\n"
 
     msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
-    if link:
-        msg += f"<a href='{link}'>Read Direct Wire Source</a>\n"
+    if safe_lnk:
+        msg += f"<a href='{safe_lnk}'>Read Direct Wire Source</a>\n"
     msg += "<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 
@@ -796,11 +804,13 @@ def handle_daily_briefing(chat_id: Any):
         sector_label = r.get("sector_label") or r.get("category", "Technology")
         title = html.escape(r["title"])
         score = r["virality_score"]
-        link = r.get("link") or "https://t.me/extrovertNerd_news_bot"
+        from platforms.telegram_pro.config import safe_tg_href
+        link = r.get("link") or ""
         publisher = get_clean_publisher_name(r.get("source", ""), link)
-        source_anchor = f"<a href='{link}'>{html.escape(publisher)}</a>"
+        safe_lnk = safe_tg_href(link)
+        source_anchor = f"<a href='{safe_lnk}'>{html.escape(publisher)}</a>" if safe_lnk else html.escape(publisher)
 
-        msg += f"<b>{tag} [{sector_label.upper()}]</b>\n"
+        msg += f"<b>{tag} [{html.escape(str(sector_label).upper())}]</b>\n"
         msg += f"<b>{title}</b>\n"
         if r.get("summary"):
             clean_summary = r["summary"].rstrip(" .…")
@@ -864,7 +874,7 @@ def handle_audio_briefing(chat_id: Any, story_token: str):
     caption = (
         f"<b>EXTROVERTNERD AUDIO BRIEFING</b>\n\n"
         f"<b>{html.escape(story.get('title', ''))}</b>\n\n"
-        f"<i>Signal: {story.get('virality_score', 95)}/100 | {story.get('category', 'Tech')}</i>\n"
+        f"<i>Signal: {story.get('virality_score', 95)}/100 | {html.escape(str(story.get('category', 'Tech')))}</i>\n"
         f"<i>ExtrovertNerd Audio Intelligence</i>"
     )
 
@@ -950,11 +960,14 @@ def handle_card_preview(chat_id: Any, story_token: str):
     story = dict(row)
     card_path = generate_briefing_card(story)
 
+    from platforms.telegram_pro.config import safe_tg_href
+    safe_wire = safe_tg_href(story.get("link"))
+    wire_line = f"<a href='{safe_wire}'>Source Wire</a>" if safe_wire else "Verified Wire"
     caption = (
         f"<b>EXTROVERTNERD VISUAL INTELLIGENCE CARD</b>\n\n"
         f"<b>{html.escape(story.get('title', ''))}</b>\n\n"
-        f"<i>Signal: {story.get('virality_score', 95)}/100 | {story.get('category', 'Tech')}</i>\n"
-        f"<a href='{story.get('link', '')}'>Source Wire</a>"
+        f"<i>Signal: {story.get('virality_score', 95)}/100 | {html.escape(str(story.get('category', 'Tech')))}</i>\n"
+        f"{wire_line}"
     )
 
     kb = {
@@ -1028,6 +1041,7 @@ def handle_copy_markdown(chat_id: Any, story_token: str):
 
 def handle_bookmark_toggle(user_id: int, story_id_prefix: str) -> bool:
     """Toggles saving a story to the user's bookmarks list."""
+    init_bot_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT id, title, link FROM stories WHERE id LIKE ? LIMIT 1", (f"%{story_id_prefix}%",))
@@ -1057,6 +1071,7 @@ def handle_bookmark_toggle(user_id: int, story_id_prefix: str) -> bool:
 
 def handle_saved_bookmarks(chat_id: Any, user_id: int):
     """Displays the user's saved reading list with direct jump buttons."""
+    init_bot_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -1151,16 +1166,18 @@ def handle_story_arc_detail(chat_id: Any, arc_id: str):
     chapters = arc_data.get("chapters", [])
 
     msg = f"<b>STORY SAGA: {html.escape(meta.get('name', 'Chronicle'))}</b>\n"
-    msg += f"Entity: <b>{meta.get('primary_entity')}</b> | Category: <i>{meta.get('category')}</i>\n"
+    msg += f"Entity: <b>{html.escape(str(meta.get('primary_entity') or 'Tech'))}</b> | Category: <i>{html.escape(str(meta.get('category') or 'Tech'))}</i>\n"
     msg += f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
+    from platforms.telegram_pro.config import safe_tg_href
     for c in chapters:
         msg += f"<b>Chapter {c['chapter']}: {html.escape(c['title'])}</b>\n"
-        msg += f"<i>{c['date']}</i> | Signal: {c['score']}/100\n"
+        msg += f"<i>{html.escape(str(c['date']))}</i> | Signal: {c['score']}/100\n"
         if c.get("metrics"):
-            msg += f" <code>{', '.join(c['metrics'])}</code>\n"
-        if c.get("link"):
-            msg += f"<a href='{c['link']}'>Read Chapter Wire</a>\n"
+            msg += f" <code>{', '.join(html.escape(str(m)) for m in c['metrics'])}</code>\n"
+        c_href = safe_tg_href(c.get("link"))
+        if c_href:
+            msg += f"<a href='{c_href}'>Read Chapter Wire</a>\n"
         msg += "\n"
 
     send_tg_message(chat_id, msg, reply_markup=get_back_button("menu_arcs"))
@@ -1179,6 +1196,7 @@ def handle_funding(chat_id: Any):
     conn.close()
 
     msg = "<b>LATEST VENTURE FUNDING & M&A ROUNDS</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
+    from platforms.telegram_pro.config import safe_tg_href
     if not rows:
         msg += "No recent funding rounds recorded in current cycle.\n"
     else:
@@ -1187,11 +1205,12 @@ def handle_funding(chat_id: Any):
             if r["metrics"]:
                 try:
                     m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
-                    msg += f"    <code>{', '.join(m_list)}</code>\n"
+                    msg += f"    <code>{', '.join(html.escape(str(m)) for m in m_list)}</code>\n"
                 except Exception:
                     pass
-            if r["link"]:
-                msg += f"    <a href='{r['link']}'>Source</a>\n"
+            f_href = safe_tg_href(r["link"])
+            if f_href:
+                msg += f"    <a href='{f_href}'>Source</a>\n"
             msg += "\n"
 
     send_tg_message(chat_id, msg, reply_markup=get_back_button())
@@ -1218,10 +1237,12 @@ def handle_cve(chat_id: Any):
             if r["metrics"]:
                 try:
                     m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
-                    msg += f"    <code>{', '.join(m_list)}</code>\n"
+                    msg += f"    <code>{', '.join(html.escape(str(m)) for m in m_list)}</code>\n"
                 except Exception:
                     pass
-            msg += f"   {html.escape(r['summary'][:110])}...\n\n"
+            cve_href = safe_tg_href(r["link"])
+            src_line = f" | <a href='{cve_href}'>Advisory Source</a>" if cve_href else ""
+            msg += f"   {html.escape(r['summary'][:110])}...{src_line}\n\n"
 
     send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
@@ -1232,7 +1253,7 @@ def handle_velocity(chat_id: Any):
     msg = "<b>PRE-VIRAL MOMENTUM RADAR</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     msg += "Topics exhibiting exponential mention acceleration across developer wires before mainstream media saturation:\n\n"
     for t in trends:
-        msg += f"• <b>{t['keyword']}</b> — {t['status']} (<code>{t['velocity_ratio']}x speedup</code>)\n"
+        msg += f"• <b>{html.escape(str(t['keyword']))}</b> — {html.escape(str(t['status']))} (<code>{t['velocity_ratio']}x speedup</code>)\n"
 
     send_tg_message(chat_id, msg, reply_markup=get_back_button())
 
@@ -1275,19 +1296,21 @@ def handle_search(chat_id: Any, query: str):
 
     msg = f"<b>SEARCH RESULTS FOR:</b> <code>{html.escape(clean_query)}</code>\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
     buttons = []
+    from platforms.telegram_pro.config import safe_tg_href
     for r in rows:
         sid = str(r.get("id", ""))[:12]
         msg += f"<b>{html.escape(r.get('title', ''))}</b>\n"
-        msg += f"   <i>{r.get('category', 'TECH')} | Signal: {r.get('virality_score', 0)}/100</i>\n"
+        msg += f"   <i>{html.escape(str(r.get('category', 'TECH')))} | Signal: {r.get('virality_score', 0)}/100</i>\n"
         if r.get("metrics"):
             try:
                 m_list = json.loads(r["metrics"]) if isinstance(r["metrics"], str) else r["metrics"]
                 if m_list:
-                    msg += f"    <code>{', '.join(m_list[:3])}</code>\n"
+                    msg += f"    <code>{', '.join(html.escape(str(m)) for m in m_list[:3])}</code>\n"
             except Exception:
                 pass
-        if r.get("link"):
-            msg += f"    <a href='{r['link']}'>Read Source</a>\n"
+        sr_href = safe_tg_href(r.get("link"))
+        if sr_href:
+            msg += f"    <a href='{sr_href}'>Read Source</a>\n"
         msg += "\n"
         if sid:
             buttons.append([
@@ -1299,28 +1322,35 @@ def handle_search(chat_id: Any, query: str):
     send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
 
 
-def activate_test_pro(chat_id: Any, first_name: str = "", username: str = "") -> None:
+def activate_test_pro(chat_id: Any, first_name: str = "", username: str = "", user_id: Any = None) -> None:
     """Elevates a user to Pro tier for 365 days and issues VIP channel access for testing."""
-    sub = set_user_subscription(int(chat_id), tier="pro", duration_days=365, username=username)
+    target_uid = user_id if user_id is not None else chat_id
+    sub = set_user_subscription(int(target_uid), tier="pro", duration_days=365, username=username)
     vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
-    invite_link = NICHE_CATALOG["ALL_ACCESS"].get("invite_link", "https://t.me/+iVNY5Qu7BDpjNmQ9")
-    try:
-        res = requests.post(f"{get_api_base()}/createChatInviteLink", json={
-            "chat_id": vip_ch,
-            "name": f"VIP: {(first_name or 'Test')[:15]}",
-            "member_limit": 1
-        }, timeout=8)
-        if res.status_code == 200:
-            invite_link = res.json().get("result", {}).get("invite_link", invite_link)
-    except Exception:
-        pass
+    invite_link = ""
+    if vip_ch:
+        try:
+            res = requests.post(f"{get_api_base()}/createChatInviteLink", json={
+                "chat_id": vip_ch,
+                "name": f"VIP: {(first_name or 'Test')[:15]}",
+                "member_limit": 1
+            }, timeout=8)
+            if res.status_code == 200:
+                invite_link = str(res.json().get("result", {}).get("invite_link") or "")
+        except Exception:
+            pass
 
     clean_name = html.escape(first_name or "Nerd")
+    invite_line = (
+        f"Single-use VIP Master Channel Invite:\n<a href='{html.escape(invite_link, quote=True)}'>Join Private VIP Master Channel</a>\n\n"
+        if invite_link and invite_link.startswith(("http://", "https://"))
+        else "VIP channel invite will be issued via /status once bot channel credentials are linked.\n\n"
+    )
     pro_card = (
         f"<b>[EXTROVERTNERD PRO ACTIVATED]</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"Welcome, <b>{clean_name}</b>.\n"
-        f"Your terminal account (ID: <code>{chat_id}</code>) is now elevated to <b>PRO / VIP</b> (365 days).\n\n"
+        f"Your terminal account (ID: <code>{target_uid}</code>) is now elevated to <b>PRO / VIP</b> (365 days).\n\n"
         f"<b>UNLOCKED PRO CAPABILITIES FOR TESTING:</b>\n"
         f"• <b>Bespoke Signal Pager:</b> Enabled (/pager)\n"
         f"• <b>Executive PDF Memorandums:</b> Unlimited (/pdf)\n"
@@ -1329,8 +1359,7 @@ def activate_test_pro(chat_id: Any, first_name: str = "", username: str = "") ->
         f"• <b>Cross-Story Research Briefs:</b> Unlocked (/brief_me)\n"
         f"• <b>Competitor Battlecards:</b> Unlocked (/battlecard)\n"
         f"• <b>Personalized Audio Briefing:</b> Unlocked (/my_briefing)\n\n"
-        f"Single-use VIP Master Channel Invite:\n"
-        f"<a href='{invite_link}'>Join Private VIP Master Channel</a>\n\n"
+        f"{invite_line}"
         f"<i>ExtrovertNerd Institutional Access Granted</i>"
     )
     kb = {
@@ -1347,21 +1376,22 @@ def activate_test_pro(chat_id: Any, first_name: str = "", username: str = "") ->
     send_tg_message(chat_id, pro_card, reply_markup=kb)
 
 
-def handle_account_status(chat_id: Any):
+def handle_account_status(chat_id: Any, user_id: Any = None):
     """Displays subscriber tier, daily /ask quota, pager status, and Stripe web-sync instructions."""
-    sub = get_user_subscription(chat_id)
+    uid = user_id if user_id is not None else chat_id
+    sub = get_user_subscription(uid)
     tier = str(sub.get("tier", "free")).upper()
     is_pro = bool(sub.get("is_pro", False))
     used = int(sub.get("queries_used_today", 0))
     quota_str = "Unlimited" if is_pro else f"{max(0, FREE_DAILY_QUERY_LIMIT - used)}/{FREE_DAILY_QUERY_LIMIT} remaining today"
-    exp = sub.get("expires_at") or "N/A (Free Tier)"
-    watch_kws = list_watch_keywords(chat_id)
+    exp = html.escape(str(sub.get("expires_at") or "N/A (Free Tier)"))
+    watch_kws = [html.escape(str(k)) for k in list_watch_keywords(uid)]
 
     msg = (
         f"<b>[EXTROVERTNERD SUBSCRIBER ACCOUNT]</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"<b>Telegram User ID:</b> <code>{chat_id}</code>\n"
-        f"<b>Active Tier:</b> <b>{tier}</b>\n"
+        f"<b>Telegram User ID:</b> <code>{uid}</code>\n"
+        f"<b>Active Tier:</b> <b>{html.escape(tier)}</b>\n"
         f"<b>Expires At:</b> <code>{exp}</code>\n"
         f"<b>Daily /ask Quota:</b> {quota_str}\n"
         f"<b>Watchlist Keywords:</b> {', '.join(watch_kws) if watch_kws else 'None'}\n\n"
@@ -1389,7 +1419,7 @@ def handle_account_status(chat_id: Any):
             [{"text": "[Upgrade to Pro / VIP (Stars)]", "callback_data": "buy_vip"}],
             [{"text": "[Top Stories Deck]", "callback_data": "page_top_0_scan"}, {"text": "[Back to Main Menu]", "callback_data": "menu_main"}]
         ]
-        if is_telegram_admin(chat_id):
+        if is_telegram_admin(uid):
             buttons.insert(0, [{"text": "[Activate Pro Test Mode]", "callback_data": "test_activate_pro"}])
 
     send_tg_message(chat_id, msg, reply_markup={"inline_keyboard": buttons})
@@ -1399,18 +1429,20 @@ def is_telegram_admin(user_id: int) -> bool:
     """Strictly verifies if a Telegram user_id is in TELEGRAM_ADMIN_IDS or matches TELEGRAM_ADMIN_CHAT_ID."""
     raw_ids = os.getenv("TELEGRAM_ADMIN_IDS", "").strip()
     allowed = {x.strip() for x in raw_ids.split(",") if x.strip()}
-    if TELEGRAM_ADMIN_CHAT_ID:
-        allowed.add(str(TELEGRAM_ADMIN_CHAT_ID).strip())
+    admin_chat_id = (os.getenv("TELEGRAM_ADMIN_CHAT_ID") or TELEGRAM_ADMIN_CHAT_ID or "").strip()
+    if admin_chat_id:
+        allowed.add(admin_chat_id)
     return bool(allowed and str(user_id) in allowed)
 
 
-def handle_link_email(chat_id: Any, email: str, link_code: str = ""):
+def handle_link_email(chat_id: Any, email: str, link_code: str = "", user_id: Any = None):
     """Links a Telegram account to an active Stripe web subscription using a 1-time verification code."""
-    res = link_telegram_to_email(chat_id, email, link_code=link_code)
+    uid = user_id if user_id is not None else chat_id
+    res = link_telegram_to_email(uid, email, link_code=link_code)
     if res.get("linked"):
         msg = (
             f"<b>[ACCOUNT SYNCED]</b>\n"
-            f"Your Telegram ID <code>{chat_id}</code> is now linked to <code>{html.escape(res['email'])}</code>.\n"
+            f"Your Telegram ID <code>{uid}</code> is now linked to <code>{html.escape(res['email'])}</code>.\n"
             f"<b>Pro Tier Active Until:</b> <code>{res.get('expires_at')}</code>\n\n"
             f"Unlocked: /pager, /pdf, unlimited /ask, and /analyze &lt;sector&gt; month."
         )
@@ -1517,6 +1549,7 @@ def handle_story_deep_dive(chat_id: Any, story_token: str):
 
 
 def get_user_alert_prefs(user_id: int) -> Dict[str, int]:
+    init_bot_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT ai, cve, funding, space FROM user_alert_prefs WHERE user_id = ?", (user_id,))
@@ -1528,6 +1561,7 @@ def get_user_alert_prefs(user_id: int) -> Dict[str, int]:
 
 
 def toggle_user_alert_pref(user_id: int, topic: str) -> Dict[str, int]:
+    init_bot_db()
     prefs = get_user_alert_prefs(user_id)
     if topic in prefs:
         prefs[topic] = 0 if prefs[topic] == 1 else 1
@@ -1590,12 +1624,13 @@ def send_stars_invoice(chat_id: Any, user_id: int, niche_key: str = "ALL_ACCESS"
     try:
         r = requests.post(url, json=payload, timeout=10)
         if r.status_code != 200:
+            pricing_url = os.getenv("PUBLIC_PORTAL_URL", "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/") + "/pricing"
             fallback_msg = (
                 "<b>[EXTROVERTNERD PRO SUBSCRIPTION]</b>\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Price: <b>$29.00 USD / month</b> (500 Telegram Stars)\n\n"
-                "To complete your subscription, access the channel or checkout directly below:\n\n"
-                f"<a href='{spec.get('invite_link', '')}'>Open ExtrovertNerd Terminal</a>"
+                "Stars checkout is temporarily unavailable here. Complete your subscription safely on the portal:\n\n"
+                f"<a href='{html.escape(pricing_url, quote=True)}'>Open ExtrovertNerd Pricing &amp; Portal</a>"
             )
             send_tg_message(chat_id, fallback_msg, reply_markup=get_back_button())
     except Exception as e:
@@ -1617,8 +1652,8 @@ def handle_support_info(chat_id: Any):
 
 
 def handle_support_forward(sender_chat_id: Any, user_name: str, username: str, query_text: str):
-    """Forwards a user's inquiry directly to the Admin / VIP channel."""
-    clean_user = f"@{username}" if username else f"User {user_name}"
+    """Forwards a user's inquiry directly to the configured Admin support chat."""
+    clean_user = f"@{html.escape(username)}" if username else f"User {html.escape(str(user_name or ''))}"
     admin_alert = (
         f"<b>NEW SUPPORT INQUIRY RECEIVED</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -1627,8 +1662,9 @@ def handle_support_forward(sender_chat_id: Any, user_name: str, username: str, q
         f"<b>Message:</b>\n{html.escape(query_text)}\n\n"
         f"<i>Reply to user with ID {sender_chat_id} directly.</i>"
     )
-    if TELEGRAM_ADMIN_CHAT_ID:
-        send_tg_message(TELEGRAM_ADMIN_CHAT_ID, admin_alert)
+    admin_target = (os.getenv("TELEGRAM_ADMIN_CHAT_ID") or TELEGRAM_ADMIN_CHAT_ID or "").strip()
+    if admin_target:
+        send_tg_message(admin_target, admin_alert)
 
     ack_msg = (
         "<b>Message Received!</b>\n\n"
@@ -1694,17 +1730,20 @@ def handle_inline_query(inline_query_id: str, query: str):
     rows = cur.fetchall()
     conn.close()
 
+    from platforms.telegram_pro.config import safe_tg_href
     results = []
     for r in rows:
         title = r["title"]
         summary = r["summary"] or ""
-        link = r["link"] or "https://t.me/extrovertNerd_news_bot"
+        link = r["link"] or ""
         sid = r["id"]
+        in_href = safe_tg_href(link)
+        src_line = f"<a href='{in_href}'>Read Full Source</a>\n\n" if in_href else ""
 
         card_text = (
             f"<b>{html.escape(title)}</b>\n\n"
             f"{html.escape(summary)}\n\n"
-            f"<a href='{link}'>Read Full Source</a>\n\n"
+            f"{src_line}"
             f"<i>Shared via @extrovertNerd_news_bot</i>"
         )
 
@@ -1848,7 +1887,12 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         elif cb_data == "menu_saved":
             handle_saved_bookmarks(sender_id, sender_id)
         elif cb_data == "download_pdf":
-            handle_download_pdf(sender_id)
+            access = check_feature_access(sender_id, "pdf")
+            if not access["granted"]:
+                paywall_text = format_paywall_card("Executive PDF Dossier", sender_id)
+                send_tg_message(sender_id, paywall_text, reply_markup=build_paywall_keyboard(sender_id))
+            else:
+                handle_download_pdf(sender_id)
         elif cb_data == "menu_top10":
             handle_top10(sender_id)
         elif cb_data == "menu_arcs":
@@ -1964,6 +2008,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         chat_id = msg["chat"]["id"]
         text = msg.get("text", "").strip()
         user = msg.get("from", {})
+        sender_uid = user.get("id", chat_id)
         user_first = user.get("first_name", "Nerd")
         username = user.get("username", "")
 
@@ -1971,20 +2016,27 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         if "successful_payment" in msg:
             pay = msg["successful_payment"]
             vip_ch = NICHE_CATALOG["ALL_ACCESS"]["channel_id"]
-            invite_link = NICHE_CATALOG["ALL_ACCESS"].get("invite_link", "https://t.me/+iVNY5Qu7BDpjNmQ9")
-            try:
-                res = requests.post(f"{get_api_base()}/createChatInviteLink", json={
-                    "chat_id": vip_ch,
-                    "name": f"VIP: {user_first[:15]}",
-                    "member_limit": 1
-                }, timeout=8)
-                if res.status_code == 200:
-                    invite_link = res.json().get("result", {}).get("invite_link", invite_link)
-            except Exception:
-                pass
+            invite_link = ""
+            if vip_ch:
+                try:
+                    res = requests.post(f"{get_api_base()}/createChatInviteLink", json={
+                        "chat_id": vip_ch,
+                        "name": f"VIP: {user_first[:15]}",
+                        "member_limit": 1
+                    }, timeout=8)
+                    if res.status_code == 200:
+                        invite_link = str(res.json().get("result", {}).get("invite_link") or "")
+                except Exception:
+                    pass
 
-            set_user_subscription(chat_id, tier="pro", duration_days=30, payment_id=pay.get("telegram_payment_charge_id", ""), username=username)
+            set_user_subscription(int(sender_uid), tier="pro", duration_days=30, payment_id=pay.get("telegram_payment_charge_id", ""), username=username)
 
+            invite_block = (
+                f"Your single-use invite link to the private VIP Master Channel:\n"
+                f"<a href='{html.escape(invite_link, quote=True)}'>Join Private VIP Master Channel</a>\n\n"
+                if invite_link and invite_link.startswith(("http://", "https://"))
+                else "Run /status or message @extrovertnerd support if you need your channel invite link.\n\n"
+            )
             congrats = (
                 f"<b>[PAYMENT CONFIRMED: {pay['total_amount']} STARS]</b>\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -1993,9 +2045,8 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 f"• <b>Bespoke Signal Pager:</b> Enabled (/pager)\n"
                 f"• <b>Executive PDF Memorandums:</b> Unlimited (/pdf)\n"
                 f"• <b>Intelligence Interrogation:</b> Unlimited (/ask)\n"
-                f"• <b>30-Day VC Flows & Multiples:</b> Unlocked (/analyze)\n\n"
-                f"Your single-use invite link to the private VIP Master Channel:\n"
-                f"<a href='{invite_link}'>Join Private VIP Master Channel</a>\n\n"
+                f"• <b>30-Day VC Flows &amp; Multiples:</b> Unlocked (/analyze)\n\n"
+                f"{invite_block}"
                 f"<i>ExtrovertNerd Institutional Access Granted</i>"
             )
             send_tg_message(chat_id, congrats)
@@ -2007,7 +2058,10 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             handle_start(chat_id, user_first, payload_arg=arg)
         elif text.startswith("/today") or text.startswith("/pulse") or text.startswith("/briefing") or text.startswith("/morning_pulse"):
             handle_daily_briefing(chat_id)
-        elif text.startswith("/dispatch") or text.startswith("/broadcast"):
+        elif text.startswith("/dispatch"):
+            if not is_telegram_admin(sender_uid):
+                send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
+                return
             send_tg_message(chat_id, "<b>[TRIGGERING BROADCAST DISPATCH]</b>\n<i>Compiling verified milestones, audio podcast, and PDF dossier for the channel...</i>")
             try:
                 from autonomous_engine import check_and_dispatch_scheduled_editions
@@ -2018,7 +2072,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         elif text.startswith("/voice") or text.startswith("/podcast"):
             handle_voice_podcast(chat_id)
         elif text.startswith("/saved") or text.startswith("/bookmarks"):
-            handle_saved_bookmarks(chat_id, user.get("id", chat_id))
+            handle_saved_bookmarks(chat_id, sender_uid)
         elif text.startswith("/top"):
             handle_paged_top(chat_id, page=0, perspective="scan")
         elif text.startswith("/analyze"):
@@ -2026,10 +2080,10 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             topic = parts[1] if len(parts) > 1 else "startups"
             timeframe = parts[2] if len(parts) > 2 else "day"
             if timeframe == "month":
-                access = check_feature_access(chat_id, "month_analysis")
+                access = check_feature_access(sender_uid, "month_analysis")
                 if not access["granted"]:
-                    paywall_text = format_paywall_card("30-Day Macro Sector & VC Flow Analysis", chat_id)
-                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+                    paywall_text = format_paywall_card("30-Day Macro Sector & VC Flow Analysis", sender_uid)
+                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(sender_uid))
                     return
             handle_on_demand_analysis(chat_id, topic, timeframe=timeframe)
         elif text.startswith("/pdf"):
@@ -2037,10 +2091,10 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             if len(parts) > 1 and parts[1].strip():
                 handle_story_pdf_delivery(chat_id, parts[1].strip())
             else:
-                access = check_feature_access(chat_id, "pdf")
+                access = check_feature_access(sender_uid, "pdf")
                 if not access["granted"]:
-                    paywall_text = format_paywall_card("Executive PDF Dossier", chat_id)
-                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+                    paywall_text = format_paywall_card("Executive PDF Dossier", sender_uid)
+                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(sender_uid))
                 else:
                     handle_download_pdf(chat_id)
         elif text.startswith("/dossier"):
@@ -2048,23 +2102,23 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             sid_token = parts[1].strip() if len(parts) > 1 else ""
             handle_story_pdf_delivery(chat_id, sid_token)
         elif text.startswith("/pager") or text.startswith("/filters"):
-            access = check_feature_access(chat_id, "pager")
+            access = check_feature_access(sender_uid, "pager")
             if not access["granted"]:
-                paywall_text = format_paywall_card("Bespoke Signal Pager", chat_id)
-                send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+                paywall_text = format_paywall_card("Bespoke Signal Pager", sender_uid)
+                send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(sender_uid))
             else:
-                p_menu = format_pager_menu(chat_id)
-                send_tg_message(chat_id, p_menu, reply_markup=build_pager_keyboard(chat_id))
+                p_menu = format_pager_menu(sender_uid)
+                send_tg_message(chat_id, p_menu, reply_markup=build_pager_keyboard(sender_uid))
         elif text.startswith("/ask"):
             q = text[4:].strip()
             if q:
-                access = check_feature_access(chat_id, "ask")
+                access = check_feature_access(sender_uid, "ask")
                 if not access["granted"]:
-                    paywall_text = format_paywall_card(f"Unlimited Interrogation ({access['reason']})", chat_id)
-                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+                    paywall_text = format_paywall_card(f"Unlimited Interrogation ({access['reason']})", sender_uid)
+                    send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(sender_uid))
                 else:
                     if access["tier"] == "free":
-                        increment_user_query_count(chat_id)
+                        increment_user_query_count(sender_uid)
                     story_obj = get_story_by_id(q)
                     if story_obj:
                         menu_text = format_interrogation_menu(story_obj)
@@ -2081,7 +2135,7 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
             else:
                 handle_arcs(chat_id)
         elif text.startswith("/grant"):
-            if not is_telegram_admin(user.get("id", chat_id)):
+            if not is_telegram_admin(sender_uid):
                 send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required.")
                 return
             parts = text.split()
@@ -2089,55 +2143,55 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 target_u = int(parts[1])
                 t_tier = parts[2] if len(parts) > 2 else "pro"
                 set_user_subscription(target_u, tier=t_tier, duration_days=30)
-                send_tg_message(chat_id, f"<b>[ACCESS GRANTED]</b> User <code>{target_u}</code> elevated to <b>{t_tier.upper()}</b> (30 days).")
+                send_tg_message(chat_id, f"<b>[ACCESS GRANTED]</b> User <code>{target_u}</code> elevated to <b>{html.escape(t_tier.upper())}</b> (30 days).")
             else:
                 send_tg_message(chat_id, "Usage: <code>/grant &lt;user_id&gt; [pro|vip]</code>")
         elif text.startswith("/test_pro") or text.startswith("/claim_pro") or text.startswith("/pro_me"):
-            if not is_telegram_admin(user.get("id", chat_id)):
+            if not is_telegram_admin(sender_uid):
                 send_tg_message(chat_id, "<b>[ACCESS DENIED]</b> Admin privileges required. Use /upgrade for Pro access.")
                 return
-            activate_test_pro(chat_id, user_first, username)
+            activate_test_pro(chat_id, user_first, username, user_id=sender_uid)
         elif text.startswith("/upgrade") or text.startswith("/pro"):
-            paywall_text = format_paywall_card("ExtrovertNerd Pro Intelligence Membership", chat_id)
-            send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(chat_id))
+            paywall_text = format_paywall_card("ExtrovertNerd Pro Intelligence Membership", sender_uid)
+            send_tg_message(chat_id, paywall_text, reply_markup=build_paywall_keyboard(sender_uid))
         elif text.startswith("/help"):
             handle_help_menu(chat_id)
         elif text.startswith("/account") or text.startswith("/status"):
-            handle_account_status(chat_id)
+            handle_account_status(chat_id, user_id=sender_uid)
         elif text.startswith("/link_email"):
             parts = text.split(maxsplit=2)
             if len(parts) < 3:
                 send_tg_message(chat_id, "Usage: <code>/link_email your@email.com CODE</code>\nGenerate your 6-char code from the Web Portal.")
             else:
-                handle_link_email(chat_id, parts[1], parts[2])
+                handle_link_email(chat_id, parts[1], parts[2], user_id=sender_uid)
         elif text.startswith("/watchlist"):
-            kws = list_watch_keywords(chat_id)
+            kws = [html.escape(str(k)) for k in list_watch_keywords(sender_uid)]
             send_tg_message(chat_id, f"<b>[ACTIVE WATCHLIST]</b>\n{', '.join(kws) if kws else 'No keywords configured. Use /watch &lt;keyword&gt;.'}", reply_markup=get_back_button())
         elif text.startswith("/watch"):
-            access = check_feature_access(chat_id, "pager")
+            access = check_feature_access(sender_uid, "pager")
             if not access["granted"]:
-                send_tg_message(chat_id, format_paywall_card("Entity Watchlist Alerts", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                send_tg_message(chat_id, format_paywall_card("Entity Watchlist Alerts", sender_uid), reply_markup=build_paywall_keyboard(sender_uid))
             else:
                 kw = text[6:].strip()
-                if add_watch_keyword(chat_id, kw):
+                if add_watch_keyword(sender_uid, kw):
                     send_tg_message(chat_id, f"<b>[WATCHLIST UPDATED]</b> Added <code>{html.escape(kw.lower())}</code>.")
                 else:
                     send_tg_message(chat_id, "Usage: <code>/watch &lt;company or topic&gt;</code>")
         elif text.startswith("/unwatch"):
             kw = text[8:].strip()
-            if kw and remove_watch_keyword(chat_id, kw):
+            if kw and remove_watch_keyword(sender_uid, kw):
                 send_tg_message(chat_id, f"<b>[WATCHLIST UPDATED]</b> Removed <code>{html.escape(kw.lower())}</code>.")
             else:
                 send_tg_message(chat_id, "Keyword not found in your watchlist.")
         elif text.startswith("/role"):
             arg = text[5:].strip().lower()
             if not arg:
-                cur_role = get_user_role(chat_id)
-                send_tg_message(chat_id, f"<b>[ROLE LENS]</b> Current: <code>{cur_role}</code>\nUsage: <code>/role engineer|founder|investor|general</code>")
+                cur_role = get_user_role(sender_uid)
+                send_tg_message(chat_id, f"<b>[ROLE LENS]</b> Current: <code>{html.escape(cur_role)}</code>\nUsage: <code>/role engineer|founder|investor|general</code>")
             else:
                 try:
-                    saved_r = set_user_role(chat_id, arg)
-                    send_tg_message(chat_id, f"<b>[ROLE LENS UPDATED]</b> Active lens: <code>{saved_r.upper()}</code>.")
+                    saved_r = set_user_role(sender_uid, arg)
+                    send_tg_message(chat_id, f"<b>[ROLE LENS UPDATED]</b> Active lens: <code>{html.escape(saved_r.upper())}</code>.")
                 except ValueError as ve:
                     send_tg_message(chat_id, f"<b>[ROLE NOTICE]</b> {html.escape(str(ve))}")
         elif text.startswith("/contrarian"):
@@ -2145,12 +2199,12 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
         elif text.startswith("/recap"):
             send_tg_message(chat_id, format_weekly_recap(limit=3), reply_markup=get_back_button())
         elif text.startswith("/my_briefing"):
-            access = check_feature_access(chat_id, "brief_me")
+            access = check_feature_access(sender_uid, "brief_me")
             if not access["granted"]:
-                send_tg_message(chat_id, format_paywall_card("Personalized Pro Audio Briefing", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                send_tg_message(chat_id, format_paywall_card("Personalized Pro Audio Briefing", sender_uid), reply_markup=build_paywall_keyboard(sender_uid))
             else:
-                p_stories = build_personalized_briefing_stories(chat_id, limit=5)
-                summary_msg = format_personalized_briefing_text(chat_id, p_stories)
+                p_stories = build_personalized_briefing_stories(sender_uid, limit=5)
+                summary_msg = format_personalized_briefing_text(sender_uid, p_stories)
                 send_tg_message(chat_id, summary_msg, reply_markup=get_back_button())
                 try:
                     audio_path = synthesize_daily_briefing_audio(p_stories)
@@ -2159,9 +2213,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 except Exception:
                     pass
         elif text.startswith("/brief_me"):
-            access = check_feature_access(chat_id, "brief_me")
+            access = check_feature_access(sender_uid, "brief_me")
             if not access["granted"]:
-                send_tg_message(chat_id, format_paywall_card("Cross-Story Research Brief", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                send_tg_message(chat_id, format_paywall_card("Cross-Story Research Brief", sender_uid), reply_markup=build_paywall_keyboard(sender_uid))
             else:
                 topic_arg = text[9:].strip()
                 if not topic_arg:
@@ -2169,9 +2223,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 else:
                     send_tg_message(chat_id, format_cross_story_brief_tg(topic_arg), reply_markup=get_back_button())
         elif text.startswith("/battlecard"):
-            access = check_feature_access(chat_id, "battlecard")
+            access = check_feature_access(sender_uid, "battlecard")
             if not access["granted"]:
-                send_tg_message(chat_id, format_paywall_card("Competitor Battlecard", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                send_tg_message(chat_id, format_paywall_card("Competitor Battlecard", sender_uid), reply_markup=build_paywall_keyboard(sender_uid))
             else:
                 ent_arg = text[11:].strip()
                 if not ent_arg:
@@ -2179,9 +2233,9 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                 else:
                     send_tg_message(chat_id, format_entity_battlecard_tg(ent_arg), reply_markup=get_back_button())
         elif text.startswith("/team_brief"):
-            access = check_feature_access(chat_id, "team_brief")
+            access = check_feature_access(sender_uid, "team_brief")
             if not access["granted"]:
-                send_tg_message(chat_id, format_paywall_card("Forwardable Team Brief", chat_id), reply_markup=build_paywall_keyboard(chat_id))
+                send_tg_message(chat_id, format_paywall_card("Forwardable Team Brief", sender_uid), reply_markup=build_paywall_keyboard(sender_uid))
             else:
                 sid_arg = text[11:].strip()
                 if not sid_arg:
@@ -2190,10 +2244,20 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
                     tb = format_team_brief(sid_arg)
                     send_tg_message(chat_id, tb or "Story not found for team brief.", reply_markup=get_back_button())
         elif text.startswith("/search"):
-            q = text[7:].strip()
-            handle_search(chat_id, q)
+            now_s = time.time()
+            sb = _TG_SEARCH_HITS.get(str(sender_uid), []) if "_TG_SEARCH_HITS" in globals() else []
+            sb = [t for t in sb if now_s - t < 60]
+            if len(sb) >= 10:
+                send_tg_message(chat_id, "<b>[RATE LIMIT]</b> Search limit reached (10/min). Please wait a moment.")
+            else:
+                sb.append(now_s)
+                if "_TG_SEARCH_HITS" not in globals():
+                    globals()["_TG_SEARCH_HITS"] = {}
+                globals()["_TG_SEARCH_HITS"][str(sender_uid)] = sb
+                q = text[7:].strip()
+                handle_search(chat_id, q)
         elif text.startswith("/alerts"):
-            handle_alerts_menu(chat_id, user.get("id", chat_id))
+            handle_alerts_menu(chat_id, sender_uid)
         elif text.startswith("/arc"):
             handle_arcs(chat_id)
         elif text.startswith("/funding"):
@@ -2229,54 +2293,88 @@ def process_telegram_update(update: Dict[str, Any]) -> None:
 
 
 def run_bot_service():
-    """Continuous polling loop for @extrovertNerd_news_bot."""
+    """Continuous polling loop for @extrovertNerd_news_bot with single-instance lock and exponential backoff."""
+    init_bot_db()
+    from config import DATA_DIR
+    from vault import acquire_process_lock, release_process_lock
+    lock_fh = acquire_process_lock("telegram_bot", lock_dir=DATA_DIR, nonblocking=True)
+    if lock_fh is None:
+        print("[-] Bot service lock already held by another process; exiting to prevent 409 Conflict.")
+        BOT_RUNTIME_STATE["last_error"] = "Skipped duplicate bot poller (lock held)"
+        return
+
     print("\n[OK] ExtrovertNerd Enterprise Bot Service Started!")
     print("   Listening on: @extrovertNerd_news_bot...")
     register_bot_commands()
 
     offset = 0
+    fail_streak = 0
     BOT_RUNTIME_STATE["is_running"] = True
-    while True:
-        try:
-            token = get_bot_token()
-            if not token:
-                time.sleep(3)
-                continue
+    try:
+        while True:
+            try:
+                token = get_bot_token()
+                if not token:
+                    time.sleep(3)
+                    continue
 
-            BOT_RUNTIME_STATE["last_poll_ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            url = f"{get_api_base()}/getUpdates?offset={offset}&timeout=20"
-            resp = requests.get(url, timeout=25)
-            if resp.status_code == 409:
-                BOT_RUNTIME_STATE["last_error"] = "409 Conflict (another poller or webhook active)"
-                print("[-] Bot polling 409 Conflict; backing off 15s...")
-                time.sleep(15)
-                continue
-            if resp.status_code != 200:
-                time.sleep(2)
-                continue
+                BOT_RUNTIME_STATE["last_poll_ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                url = f"{get_api_base()}/getUpdates?offset={offset}&timeout=20"
+                resp = requests.get(url, timeout=25)
+                if resp.status_code == 409:
+                    fail_streak += 1
+                    backoff_s = min(120, 15 * (2 ** min(3, fail_streak - 1)))
+                    BOT_RUNTIME_STATE["last_error"] = f"409 Conflict (another poller or webhook active); backoff {backoff_s}s"
+                    print(f"[-] Bot polling 409 Conflict; backing off {backoff_s}s...")
+                    if fail_streak == 4:
+                        try:
+                            from autonomous_engine import notify_admin_failure
+                            notify_admin_failure("Telegram bot hit 4 consecutive 409 Conflict polling errors.")
+                        except Exception:
+                            pass
+                    time.sleep(backoff_s)
+                    continue
+                if resp.status_code != 200:
+                    fail_streak += 1
+                    time.sleep(min(60, 2 ** min(5, fail_streak)))
+                    continue
 
-            data = resp.json()
-            if not data.get("ok"):
-                time.sleep(2)
-                continue
+                data = resp.json()
+                if not data.get("ok"):
+                    fail_streak += 1
+                    time.sleep(min(60, 2 ** min(5, fail_streak)))
+                    continue
 
-            for update in data.get("result", []):
-                offset = update["update_id"] + 1
-                BOT_RUNTIME_STATE["last_update_id"] = update["update_id"]
-                BOT_RUNTIME_STATE["updates_processed"] += 1
-                try:
-                    process_telegram_update(update)
-                except Exception as ue:
-                    print(f"[-] Bot update dispatch notice: {ue}")
+                fail_streak = 0
+                BOT_RUNTIME_STATE["last_error"] = ""
+                for update in data.get("result", []):
+                    offset = update["update_id"] + 1
+                    BOT_RUNTIME_STATE["last_update_id"] = update["update_id"]
+                    BOT_RUNTIME_STATE["updates_processed"] += 1
+                    try:
+                        process_telegram_update(update)
+                    except Exception as ue:
+                        print(f"[-] Bot update dispatch notice: {ue}")
 
-        except KeyboardInterrupt:
-            print("\n[!] Bot service stopped.")
-            BOT_RUNTIME_STATE["is_running"] = False
-            break
-        except Exception as e:
-            BOT_RUNTIME_STATE["last_error"] = str(e)
-            print(f"[-] Bot polling loop notice: {e}")
-            time.sleep(3)
+            except KeyboardInterrupt:
+                print("\n[!] Bot service stopped.")
+                BOT_RUNTIME_STATE["is_running"] = False
+                break
+            except Exception as e:
+                fail_streak += 1
+                BOT_RUNTIME_STATE["last_error"] = str(e)
+                backoff_s = min(60, 2 ** min(5, fail_streak))
+                print(f"[-] Bot polling loop notice (streak={fail_streak}, sleep={backoff_s}s): {e}")
+                if fail_streak == 5:
+                    try:
+                        from autonomous_engine import notify_admin_failure
+                        notify_admin_failure(f"Telegram bot polling failed 5 consecutive times: {e}")
+                    except Exception:
+                        pass
+                time.sleep(backoff_s)
+    finally:
+        BOT_RUNTIME_STATE["is_running"] = False
+        release_process_lock(lock_fh)
 
 
 if __name__ == "__main__":

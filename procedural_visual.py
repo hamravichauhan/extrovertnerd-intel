@@ -160,8 +160,10 @@ def generate_procedural_backdrop(
     Guarantees that ANY story lacking lead photography (arXiv papers, CVE advisories,
     breaking filings, text threads) renders as an intentional, high-end graphic asset.
     """
+    import re as _re
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    out_path = os.path.join(DOWNLOAD_DIR, f"procedural_{story_id}.jpg")
+    safe_sid = _re.sub(r"[^a-zA-Z0-9_-]", "", str(story_id or ""))[:48] or "card"
+    out_path = os.path.join(DOWNLOAD_DIR, f"procedural_{safe_sid}.jpg")
     if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
         return out_path
 

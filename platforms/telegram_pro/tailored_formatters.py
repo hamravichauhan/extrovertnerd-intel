@@ -249,9 +249,11 @@ def format_tailored_alert(story: Dict[str, Any], channel_key: str = "ALL_ACCESS"
         msg += f"<blockquote><b>{profile['section_3_title']}:</b> {section_3_body}</blockquote>\n\n"
 
     # Source Wire & ExtrovertNerd Footer (no literal &nbsp;)
+    from platforms.telegram_pro.config import safe_tg_href
     msg += f"Source: {html.escape(covered_by)}"
-    if link:
-        msg += f" | <a href='{link}'>Direct Wire</a>"
+    safe_lnk = safe_tg_href(link)
+    if safe_lnk:
+        msg += f" | <a href='{safe_lnk}'>Direct Wire</a>"
     msg += "\n<i>ExtrovertNerd Tech Intelligence</i>"
     return msg
 

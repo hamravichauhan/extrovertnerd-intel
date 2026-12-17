@@ -20,6 +20,7 @@ from vault import get_db_connection
 
 FREE_DAILY_QUERY_LIMIT = 3
 PRO_STARS_PRICE = 500  # 500 Telegram Stars (~$29/mo)
+_SUB_INIT_DB_PATH: Optional[str] = None
 
 
 def _ensure_stripe_events_table(conn) -> None:
@@ -56,39 +57,45 @@ def _ensure_link_tables(conn) -> None:
 
 
 def init_subscription_db():
-    """Initializes user subscriptions and quota tracking in tech vault."""
+    """Initializes user subscriptions and quota tracking in tech vault (cached once per DB path)."""
+    global _SUB_INIT_DB_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _SUB_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
+        return
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS user_subscriptions (
-        user_id INTEGER PRIMARY KEY,
-        username TEXT,
-        tier TEXT DEFAULT 'free',
-        status TEXT DEFAULT 'active',
-        stars_invoice_id TEXT,
-        stripe_customer_id TEXT,
-        queries_used_today INTEGER DEFAULT 0,
-        last_query_date TEXT,
-        expires_at TEXT,
-        created_at TEXT,
-        acquisition_source TEXT DEFAULT 'direct'
-    );
-    """)
     try:
-        cur.execute("ALTER TABLE user_subscriptions ADD COLUMN acquisition_source TEXT DEFAULT 'direct';")
-    except sqlite3.OperationalError:
-        pass
-    _ensure_link_tables(conn)
-    _ensure_stripe_events_table(conn)
-    conn.commit()
-    conn.close()
-
-
-init_subscription_db()
+        cur = conn.cursor()
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_subscriptions (
+            user_id INTEGER PRIMARY KEY,
+            username TEXT,
+            tier TEXT DEFAULT 'free',
+            status TEXT DEFAULT 'active',
+            stars_invoice_id TEXT,
+            stripe_customer_id TEXT,
+            queries_used_today INTEGER DEFAULT 0,
+            last_query_date TEXT,
+            expires_at TEXT,
+            created_at TEXT,
+            acquisition_source TEXT DEFAULT 'direct'
+        );
+        """)
+        try:
+            cur.execute("ALTER TABLE user_subscriptions ADD COLUMN acquisition_source TEXT DEFAULT 'direct';")
+        except sqlite3.OperationalError:
+            pass
+        _ensure_link_tables(conn)
+        _ensure_stripe_events_table(conn)
+        conn.commit()
+        _SUB_INIT_DB_PATH = cur_db
+    finally:
+        conn.close()
 
 
 def get_user_subscription(user_id: int) -> Dict[str, Any]:
     """Retrieves current subscription status and daily usage quota."""
+    init_subscription_db()
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -162,6 +169,7 @@ def set_user_subscription(
     username: str = ""
 ) -> Dict[str, Any]:
     """Elevates user to paid tier and provisions expiration date."""
+    init_subscription_db()
     conn = get_db_connection()
     cur = conn.cursor()
 
@@ -320,10 +328,35 @@ def revoke_stripe_subscription(
         except Exception as exc:
             print(f"[SUBSCRIPTION] Key revocation notice: {exc}")
 
+    # Remove cancelled/refunded real Telegram subscribers from VIP channels
+    tg_kicked = 0
+    tg_uids = {
+        int(r[0]) for r in existing_rows
+        if r and r[0] is not None and 0 < int(r[0]) < 9000000000000
+    }
+    if telegram_user_id and 0 < int(telegram_user_id) < 9000000000000:
+        tg_uids.add(int(telegram_user_id))
+    if tg_uids:
+        try:
+            from platforms.telegram_pro.config import NICHE_CATALOG
+            from platforms.telegram_pro.churn_manager import revoke_channel_access
+            seen_channels = {
+                str(spec.get("channel_id") or "").strip()
+                for spec in NICHE_CATALOG.values()
+                if str(spec.get("channel_id") or "").strip()
+            }
+            for tg_uid in tg_uids:
+                for ch_id in seen_channels:
+                    if revoke_channel_access(ch_id, tg_uid):
+                        tg_kicked += 1
+        except Exception as exc:
+            print(f"[SUBSCRIPTION] Telegram channel revocation notice: {exc}")
+
     return {
         "deactivated": rows_updated > 0 or keys_revoked > 0,
         "rows_updated": rows_updated,
         "keys_revoked": keys_revoked,
+        "tg_channels_revoked": tg_kicked,
         "owners": sorted(owners),
     }
 
@@ -350,7 +383,22 @@ def get_subscription_by_email_or_customer(
         row = cur.fetchone()
     if not row and email:
         clean_email = email.strip().lower()
-        cur.execute("SELECT user_id FROM user_subscriptions WHERE LOWER(username) = ? LIMIT 1", (clean_email,))
+        cur.execute(
+            """
+            SELECT user_id FROM user_subscriptions
+            WHERE LOWER(username) = ?
+            ORDER BY CASE LOWER(COALESCE(tier, 'free'))
+                WHEN 'enterprise' THEN 5
+                WHEN 'admin' THEN 5
+                WHEN 'ultra' THEN 4
+                WHEN 'vip' THEN 4
+                WHEN 'pro' THEN 3
+                ELSE 1
+            END DESC, user_id DESC
+            LIMIT 1
+            """,
+            (clean_email,),
+        )
         row = cur.fetchone()
     conn.close()
     if row:
@@ -529,8 +577,15 @@ def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "
             "reason": f"No active Pro subscription found for {clean_email}."
         }
 
-    # Mark code as used, clear attempt counters & enforce 1-to-1 Telegram binding
-    conn.execute("UPDATE telegram_link_codes SET used = 1, expires_at = 0 WHERE code = ?", (code_hash,))
+    # Atomically claim code (single-use race guard), clear attempt counters & enforce 1-to-1 Telegram binding
+    upd = conn.execute(
+        "UPDATE telegram_link_codes SET used = 1, expires_at = 0 WHERE code = ? AND COALESCE(used, 0) = 0",
+        (code_hash,),
+    )
+    if (upd.rowcount or 0) != 1:
+        conn.rollback()
+        conn.close()
+        return {"linked": False, "is_pro": False, "reason": "Invalid, expired, or already-used verification code."}
     for bkt in buckets:
         conn.execute("DELETE FROM telegram_link_attempts WHERE bucket = ?", (bkt,))
     conn.execute(
@@ -545,6 +600,9 @@ def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "
     stripe_cust = row[0] if row else ""
     invoice_id = row[1] if row else ""
     expires_at = row[2] if row else web_sub.get("expires_at")
+    linked_tier = str(web_sub.get("tier") or "pro").strip().lower()
+    if linked_tier not in ("pro", "ultra", "vip", "enterprise"):
+        linked_tier = "pro"
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -553,40 +611,43 @@ def link_telegram_to_email(telegram_user_id: int, email: str, link_code: str = "
             user_id, username, tier, status, stars_invoice_id, stripe_customer_id,
             queries_used_today, last_query_date, expires_at, created_at
         )
-        VALUES (?, ?, 'pro', 'active', ?, ?, 0, ?, ?, ?)
+        VALUES (?, ?, ?, 'active', ?, ?, 0, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
-            tier = 'pro',
+            tier = excluded.tier,
             status = 'active',
             stripe_customer_id = COALESCE(NULLIF(excluded.stripe_customer_id, ''), user_subscriptions.stripe_customer_id),
             stars_invoice_id = COALESCE(NULLIF(excluded.stars_invoice_id, ''), user_subscriptions.stars_invoice_id),
             expires_at = excluded.expires_at,
             username = excluded.username
-    """, (telegram_user_id, clean_email, invoice_id, stripe_cust, today_str, expires_at, now_str))
+    """, (telegram_user_id, clean_email, linked_tier, invoice_id, stripe_cust, today_str, expires_at, now_str))
     conn.commit()
     conn.close()
 
-    return {"linked": True, "is_pro": True, "email": clean_email, "expires_at": expires_at}
+    return {"linked": True, "is_pro": True, "tier": linked_tier, "email": clean_email, "expires_at": expires_at}
 
 
 def increment_user_query_count(user_id: int) -> int:
-    """Increments the daily query usage count for interrogation."""
+    """Atomically increments the daily query usage count for interrogation."""
+    init_subscription_db()
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    sub = get_user_subscription(user_id)
-    new_count = sub["queries_used_today"] + 1
-
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("""
         INSERT INTO user_subscriptions (user_id, tier, status, queries_used_today, last_query_date, created_at)
-        VALUES (?, 'free', 'active', ?, ?, ?)
+        VALUES (?, 'free', 'active', 1, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
-            queries_used_today = excluded.queries_used_today,
+            queries_used_today = CASE
+                WHEN COALESCE(user_subscriptions.last_query_date, '') = excluded.last_query_date
+                THEN COALESCE(user_subscriptions.queries_used_today, 0) + 1
+                ELSE 1
+            END,
             last_query_date = excluded.last_query_date
-    """, (user_id, new_count, today_str, time.strftime("%Y-%m-%d %H:%M:%S")))
+    """, (user_id, today_str, time.strftime("%Y-%m-%d %H:%M:%S")))
+    row = cur.execute("SELECT queries_used_today FROM user_subscriptions WHERE user_id = ?", (user_id,)).fetchone()
     conn.commit()
     conn.close()
 
-    return new_count
+    return int(row[0]) if row else 1
 
 
 def check_feature_access(user_id: int, feature: str) -> Dict[str, Any]:

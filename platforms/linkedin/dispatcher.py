@@ -78,7 +78,16 @@ def _upload_linkedin_document(
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/pdf"
     }
-    put_res = requests.put(upload_url, headers=put_headers, data=pdf_bytes, timeout=60)
+    from webhook_engine import safe_http_request
+    put_res = safe_http_request(
+        requests.put,
+        upload_url,
+        max_redirects=0,
+        require_https=True,
+        headers=put_headers,
+        data=pdf_bytes,
+        timeout=60,
+    )
     if put_res.status_code not in (200, 201):
         raise RuntimeError(f"LinkedIn binary PDF upload failed ({put_res.status_code}): {put_res.text}")
 

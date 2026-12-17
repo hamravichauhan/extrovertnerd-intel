@@ -80,20 +80,23 @@ def _ensure_ledger_checkout() -> Optional[str]:
     if hf_tok and hf_ds:
         try:
             from huggingface_hub import hf_hub_download
-            zip_path = hf_hub_download(
-                repo_id=hf_ds,
-                filename="ledger_code.zip",
-                repo_type="dataset",
-                token=hf_tok,
-                local_dir=tempfile.mkdtemp(prefix="tpl_code_"),
-            )
-            os.makedirs(target, exist_ok=True)
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(target)
-            if os.path.exists(os.path.join(target, "app.py")):
-                print(f"[LEDGER BRIDGE] Extracted ledger_code.zip into {target}", flush=True)
-                return target
-            _LAST_BOOT_ERROR = f"ledger_code.zip missing app.py in {target}"
+            with tempfile.TemporaryDirectory(prefix="tpl_code_") as tmp_dl, tempfile.TemporaryDirectory(prefix="tpl_stage_") as tmp_stage:
+                zip_path = hf_hub_download(
+                    repo_id=hf_ds,
+                    filename="ledger_code.zip",
+                    repo_type="dataset",
+                    token=hf_tok,
+                    local_dir=tmp_dl,
+                )
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    zf.extractall(tmp_stage)
+                if os.path.exists(os.path.join(tmp_stage, "app.py")):
+                    if os.path.exists(target):
+                        shutil.rmtree(target, ignore_errors=True)
+                    shutil.copytree(tmp_stage, target)
+                    print(f"[LEDGER BRIDGE] Extracted ledger_code.zip into {target}", flush=True)
+                    return target
+                _LAST_BOOT_ERROR = f"ledger_code.zip missing app.py"
         except Exception as err:
             _LAST_BOOT_ERROR = f"hf_hub_download failed: {err}"
             print(f"[LEDGER BRIDGE] HF code bundle notice: {err}", flush=True)
@@ -175,9 +178,10 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
             env.setdefault("EXTROVERTNERD_DB_PATH", os.path.join(BASE_DIR, "data", "tech_vault.db"))
             env.setdefault("LEDGER_HF_DATASET_REPO", "Ravi486chauhan/promise-ledger-vault")
             env.setdefault("AUTO_SEED_ON_BOOT", "true")
+            env.setdefault("ALLOW_LOCAL_SYNC", "true")
             env.setdefault(
                 "ENABLE_LEDGER_DAEMON",
-                os.getenv("ENABLE_AUTONOMOUS_DAEMON", "false"),
+                os.getenv("ENABLE_LEDGER_DAEMON") or os.getenv("ENABLE_AUTONOMOUS_DAEMON", "true"),
             )
             local_api = f"http://127.0.0.1:{os.getenv('PORT') or '7860'}"
             cur_bases = env.get("EXTROVERTNERD_API_BASES", "").strip()
@@ -187,23 +191,23 @@ def ensure_ledger_started(wait_ready_s: float = 12.0) -> bool:
             else:
                 env["EXTROVERTNERD_API_BASES"] = f"{local_api},https://ravi486chauhan-new-gen-data.hf.space"
 
-            log_fh = open(_BOOT_LOG_PATH, "w")
-            _PROC = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "uvicorn",
-                    "app:app",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    str(_LEDGER_PORT),
-                ],
-                cwd=ledger_dir,
-                env=env,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-            )
+            with open(_BOOT_LOG_PATH, "w", encoding="utf-8") as log_fh:
+                _PROC = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "uvicorn",
+                        "app:app",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        str(_LEDGER_PORT),
+                    ],
+                    cwd=ledger_dir,
+                    env=env,
+                    stdout=log_fh,
+                    stderr=subprocess.STDOUT,
+                )
 
     deadline = time.time() + max(1.0, wait_ready_s)
     while time.time() < deadline:
@@ -245,6 +249,7 @@ def _sync_forward(
     query: str,
     body: bytes,
     headers: dict,
+    client_ip: str = "",
 ) -> tuple[int, dict, bytes]:
     if not ensure_ledger_started(wait_ready_s=12.0):
         import json as _json
@@ -271,13 +276,17 @@ def _sync_forward(
             orig_host = v
         elif kl == "x-forwarded-host" and not orig_host:
             orig_host = v
-        if kl in _HOP_BY_HOP or kl == "host":
+        if kl in _HOP_BY_HOP or kl in ("host", "x-forwarded-for", "x-real-ip"):
             continue
         fwd_headers[k] = v
     fwd_headers["X-Forwarded-Prefix"] = "/ledger"
     if orig_host:
         fwd_headers["X-Forwarded-Host"] = orig_host
+    if client_ip:
+        fwd_headers["X-Forwarded-For"] = client_ip
+        fwd_headers["X-Real-Ip"] = client_ip
 
+    req_timeout = int(os.getenv("LEDGER_PROXY_TIMEOUT", "60" if method in ("POST", "PUT", "PATCH") and ("sync" in clean_sub or "scan" in clean_sub) else "30"))
     try:
         requester = (
             requests.request
@@ -289,7 +298,7 @@ def _sync_forward(
             url=url,
             headers=fwd_headers,
             data=body if method in ("POST", "PUT", "PATCH") else None,
-            timeout=30,
+            timeout=req_timeout,
             allow_redirects=False,
         )
         out_headers = {
@@ -331,6 +340,8 @@ async def proxy_ledger_request(request: Request, subpath: str = "") -> Response:
     body = await request.body()
     if len(body) > 2 * 1024 * 1024:
         return Response(status_code=413, content=b'{"detail":"Payload too large."}', media_type="application/json")
+    from auth_manager import _get_anon_client_ip
+    resolved_ip = _get_anon_client_ip(request)
     status_code, out_headers, content = await run_in_threadpool(
         _sync_forward,
         request.method,
@@ -338,5 +349,6 @@ async def proxy_ledger_request(request: Request, subpath: str = "") -> Response:
         request.url.query,
         body,
         dict(request.headers),
+        resolved_ip,
     )
     return Response(content=content, status_code=status_code, headers=out_headers)

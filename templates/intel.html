@@ -29,13 +29,13 @@
     </div>
     {% endif %}
 
-    <div class="topic-tabs" style="margin-top: 20px; flex-wrap: wrap; gap: 18px;">
-        <button type="button" class="active" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
-        <button type="button" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
-        <button type="button" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
-        <button type="button" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
-        <button type="button" onclick="showIntelTab('leadtime', this)">Lead-Time vs. Mainstream</button>
-        <button type="button" onclick="showIntelTab('ledger', this)">Vendor Promise Ledger</button>
+    <div class="topic-tabs" role="tablist" aria-label="Intelligence hub sections" style="margin-top: 20px; flex-wrap: wrap; gap: 18px;">
+        <button type="button" class="active" role="tab" aria-selected="true" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
+        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
+        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
+        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
+        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('leadtime', this)">Lead-Time vs. Mainstream</button>
+        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('ledger', this)">Vendor Promise Ledger</button>
     </div>
 </section>
 
@@ -47,6 +47,7 @@
             <h2>Funding &amp; Venture Deal Tracker</h2>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label for="dealMinFilter" class="sr-only">Filter deals by minimum amount</label>
             <select id="dealMinFilter" onchange="filterDealsTable()" style="border:1px solid var(--line); background:var(--white); padding:6px 10px; font-size:12px;">
                 <option value="0">All deal sizes</option>
                 <option value="50">$50M+ rounds</option>
@@ -61,7 +62,7 @@
     <div style="border:1px solid var(--line); background:var(--paper); padding:20px; margin-bottom:24px; display:flex; flex-direction:column; gap:12px;">
         <div class="mono" style="font-size:11px; color:var(--muted); letter-spacing:0.06em;">CAPITAL RAISED BY SECTOR (LAST 14 DAYS)</div>
         {% for b in intel.sector_bars %}
-        <div style="display:grid; grid-template-columns: 160px 1fr 72px; align-items:center; gap:12px;">
+        <div class="sector-bar-row" style="display:grid; grid-template-columns: 160px 1fr 72px; align-items:center; gap:12px;">
             <span class="mono" style="font-size:12px; color:var(--ink);">{{ b.sector }}</span>
             <div style="height:10px; background:var(--line); position:relative;">
                 <div style="height:100%; width:{{ b.pct }}%; background:var(--accent);"></div>
@@ -91,7 +92,7 @@
                     <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">{{ d.amount_display }}</strong></td>
                     <td style="padding:12px 14px;" class="mono muted">{{ d.valuation_display or '—' }}</td>
                     <td style="padding:12px 14px;" class="mono">{{ d.sector }}</td>
-                    <td style="padding:12px 14px; color:var(--muted);">{{ d.source }}</td>
+                    <td style="padding:12px 14px; color:var(--muted);">{{ d.source }}{% if d.link and d.link.startswith('http') %} (<a href="{{ d.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
                     <td style="padding:12px 14px;" class="mono muted">{{ d.date }}</td>
                 </tr>
                 {% else %}
@@ -110,6 +111,7 @@
             <h2>Zero-Day &amp; CVE Threat Board</h2>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label for="cveFilterInput" class="sr-only">Filter advisories by vendor or CVE</label>
             <input type="text" id="cveFilterInput" oninput="filterCveTable()" placeholder="Filter vendor or CVE..." style="border:1px solid var(--line); background:var(--white); padding:6px 10px; font-size:12px;">
             <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('cveTable', 'extrovertnerd_cves.csv')">Export CSV</button>
         </div>
@@ -139,7 +141,7 @@
                         <a href="/story/{{ c.id }}" style="color:var(--ink); font-weight:600; display:block; margin-bottom:4px;">{{ c.title }}</a>
                         <span style="font-size:12px; color:var(--muted);">{{ c.summary }}</span>
                     </td>
-                    <td style="padding:12px 14px; color:var(--muted);">{{ c.source }}</td>
+                    <td style="padding:12px 14px; color:var(--muted);">{{ c.source }}{% if c.link and c.link.startswith('http') %} (<a href="{{ c.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
                     <td style="padding:12px 14px;" class="mono muted">{{ c.date }}</td>
                 </tr>
                 {% else %}
@@ -160,7 +162,7 @@
         <span class="mono muted" style="font-size:12px;">Comparing last 3 days vs. prior 3 days</span>
     </div>
 
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px;">
+    <div class="intel-grid-auto" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
         {% for h in intel.heatmap %}
         <article class="story-card" style="padding:20px; gap:12px; display:flex; flex-direction:column;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -192,6 +194,8 @@
             </a>
             {% endif %}
         </article>
+        {% else %}
+        <article class="story-card" style="padding:20px;"><p class="story-summary">No sector heat map activity recorded yet.</p></article>
         {% endfor %}
     </div>
 </section>
@@ -216,10 +220,15 @@
             <h3 style="font-size:16px; line-height:1.35;"><a href="/story/{{ g.id }}">{{ g.title }}</a></h3>
             <div class="story-actions" style="margin-top:auto; padding-top:8px;">
                 <span class="mono muted" style="font-size:11px;">{{ g.source }}</span>
+                {% if g.link and g.link.startswith('http') %}
                 <a href="{{ g.link }}" target="_blank" rel="noopener" class="source-link">Read source</a>
+                {% endif %}
             </div>
         </article>
         {% endfor %}
+        {% if not intel.under_reported %}
+        <article class="story-card" style="padding:18px;"><p class="story-summary">No under-reported signals flagged yet.</p></article>
+        {% endif %}
     </div>
 </section>
 
@@ -311,8 +320,12 @@ function showIntelTab(tabName, btn) {
     const target = document.getElementById('intel-' + tabName);
     if (target) target.style.display = 'block';
     if (btn && btn.parentElement) {
-        btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.parentElement.querySelectorAll('button').forEach(b => {
+            b.classList.remove('active');
+            b.setAttribute('aria-selected', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
     }
     if (tabName === 'leadtime') loadLeadTimePanel();
     if (tabName === 'ledger') loadLedgerIntelPanel();
@@ -354,7 +367,7 @@ async function loadLedgerIntelPanel() {
                 <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">CONTRADICTION SIGNALS</div><strong style="font-size:24px; display:block; margin-top:4px; color:var(--accent);">${t.contradiction_signals || 0}</strong></div>
                 <div style="border:1px solid var(--line); background:var(--paper); padding:14px;"><div class="mono muted" style="font-size:11px;">OPEN-WEIGHT PLEDGES</div><strong style="font-size:24px; display:block; margin-top:4px;">${t.open_pledges || 0}</strong></div>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px;">
+            <div class="responsive-two-col" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
                 <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
                     <table style="width:100%; border-collapse:collapse; font-size:13px;">
                         <thead><tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;"><th style="padding:10px 12px;">Ecosystem</th><th style="padding:10px 12px;">Cos</th><th style="padding:10px 12px;">Promises</th><th style="padding:10px 12px;">Kept</th><th style="padding:10px 12px;">Broken</th></tr></thead>
@@ -390,10 +403,12 @@ function exportTableCsv(tableId, filename) {
     const rows = Array.from(table.querySelectorAll('tr')).filter(r => r.style.display !== 'none');
     const csv = rows.map(r => Array.from(r.children).map(c => '"' + c.innerText.replace(/\s+/g, ' ').trim().replace(/"/g, '""') + '"').join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = blobUrl;
     a.download = filename;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
 }
 const hashTab = (window.location.hash || '').replace('#', '');
 if (['funding', 'cves', 'heatmap', 'gems', 'leadtime', 'ledger'].includes(hashTab)) {

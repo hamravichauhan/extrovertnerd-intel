@@ -54,50 +54,94 @@ def _removed_default_hashes() -> frozenset:
     return frozenset(hash_api_key(k) for k in REMOVED_DEFAULT_KEYS)
 
 
+_USAGE_TABLE_LOCK = threading.Lock()
+_USAGE_TABLE_INIT_PATH: Optional[str] = None
+
+
 def _get_keys_file() -> str:
     return KEYS_FILE
 
 
 def _init_usage_table():
-    conn = get_db_connection()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS api_key_usage (
-            api_key TEXT NOT NULL,
-            usage_date TEXT NOT NULL,
-            count INTEGER DEFAULT 0,
-            PRIMARY KEY (api_key, usage_date)
-        );
-    """)
-    conn.commit()
-    conn.close()
+    global _USAGE_TABLE_INIT_PATH
+    import vault as _v
+    cur_db = _v.DB_PATH
+    if _USAGE_TABLE_INIT_PATH == cur_db and os.path.exists(cur_db):
+        return
+    with _USAGE_TABLE_LOCK:
+        if _USAGE_TABLE_INIT_PATH == cur_db and os.path.exists(cur_db):
+            return
+        conn = get_db_connection()
+        try:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS api_key_usage (
+                    api_key TEXT NOT NULL,
+                    usage_date TEXT NOT NULL,
+                    count INTEGER DEFAULT 0,
+                    PRIMARY KEY (api_key, usage_date)
+                );
+            """)
+            conn.commit()
+            _USAGE_TABLE_INIT_PATH = cur_db
+        finally:
+            conn.close()
 
 
 def _get_daily_usage(usage_key: str, usage_date: str) -> int:
     _init_usage_table()
     conn = get_db_connection()
-    row = conn.execute(
-        "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
-        (usage_key, usage_date)
-    ).fetchone()
-    conn.close()
-    return int(row[0]) if row else 0
+    try:
+        row = conn.execute(
+            "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
+            (usage_key, usage_date)
+        ).fetchone()
+        return int(row[0]) if row else 0
+    finally:
+        conn.close()
 
 
 def _increment_daily_usage(usage_key: str, usage_date: str) -> int:
     _init_usage_table()
     conn = get_db_connection()
-    conn.execute("""
-        INSERT INTO api_key_usage (api_key, usage_date, count)
-        VALUES (?, ?, 1)
-        ON CONFLICT(api_key, usage_date) DO UPDATE SET count = count + 1
-    """, (usage_key, usage_date))
-    conn.commit()
-    row = conn.execute(
-        "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
-        (usage_key, usage_date)
-    ).fetchone()
-    conn.close()
-    return int(row[0]) if row else 1
+    try:
+        conn.execute("""
+            INSERT INTO api_key_usage (api_key, usage_date, count)
+            VALUES (?, ?, 1)
+            ON CONFLICT(api_key, usage_date) DO UPDATE SET count = count + 1
+        """, (usage_key, usage_date))
+        conn.commit()
+        row = conn.execute(
+            "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
+            (usage_key, usage_date)
+        ).fetchone()
+        return int(row[0]) if row else 1
+    finally:
+        conn.close()
+
+
+def _consume_daily_usage(usage_key: str, usage_date: str, limit: int) -> Tuple[bool, int]:
+    """Atomically checks quota and increments daily usage in one SQLite round-trip."""
+    if limit <= 0:
+        return False, 0
+    _init_usage_table()
+    conn = get_db_connection()
+    try:
+        cur = conn.execute("""
+            INSERT INTO api_key_usage (api_key, usage_date, count)
+            VALUES (?, ?, 1)
+            ON CONFLICT(api_key, usage_date) DO UPDATE SET count = api_key_usage.count + 1
+            WHERE api_key_usage.count < ?
+        """, (usage_key, usage_date, int(limit)))
+        conn.commit()
+        allowed = (cur.rowcount or 0) == 1
+        row = conn.execute(
+            "SELECT count FROM api_key_usage WHERE api_key = ? AND usage_date = ?",
+            (usage_key, usage_date)
+        ).fetchone()
+        used = int(row[0]) if row else 0
+        return allowed, used
+    finally:
+        conn.close()
 
 
 def migrate_key_store_dict(raw_data: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -391,15 +435,30 @@ def get_or_create_user_api_key(owner: str, tier: str = "pro", rotate: bool = Fal
     return generate_new_api_key(tier=tier, owner=clean_owner)
 
 
+def _is_trusted_proxy_peer(peer_host: str) -> bool:
+    if not peer_host:
+        return False
+    extra = {x.strip() for x in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if x.strip()}
+    if peer_host in extra:
+        return True
+    try:
+        import ipaddress
+        ip_obj = ipaddress.ip_address(peer_host.split("%", 1)[0])
+        return bool(ip_obj.is_loopback or ip_obj.is_private)
+    except ValueError:
+        return peer_host in ("testclient", "localhost")
+
+
 def _get_anon_client_ip(request: Optional[Request]) -> str:
-    """Extracts client IP without trusting leftmost client-spoofable X-Forwarded-For entries."""
+    """Extracts client IP without trusting X-Forwarded-For unless peer is a trusted loopback/private proxy."""
     if request is None:
         return "local"
+    peer_host = request.client.host if request.client else "unknown"
     trust_proxy = (
         os.getenv("TRUSTED_PROXY", "").lower() in ("true", "1")
         or os.getenv("ENV", "dev").lower() == "production"
     )
-    if trust_proxy:
+    if trust_proxy and _is_trusted_proxy_peer(peer_host):
         xff_raw = (request.headers.get("x-forwarded-for") or "").strip()
         if xff_raw:
             parts = [p.strip() for p in xff_raw.split(",") if p.strip()]
@@ -408,7 +467,7 @@ def _get_anon_client_ip(request: Optional[Request]) -> str:
         xri = (request.headers.get("x-real-ip") or "").strip()
         if xri:
             return xri[:64]
-    return request.client.host if request.client else "unknown"
+    return peer_host
 
 
 def _check_and_record_failed_auth(client_ip: str, record_failure: bool = False) -> None:
@@ -453,13 +512,12 @@ def authenticate_api_key(
         anon_limit = int(os.getenv("ANON_DAILY_LIMIT", "200"))
         anon_bucket = f"anon:{client_ip}"
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        used = _get_daily_usage(anon_bucket, today_str)
-        if used >= anon_limit:
+        allowed, new_used = _consume_daily_usage(anon_bucket, today_str, anon_limit)
+        if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Public anonymous rate limit exceeded ({anon_limit} req/day per IP). Pass an X-API-Key header to unlock higher limits."
             )
-        new_used = _increment_daily_usage(anon_bucket, today_str)
         return {
             "tier": "free",
             "owner": "anonymous_public",
@@ -492,16 +550,13 @@ def authenticate_api_key(
         )
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    used_today = _get_daily_usage(key_hash, today_str)
     daily_limit = key_info.get("daily_limit", TIER_LIMITS.get(key_tier, 100))
-
-    if used_today >= daily_limit:
+    allowed, new_used = _consume_daily_usage(key_hash, today_str, daily_limit)
+    if not allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Rate limit exceeded: You have reached your {daily_limit} requests/day limit for the '{key_tier}' tier."
         )
-
-    new_used = _increment_daily_usage(key_hash, today_str)
     return {
         "key_hash": key_hash,
         "key_prefix": key_info.get("key_prefix", ""),
@@ -513,10 +568,15 @@ def authenticate_api_key(
     }
 
 
-def get_key_quota_info(key: str) -> Optional[Dict[str, Any]]:
-    """Returns current quota status for rate-limit response headers (None if invalid/revoked)."""
-    key_hash, info = _lookup_key_record(key)
+def get_key_quota_info(key: str, client_ip: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Returns current quota status for rate-limit headers; optionally enforces IP brute-force lockout."""
+    clean_key = (key or "").strip()
+    if client_ip:
+        _check_and_record_failed_auth(client_ip, record_failure=False)
+    key_hash, info = _lookup_key_record(clean_key)
     if not key_hash or not info or info.get("revoked"):
+        if client_ip and clean_key:
+            _check_and_record_failed_auth(client_ip, record_failure=True)
         return None
     tier = info.get("tier", "free")
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")

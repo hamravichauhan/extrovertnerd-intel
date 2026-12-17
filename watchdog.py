@@ -26,9 +26,10 @@ except Exception:
     VAULT_DB_PATH = os.path.join(DATA_DIR, "tech_vault.db")
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_PRO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_VIP_CHANNEL_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 
 HEALTH_FILE = os.path.join(DATA_DIR, "health_status.json")
+WATCHDOG_FILE = os.path.join(DATA_DIR, "watchdog_status.json")
 
 # Core feeds for connectivity sampling
 PROBE_FEEDS = [
@@ -39,9 +40,9 @@ PROBE_FEEDS = [
 
 
 def send_alert(message: str, severity: str = "WARNING") -> bool:
-    """Dispatches an urgent alert message to the primary Telegram Admin channel."""
+    """Dispatches an urgent alert message ONLY to configured Telegram Admin chat (never VIP subscriber channels)."""
     token = os.getenv("TELEGRAM_BOT_TOKEN") or TELEGRAM_BOT_TOKEN
-    chat_id = os.getenv("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID
+    chat_id = (os.getenv("TELEGRAM_ADMIN_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID).strip()
 
     if not token or not chat_id:
         print(f"[Watchdog Alert | {severity}] (No Telegram token/chat configured): {message}")
@@ -78,7 +79,8 @@ def check_vault_health() -> Dict[str, Any]:
         return {"status": "INITIALIZING", "message": "Database file not yet created", "stories": 0}
 
     try:
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(db_path, timeout=15.0)
+        conn.execute("PRAGMA busy_timeout=15000;")
         cur = conn.cursor()
 
         # Check tables
@@ -93,7 +95,6 @@ def check_vault_health() -> Dict[str, Any]:
             else:
                 counts[table] = 0
 
-        conn.close()
         return {
             "status": "HEALTHY",
             "tables": tables,
@@ -101,6 +102,12 @@ def check_vault_health() -> Dict[str, Any]:
         }
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
+    finally:
+        if "conn" in locals() and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def check_feed_connectivity() -> Dict[str, Any]:
@@ -229,11 +236,10 @@ def run_full_diagnostics(silent: bool = False) -> Dict[str, Any]:
     }
 
     try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(HEALTH_FILE, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2)
+        from vault import atomic_write_json
+        atomic_write_json(WATCHDOG_FILE, report)
     except Exception as e:
-        print(f"[Watchdog] Error persisting health status: {e}")
+        print(f"[Watchdog] Error persisting watchdog status: {e}")
 
     if not silent:
         print("\n" + "="*60)
@@ -274,9 +280,8 @@ def record_pipeline_heartbeat(status: str, story_count: int = 0, error: Optional
         current.pop("last_pipeline_error", None)
 
     try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(HEALTH_FILE, "w", encoding="utf-8") as f:
-            json.dump(current, f, indent=2)
+        from vault import atomic_write_json
+        atomic_write_json(HEALTH_FILE, current)
     except Exception:
         pass
 
