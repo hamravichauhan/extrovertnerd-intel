@@ -6649,6 +6649,24 @@ body {
 }
 
 @media (max-width: 640px) {
+  .section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .intel-entity-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 4px;
+  }
+  .intel-entity-label {
+    width: auto;
+    flex-shrink: 0;
+  }
+  .intel-entity-chip {
+    flex-shrink: 0;
+  }
   .button, .intel-entity-chip, select, input {
     min-height: var(--touch-min, 44px);
   }
