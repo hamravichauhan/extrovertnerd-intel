@@ -23,8 +23,11 @@ jobs:
           pip install -r requirements.txt pytest httpx
 
       - name: Run deterministic test suites
+        env:
+          LOCAL_TEST_MODE: "true"
         run: |
-          pytest test_saas_and_dispatchers.py test_freemium_monetization.py test_multi_platform_syndication.py test_tailored_channels.py test_briefing_sharing.py test_social_dispatchers.py -v
+          python -m unittest test_phase4_reliability test_phase3_human_design test_phase2_data_trust test_phase1_security test_batch1_security test_seo_and_structured_data test_ledger_integration test_saas_and_dispatchers test_freemium_monetization test_tailored_channels test_multi_platform_syndication
+          pytest test_briefing_sharing.py test_social_dispatchers.py -v
 
       - name: Run Enterprise API Audit
         run: |

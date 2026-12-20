@@ -122,7 +122,7 @@ def build_channel_post_keyboard(story: Dict[str, Any]) -> Dict[str, Any]:
     title = story.get("title", "Tech News")
     full_sid = str(story.get("id") or str(abs(hash(title))))
     sid = full_sid[:12]
-    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/")
     story_url = f"{portal_base}/story/{full_sid}" if story.get("id") else portal_base
 
     return {

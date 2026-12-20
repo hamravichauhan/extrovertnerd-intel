@@ -8,9 +8,11 @@ Verifies:
 5. /api/v1/health & HEAD /health reflect live SQLite state and pipeline telemetry freshness.
 """
 
+import atexit
 import os
 import sys
 import json
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -21,7 +23,11 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-os.environ["LOCAL_TEST_MODE"] = "true"
+_TMP_DIR = tempfile.mkdtemp(prefix="en_phase4_rel_")
+os.environ.setdefault("EXTROVERTNERD_DATA_DIR", _TMP_DIR)
+os.environ.setdefault("LOCAL_TEST_MODE", "true")
+os.environ.setdefault("ENV", "dev")
+atexit.register(shutil.rmtree, _TMP_DIR, True)
 
 import api  # noqa: E402
 import vault  # noqa: E402

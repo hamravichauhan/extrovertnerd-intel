@@ -266,7 +266,7 @@ def build_tailored_keyboard(story: Dict[str, Any], channel_key: str = "ALL_ACCES
     date_code = time.strftime("%Y%m%d")
 
     bot_base = "https://t.me/extrovertNerd_news_bot"
-    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/")
     story_url = f"{portal_base}/story/{full_sid}" if story.get("id") else portal_base
 
     buttons = [

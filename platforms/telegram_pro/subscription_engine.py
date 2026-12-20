@@ -738,7 +738,7 @@ def format_paywall_card(feature_name: str, user_id: int) -> str:
 
 def build_paywall_keyboard(user_id: int) -> Dict[str, Any]:
     """Generates inline buttons for instant upgrade via Telegram Stars or Card."""
-    portal_url = os.getenv("PUBLIC_PORTAL_URL", "https://extrovertnerd.com").rstrip("/")
+    portal_url = (os.getenv("PUBLIC_PORTAL_URL") or "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/")
     buttons = [
         [
             {"text": "[Upgrade: 500 Stars (1-Tap)]", "callback_data": "buy_vip_stars"},

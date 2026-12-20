@@ -152,6 +152,7 @@ def init_bot_db():
     cur_db = _v.DB_PATH
     if _BOT_INIT_DB_PATH == cur_db and os.path.exists(cur_db):
         return
+    _v.init_vault()
     conn = get_db_connection()
     try:
         cur = conn.cursor()

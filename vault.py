@@ -646,6 +646,7 @@ def save_story_arc(arc_data: Dict[str, Any]) -> None:
             first_seen, last_updated, chapter_count, summary_arc, timeline_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(arc_id) DO UPDATE SET
+            arc_title = excluded.arc_title,
             last_updated = excluded.last_updated,
             chapter_count = excluded.chapter_count,
             summary_arc = excluded.summary_arc,
@@ -673,6 +674,8 @@ def get_story_arc(arc_id: str) -> Optional[Dict[str, Any]]:
         return None
 
     arc = dict(row)
+    if arc.get("arc_title") and arc.get("chapter_count"):
+        arc["arc_title"] = re.sub(r"\(\d+\s+Chapters?\)", f"({int(arc['chapter_count'])} Chapters)", arc["arc_title"])
     if arc.get("timeline_json"):
         arc["timeline"] = json.loads(arc["timeline_json"])
     return arc
@@ -695,6 +698,8 @@ def list_recent_arcs(limit: int = 10) -> List[Dict[str, Any]]:
     arcs = []
     for r in rows:
         d = dict(r)
+        if d.get("arc_title") and d.get("chapter_count"):
+            d["arc_title"] = re.sub(r"\(\d+\s+Chapters?\)", f"({int(d['chapter_count'])} Chapters)", d["arc_title"])
         if d.get("timeline_json"):
             d["timeline"] = json.loads(d["timeline_json"])
         arcs.append(d)

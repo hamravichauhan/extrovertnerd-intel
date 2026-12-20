@@ -99,8 +99,8 @@ class TestSaaSAndDispatchers(unittest.TestCase):
             "https://extrovertnerd.com/wse4",
             "ExtrovertNerd Wire",
             "AI_RESEARCH",
-            97,
-            "2026-11-26T12:00:00Z",
+            99,
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "TOP_10",
             "Reduces inference latency by 6x for enterprise AI deployments.",
             json.dumps(["$29M", "2,400 tok/s", "900,000 cores"]),
@@ -109,6 +109,10 @@ class TestSaaSAndDispatchers(unittest.TestCase):
         ))
         conn.commit()
         conn.close()
+        import api as _api
+        from vault import invalidate_vault_stats_cache
+        _api._PUBLIC_FEED_CACHE.clear()
+        invalidate_vault_stats_cache()
 
     def test_01_web_saas_portal_and_zero_emojis(self):
         res = self.client.get("/")

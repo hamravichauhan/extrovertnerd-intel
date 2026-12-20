@@ -86,7 +86,7 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   color: var(--muted);
 }
 [data-theme="dark"] .site-header {
-  background: rgba(19, 20, 18, 0.94);
+  background: var(--paper);
 }
 [data-theme="dark"] .modal-panel,
 [data-theme="dark"] .dialog-panel,
@@ -592,6 +592,7 @@ textarea:focus-visible {
 }
 .hero-proof svg {
   color: #838b77;
+  flex-shrink: 0;
 }
 .hero-aside {
   align-self: center;
@@ -1245,9 +1246,10 @@ textarea:focus-visible {
 }
 .story-badges {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 .category-tag {
   font-size: 6px;
@@ -6150,7 +6152,7 @@ body { font-size: 15px; line-height: 1.55; }
 .button, .hero-buttons .button { font-size: 13.5px; }
 .button-price { font-size: 12px; }
 .text-link, .section-heading > .text-link { font-size: 13px; }
-.tag { font-size: 11px; }
+.tag { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .terminal-heading, .terminal-caption, .terminal-main strong span { font-size: 11px; }
 .terminal-stats span, .terminal-footer { font-size: 10.5px; }
 .vault-search input { font-size: 14px; }
@@ -6164,7 +6166,7 @@ body { font-size: 15px; line-height: 1.55; }
 .arc-preview h3 { font-size: 16px; line-height: 1.35; }
 .arc-preview-bottom > span { font-size: 12px; }
 .art-corner { font-size: 10px; }
-.category-tag { font-size: 10.5px; }
+.category-tag { font-size: 10.5px; white-space: nowrap; flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .score { font-size: 12px; }
 .score small { font-size: 10.5px; }
 .story-byline { font-size: 11.5px; }
@@ -6244,9 +6246,11 @@ blockquote cite { font-size: 11px; }
 }
 .technical-art.has-cover .art-corner {
   z-index: 2;
-  background: rgba(23, 25, 22, 0.72);
+  background: rgba(18, 20, 17, 0.88);
   color: #fdfdfb;
-  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 3px 7px;
+  opacity: 1;
 }
 
 /* Mobile-First Polish (<= 740px) */
@@ -6435,6 +6439,13 @@ blockquote cite { font-size: 11px; }
 [data-theme="dark"] .icon-button {
   min-width: 36px;
   min-height: 36px;
+}
+
+[data-theme="dark"] .pro-plan {
+  border-top: 3px solid var(--accent);
+}
+.site-footer {
+  padding-bottom: 72px;
 }
 
 .icon-button,

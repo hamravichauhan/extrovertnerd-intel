@@ -324,17 +324,19 @@ def get_daily_diff_summary() -> Dict[str, Any]:
             cve_count += 1
 
         if top_repo is None and (str(r.get("id") or "").startswith("gh_") or "github" in (r.get("source") or "").lower()):
+            raw_repo = title.replace("GitHub Trending: ", "").strip()
             top_repo = {
                 "id": r.get("id"),
-                "title": title.replace("GitHub Trending: ", "")[:64],
+                "title": (raw_repo[:61].rsplit(" ", 1)[0].rstrip(" ,;:-") + "...") if len(raw_repo) > 64 else raw_repo,
                 "link": r.get("link") or f"/story/{r.get('id')}",
             }
 
         if top_ripple is None:
             rip_labels = [x[1] for x in RIPPLE_RULES.get(classify_sector_key(r), [])[:2]]
+            raw_rip = title.strip()
             top_ripple = {
                 "id": r.get("id"),
-                "title": title[:68],
+                "title": (raw_rip[:65].rsplit(" ", 1)[0].rstrip(" ,;:-") + "...") if len(raw_rip) > 68 else raw_rip,
                 "sectors": " · ".join(rip_labels),
             }
 

@@ -246,7 +246,7 @@ def format_public_edition_digest(stories: List[Dict[str, Any]], slot_code: str =
     signal_line = _build_daily_signal_line(stories[:6])
     if signal_line:
         msg += f"<blockquote>{html.escape(signal_line)}</blockquote>\n"
-    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+    portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/")
     msg += f"\n<i>Live Funding, CVEs &amp; Heat Map:</i> <a href='{html.escape(portal_base, quote=True)}/intel'>Open Intel Hub</a>"
     return msg.strip()
 
@@ -355,7 +355,7 @@ def dispatch_public_breaking_news(
         short_sid = sid[:12]
 
         text = format_public_breaking_alert(s)
-        portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://ravi486chauhan-new-gen-data.hf.space").strip().rstrip("/")
+        portal_base = (os.getenv("PUBLIC_PORTAL_URL") or "https://extrovertnerd.ravichauhanbhai26.workers.dev").strip().rstrip("/")
         full_sid = str(s.get("id") or "")
         web_url = f"{portal_base}/story/{full_sid}" if full_sid else portal_base
         kb = {
