@@ -19,23 +19,26 @@
     </div>
 
     {% if intel.top_entities %}
-    <div style="margin-top: 18px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-        <span class="mono muted" style="font-size:11px; margin-right:4px;">TRACKED ENTITIES:</span>
+    <div class="intel-entity-bar" aria-label="Most mentioned entities in the last 14 days">
+        <span class="intel-entity-label">Mentions in the last 14 days:</span>
         {% for ent in intel.top_entities %}
-        <a href="/entity/{{ ent.name|urlencode }}" class="tag accent-tag" style="text-decoration:none;">
-            {{ ent.name }} ({{ ent.count }})
+        <a href="/entity/{{ ent.name|urlencode }}" class="intel-entity-chip" aria-label="{{ ent.name }}, {{ ent.count }} mentions in the last 14 days">
+            {{ ent.name }} <span class="mono" style="opacity:0.85;">({{ ent.count }})</span>
         </a>
         {% endfor %}
     </div>
     {% endif %}
 
-    <div class="topic-tabs" role="tablist" aria-label="Intelligence hub sections" style="margin-top: 20px; flex-wrap: wrap; gap: 18px;">
-        <button type="button" class="active" role="tab" aria-selected="true" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
-        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
-        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
-        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
-        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('leadtime', this)">Lead-Time vs. Mainstream</button>
-        <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('ledger', this)">Vendor Promise Ledger</button>
+    <div class="intel-tabs-wrap">
+        <div class="topic-tabs intel-tabs-scroll" role="tablist" aria-label="Intelligence hub sections">
+            <button type="button" class="active" role="tab" aria-selected="true" onclick="showIntelTab('funding', this)">Funding &amp; Deal Flow</button>
+            <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('cves', this)">Zero-Day &amp; CVE Board</button>
+            <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('heatmap', this)">6-Sector Heat Map</button>
+            <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('gems', this)">Under-Reported Gems</button>
+            <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('leadtime', this)">Lead-Time vs. Mainstream</button>
+            <button type="button" role="tab" aria-selected="false" onclick="showIntelTab('ledger', this)">Vendor Promise Ledger</button>
+        </div>
+        <span class="intel-scroll-hint" aria-hidden="true">Swipe tabs &rarr;</span>
     </div>
 </section>
 
@@ -48,55 +51,79 @@
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <label for="dealMinFilter" class="sr-only">Filter deals by minimum amount</label>
-            <select id="dealMinFilter" onchange="filterDealsTable()" style="border:1px solid var(--line); background:var(--white); padding:6px 10px; font-size:12px;">
+            <select id="dealMinFilter" onchange="filterDealsTable()" style="border:1px solid var(--line); background:var(--white); color:var(--ink); padding:0 10px; min-height:38px; font-size:13px;">
                 <option value="0">All deal sizes</option>
                 <option value="50">$50M+ rounds</option>
                 <option value="100">$100M+ rounds</option>
                 <option value="500">$500M+ mega-rounds</option>
             </select>
-            <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('dealsTable', 'extrovertnerd_deals.csv')">Export CSV</button>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ink-soft); cursor:pointer; min-height:38px; padding:0 8px; border:1px solid var(--line); background:var(--white);">
+                <input type="checkbox" id="hideRoundupsToggle" onchange="filterDealsTable()">
+                <span>Hide roundups</span>
+            </label>
+            <button type="button" class="button outline" onclick="exportTableCsv('dealsTable', 'extrovertnerd_deals.csv')">Export CSV</button>
         </div>
     </div>
 
     {% if intel.sector_bars %}
-    <div style="border:1px solid var(--line); background:var(--paper); padding:20px; margin-bottom:24px; display:flex; flex-direction:column; gap:12px;">
-        <div class="mono" style="font-size:11px; color:var(--muted); letter-spacing:0.06em;">CAPITAL RAISED BY SECTOR (LAST 14 DAYS)</div>
-        {% for b in intel.sector_bars %}
-        <div class="sector-bar-row" style="display:grid; grid-template-columns: 160px 1fr 72px; align-items:center; gap:12px;">
-            <span class="mono" style="font-size:12px; color:var(--ink);">{{ b.sector }}</span>
-            <div style="height:10px; background:var(--line); position:relative;">
-                <div style="height:100%; width:{{ b.pct }}%; background:var(--accent);"></div>
+        {% if intel.sector_bars|length < 3 %}
+        <div class="funding-summary-grid" aria-label="Capital raised summary (last 14 days)">
+            {% for b in intel.sector_bars %}
+            <div class="funding-summary-card">
+                <div class="mono muted" style="font-size:11px; letter-spacing:0.05em;">{{ b.sector | upper }} (14D)</div>
+                <strong class="mono" style="font-size:24px; color:var(--accent); display:block; margin-top:4px;">{{ b.amount_display }}</strong>
             </div>
-            <strong class="mono" style="font-size:12px; text-align:right;">{{ b.amount_display }}</strong>
+            {% endfor %}
+            <div class="funding-summary-card">
+                <div class="mono muted" style="font-size:11px; letter-spacing:0.05em;">DEALS LOGGED (14D)</div>
+                <strong class="mono" style="font-size:24px; display:block; margin-top:4px;">{{ intel.deals|length }}</strong>
+            </div>
         </div>
-        {% endfor %}
-    </div>
+        {% else %}
+        <div style="border:1px solid var(--line); background:var(--paper); padding:20px; margin-bottom:24px; display:flex; flex-direction:column; gap:12px;">
+            <div class="mono" style="font-size:11px; color:var(--muted); letter-spacing:0.06em;">CAPITAL RAISED BY SECTOR (LAST 14 DAYS · LOG SCALE)</div>
+            {% for b in intel.sector_bars %}
+            <div class="sector-bar-row" data-amount="{{ b.amount_m | default(0) }}" style="display:grid; grid-template-columns: minmax(110px, 160px) 1fr 76px; align-items:center; gap:12px;">
+                <span class="mono" style="font-size:12px; color:var(--ink);">{{ b.sector }}</span>
+                <div style="height:10px; background:var(--line); position:relative; overflow:hidden;">
+                    <div class="sector-bar-fill" style="height:100%; width:{{ b.pct }}%; background:var(--accent);"></div>
+                </div>
+                <strong class="mono" style="font-size:12px; text-align:right;">{{ b.amount_display }}</strong>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     {% endif %}
 
-    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
-        <table id="dealsTable" style="width:100%; border-collapse:collapse; font-size:13.5px;">
+    <div class="intel-table-wrap">
+        <table id="dealsTable" class="intel-table">
             <thead>
-                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
-                    <th style="padding:12px 14px;">Deal / Story</th>
-                    <th style="padding:12px 14px;">Raised</th>
-                    <th style="padding:12px 14px;">Valuation</th>
-                    <th style="padding:12px 14px;">Sector</th>
-                    <th style="padding:12px 14px;">Sources</th>
-                    <th style="padding:12px 14px;">Date</th>
+                <tr>
+                    <th>Deal / Story</th>
+                    <th>Raised</th>
+                    <th>Valuation</th>
+                    <th>Sector</th>
+                    <th>Sources</th>
+                    <th>Date</th>
                 </tr>
             </thead>
             <tbody>
                 {% for d in intel.deals %}
-                <tr class="deal-row" data-amount="{{ d.amount_m }}" style="border-bottom:1px solid var(--line);">
-                    <td style="padding:12px 14px;"><a href="/story/{{ d.id }}" style="color:var(--ink); font-weight:600;">{{ d.title }}</a></td>
-                    <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">{{ d.amount_display }}</strong></td>
-                    <td style="padding:12px 14px;" class="mono muted">{{ d.valuation_display or '—' }}</td>
-                    <td style="padding:12px 14px;" class="mono">{{ d.sector }}</td>
-                    <td style="padding:12px 14px; color:var(--muted);">{{ d.source }}{% if d.link and d.link.startswith('http') %} (<a href="{{ d.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
-                    <td style="padding:12px 14px; white-space:nowrap;" class="mono muted">{{ d.date }}</td>
+                {% set _tl = (d.title or '')|lower %}
+                {% set _is_roundup = ('roundup' in _tl) or ('weekly funding' in _tl) or ('funding recap' in _tl) or ('weekly recap' in _tl) %}
+                <tr class="deal-row" data-amount="{{ d.amount_m }}" data-roundup="{{ '1' if _is_roundup else '0' }}">
+                    <td data-label="Deal / Story">
+                        <a href="/story/{{ d.id }}" style="color:var(--ink); font-weight:600;">{{ d.title }}</a>
+                        {% if _is_roundup %}<span class="roundup-badge">Roundup</span>{% endif %}
+                    </td>
+                    <td data-label="Raised" class="mono"><strong style="color:var(--accent);">{{ d.amount_display }}</strong></td>
+                    <td data-label="Valuation" class="mono muted">{{ d.valuation_display or '—' }}</td>
+                    <td data-label="Sector" class="mono">{{ d.sector }}</td>
+                    <td data-label="Sources" style="color:var(--muted);">{{ d.source }}{% if d.link and d.link.startswith('http') %} (<a href="{{ d.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
+                    <td data-label="Date" style="white-space:nowrap;" class="mono muted">{{ d.date }}</td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" style="padding:18px; color:var(--muted);">No recent funding rounds indexed yet.</td></tr>
+                <tr><td colspan="6"><div class="ui-state-box"><strong>No recent funding rounds indexed yet.</strong><p>New venture rounds appear here automatically as RSS and wire feeds sync.</p></div></td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -112,40 +139,40 @@
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <label for="cveFilterInput" class="sr-only">Filter advisories by vendor or CVE</label>
-            <input type="text" id="cveFilterInput" oninput="filterCveTable()" placeholder="Filter vendor or CVE..." style="border:1px solid var(--line); background:var(--white); padding:6px 10px; font-size:12px;">
-            <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('cveTable', 'extrovertnerd_cves.csv')">Export CSV</button>
+            <input type="text" id="cveFilterInput" oninput="filterCveTable()" placeholder="Filter vendor or CVE..." style="border:1px solid var(--line); background:var(--white); color:var(--ink); padding:0 10px; min-height:38px; font-size:13px;">
+            <button type="button" class="button outline" onclick="exportTableCsv('cveTable', 'extrovertnerd_cves.csv')">Export CSV</button>
         </div>
     </div>
 
-    <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white);">
-        <table id="cveTable" style="width:100%; border-collapse:collapse; font-size:13.5px;">
+    <div class="intel-table-wrap">
+        <table id="cveTable" class="intel-table">
             <thead>
-                <tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;">
-                    <th style="padding:12px 14px;">Identifier</th>
-                    <th style="padding:12px 14px;">Advisory &amp; Impact</th>
-                    <th style="padding:12px 14px;">Source</th>
-                    <th style="padding:12px 14px;">Date</th>
+                <tr>
+                    <th>Identifier</th>
+                    <th>Advisory &amp; Impact</th>
+                    <th>Source</th>
+                    <th>Date</th>
                 </tr>
             </thead>
             <tbody>
                 {% for c in intel.cves %}
-                <tr class="cve-row" style="border-bottom:1px solid var(--line);">
-                    <td style="padding:12px 14px;" class="mono">
+                <tr class="cve-row">
+                    <td data-label="Identifier" class="mono">
                         {% if c.cve_id and c.cve_id.startswith('CVE-') %}
                         <a href="/cve/{{ c.cve_id }}" class="tag accent-tag" style="text-decoration:none;">{{ c.cve_id }}</a>
                         {% else %}
                         <span class="tag accent-tag">{{ c.cve_id }}</span>
                         {% endif %}
                     </td>
-                    <td style="padding:12px 14px;">
+                    <td data-label="Advisory &amp; Impact">
                         <a href="/story/{{ c.id }}" style="color:var(--ink); font-weight:600; display:block; margin-bottom:4px;">{{ c.title }}</a>
-                        <span style="font-size:12px; color:var(--muted);">{{ c.summary }}</span>
+                        <span style="font-size:13px; color:var(--muted);">{{ c.summary }}</span>
                     </td>
-                    <td style="padding:12px 14px; color:var(--muted);">{{ c.source }}{% if c.link and c.link.startswith('http') %} (<a href="{{ c.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
-                    <td style="padding:12px 14px; white-space:nowrap;" class="mono muted">{{ c.date }}</td>
+                    <td data-label="Source" style="color:var(--muted);">{{ c.source }}{% if c.link and c.link.startswith('http') %} (<a href="{{ c.link }}" target="_blank" rel="noopener" style="text-decoration:underline;">Source</a>){% endif %}</td>
+                    <td data-label="Date" style="white-space:nowrap;" class="mono muted">{{ c.date }}</td>
                 </tr>
                 {% else %}
-                <tr><td colspan="4" style="padding:18px; color:var(--muted);">No active CVE advisories indexed yet.</td></tr>
+                <tr><td colspan="4"><div class="ui-state-box"><strong>No active CVE advisories indexed yet.</strong><p>CISA KEV and vendor security advisories sync automatically.</p></div></td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -239,10 +266,11 @@
             <span class="eyebrow"><span class="tiny-square"></span> SPEED &amp; MEDIA PICKUP ANALYTICS</span>
             <h2>ExtrovertNerd vs. Mainstream Media</h2>
         </div>
-        <button type="button" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;" onclick="exportTableCsv('leadTimeTable', 'extrovertnerd_lead_times.csv')">Export CSV</button>
+        <button type="button" class="button outline" onclick="exportTableCsv('leadTimeTable', 'extrovertnerd_lead_times.csv')">Export CSV</button>
     </div>
-    <div id="leadtimeLazyBody" class="mono muted" style="padding:18px; border:1px solid var(--line); background:var(--paper);">
-        Loading Lead-Time &amp; Mainstream Media analytics...
+    <div id="leadtimeLazyBody" class="ui-state-box" role="status" aria-live="polite">
+        <strong>Loading Lead-Time &amp; Mainstream Media analytics...</strong>
+        <p>Fetching early-wire pickup comparisons from the live index.</p>
     </div>
 </section>
 
@@ -254,12 +282,13 @@
             <h2>Tech Promise Ledger — Promises vs. Receipts</h2>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/ledger/insights" class="button outline" style="min-height:32px; padding:0 12px; font-size:12px;">Reality Check</a>
-            <a href="/ledger" class="button dark" style="min-height:32px; padding:0 14px; font-size:12px;">Open Full Ledger &rarr;</a>
+            <a href="/ledger/insights" class="button outline">Insights</a>
+            <a href="/ledger" class="button dark">Open Full Ledger &rarr;</a>
         </div>
     </div>
-    <div id="ledgerLazyBody" class="mono muted" style="padding:18px; border:1px solid var(--line); background:var(--paper);">
-        Loading live vendor track records and contradiction signals...
+    <div id="ledgerLazyBody" class="ui-state-box" role="status" aria-live="polite">
+        <strong>Loading vendor track records...</strong>
+        <p>Fetching verified promise counts and ecosystem summaries from the Ledger.</p>
     </div>
 </section>
 
@@ -287,13 +316,13 @@ async function loadLeadTimePanel() {
                 <span class="mono">${o.pickups} pickups · +${o.avg_delay_hours}h lag</span>
             </div>`).join('');
         const rows = (lt.recent_matches || []).map(m => `
-            <tr style="border-bottom:1px solid var(--line);">
-                <td style="padding:12px 14px;"><a href="/story/${encodeURIComponent(m.early_story_id)}" style="color:var(--ink); font-weight:600; text-decoration:none;">${escapeHtml((m.early_title || '').slice(0, 75))}</a></td>
-                <td style="padding:12px 14px;" class="mono">${escapeHtml((m.early_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.early_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
-                <td style="padding:12px 14px;" class="mono">${escapeHtml((m.mainstream_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.mainstream_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
-                <td style="padding:12px 14px;" class="mono">${escapeHtml(m.sector || '')}</td>
-                <td style="padding:12px 14px;" class="mono"><strong style="color:var(--accent);">+${m.lead_time_hours}h</strong></td>
-            </tr>`).join('') || '<tr><td colspan="5" style="padding:18px;">No lead-time comparisons yet.</td></tr>';
+            <tr>
+                <td data-label="Story"><a href="/story/${encodeURIComponent(m.early_story_id)}" style="color:var(--ink); font-weight:600; text-decoration:none;">${escapeHtml((m.early_title || '').slice(0, 75))}</a></td>
+                <td data-label="ExtrovertNerd First" class="mono">${escapeHtml((m.early_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.early_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
+                <td data-label="Mainstream Pickup" class="mono">${escapeHtml((m.mainstream_source || '').slice(0, 24))}<br><span class="muted" style="font-size:11px;">${escapeHtml((m.mainstream_seen_at || '').slice(0, 16).replace('T', ' '))}</span></td>
+                <td data-label="Sector" class="mono">${escapeHtml(m.sector || '')}</td>
+                <td data-label="Lead Time" class="mono"><strong style="color:var(--accent);">+${m.lead_time_hours}h</strong></td>
+            </tr>`).join('') || '<tr><td colspan="5"><div class="ui-state-box"><strong>No lead-time comparisons yet.</strong><p>Matches appear as mainstream outlets pick up early-wire stories.</p></div></td></tr>';
         box.outerHTML = `
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:24px;">
                 <div style="border:1px solid var(--line); background:var(--paper); padding:16px;"><div class="mono muted" style="font-size:11px;">CAUGHT BEFORE MAINSTREAM</div><strong style="font-size:26px; display:block; margin-top:4px;">${s.total_matches || 0}</strong></div>
@@ -305,9 +334,9 @@ async function loadLeadTimePanel() {
                 <div style="border:1px solid var(--line); background:var(--paper); padding:18px;"><div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">WHAT MAINSTREAM PICKS UP (BY SECTOR)</div>${secBars}</div>
                 <div style="border:1px solid var(--line); background:var(--paper); padding:18px;"><div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px;">MAINSTREAM OUTLET LAG</div>${outlets}</div>
             </div>
-            <div style="overflow-x:auto; border:1px solid var(--line); background:var(--white); margin-bottom:28px;">
-                <table id="leadTimeTable" style="width:100%; border-collapse:collapse; font-size:13px;">
-                    <thead><tr style="border-bottom:1px solid var(--line); background:var(--paper); text-align:left;"><th style="padding:12px 14px;">Story</th><th style="padding:12px 14px;">ExtrovertNerd First</th><th style="padding:12px 14px;">Mainstream Pickup</th><th style="padding:12px 14px;">Sector</th><th style="padding:12px 14px;">Lead Time</th></tr></thead>
+            <div class="intel-table-wrap" style="margin-bottom:28px;">
+                <table id="leadTimeTable" class="intel-table">
+                    <thead><tr><th>Story</th><th>ExtrovertNerd First</th><th>Mainstream Pickup</th><th>Sector</th><th>Lead Time</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
             </div>`;
@@ -386,11 +415,27 @@ async function loadLedgerIntelPanel() {
 }
 function filterDealsTable() {
     const minVal = parseFloat(document.getElementById('dealMinFilter').value || '0');
+    const hideRoundups = !!(document.getElementById('hideRoundupsToggle') && document.getElementById('hideRoundupsToggle').checked);
     document.querySelectorAll('.deal-row').forEach(row => {
         const amt = parseFloat(row.getAttribute('data-amount') || '0');
-        row.style.display = amt >= minVal ? '' : 'none';
+        const isRoundup = row.getAttribute('data-roundup') === '1';
+        row.style.display = (amt >= minVal && (!hideRoundups || !isRoundup)) ? '' : 'none';
     });
 }
+// Apply readable log-scale widths to funding bars when >=3 sectors are rendered
+(function applyLogScaleBars() {
+    const rows = Array.from(document.querySelectorAll('.sector-bar-row[data-amount]'));
+    if (rows.length < 3) return;
+    const logs = rows.map(r => Math.log10(Math.max(0, parseFloat(r.getAttribute('data-amount') || '0')) + 1));
+    const maxLog = Math.max(...logs, 0.001);
+    rows.forEach((r, idx) => {
+        const fill = r.querySelector('.sector-bar-fill');
+        if (fill && logs[idx] > 0) {
+            const pct = Math.min(100, Math.max(8, Math.round((logs[idx] / maxLog) * 100)));
+            fill.style.width = pct + '%';
+        }
+    });
+})();
 function filterCveTable() {
     const q = (document.getElementById('cveFilterInput').value || '').trim().toLowerCase();
     document.querySelectorAll('.cve-row').forEach(row => {
