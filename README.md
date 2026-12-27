@@ -14,7 +14,16 @@ pinned: false
 
 **Live Demo:** [extrovertnerd.ravichauhanbhai26.workers.dev](https://extrovertnerd.ravichauhanbhai26.workers.dev)
 
-An autonomous, 24/7 multi-source **Tech, AI, Cybersecurity & Startup Intelligence Portal**, **MCP Server**, **B2B Executive Report Engine**, and **Multi-Channel Publishing Pipeline** — built with FastAPI, SQLite, self-hosted/open-weight intelligence pipelines, and Cloudflare Workers.
+An autonomous, 24/7 multi-source **Tech, AI, Cybersecurity & Startup Intelligence Portal**, **native MCP Server**, **B2B Executive PDF Report Engine**, and **Multi-Channel Publishing Pipeline** — built with FastAPI, SQLite, self-hosted intelligence workflows, and Cloudflare Workers.
+
+---
+
+## Why This Exists
+
+Tech builders, security teams, and founders are buried under fragmented feeds, noisy newsletters, and slow reporting. **ExtrovertNerd** turns 60+ raw global tech/security/VC feeds into structured intelligence, developer APIs, and distribution-ready briefs automatically:
+1. **End-to-End Autonomous Pipeline:** Collects, deduplicates, scores velocity, clusters stories into evolving **Story Arcs**, extracts entities/CVEs, and detects second-order ripple effects without manual curation.
+2. **Built for Both Humans and AI Agents:** Serves a fast editorial web portal (`/`, `/intel`, `/arcs`, `/radar`, `/cve/{id}`), on-demand **PDF Executive Reports**, AND a native **Model Context Protocol (MCP) Server** (`/mcp`) for external AI agents.
+3. **One Engine, Every Distribution Channel:** Automatically formats and dispatches high-signal stories to Telegram Pro channels, 4:5 Retina Instagram carousels, LinkedIn executive decks, X threads, Slack, and newsletters.
 
 ---
 
@@ -51,17 +60,28 @@ An autonomous, 24/7 multi-source **Tech, AI, Cybersecurity & Startup Intelligenc
 
 ## Key Capabilities
 
-- **13-Vertical Autonomous Tech Ingestion (`collectors.py`, `intelligence.py`, `timeline.py`):** Tracks 60+ curated sources across AI/ML, Silicon & Hardware, Cybersecurity/CISA Advisories, Cloud/DevOps, Space & DeepTech, CleanTech, Startups/VC, Web3, and regional EU/Asia tech — clustering stories into evolving **Story Arcs** (`/arcs`, `/arc/{id}`) with velocity tracking and contrarian signals.
+- **13-Vertical Autonomous Tech Ingestion (`collectors.py`, `intelligence.py`, `timeline.py`):** Tracks 60+ curated sources across AI/ML, Silicon & Hardware, Cybersecurity/CISA Advisories, Cloud/DevOps, Space & DeepTech, CleanTech, Startups/VC, Web3, and regional EU/Asia tech — linking stories into chronological **Story Arcs** (`/arcs`, `/arc/{id}`) with contrarian signal detection and lead-time telemetry.
 - **Institutional Intelligence Hub (`/intel`, `/radar`, `/entity/{name}`, `/cve/{id}`):**
-  - Live **Zero-Day & CVE Security Radar**, **AI Economics & VC Dealflow metrics**, **Lead-Time Telemetry**, and entity **Battlecards**.
-  - On-demand **PDF Report Generation** (`report_generator.py`) for individual stories, competitor Battlecards, Dealflow, Security Advisories, and Daily Digests.
-- **Native AI Agent & Developer API (`api.py`):**
-  - Built-in **Model Context Protocol (MCP) Server** (`/mcp`, `/api/v1/mcp/tools`) so external AI agents can query structured tech intelligence directly.
-  - Self-service **User Portal** (`/portal`) with Magic-Link authentication, API key management, bookmarks, custom watchlists, developer webhooks, and public JSON/RSS feeds (`/feed.json`, `/rss.xml`).
-  - Agency white-label workspace & approval workflow engine (`agency_engine.py`) + optional Stripe subscription webhooks.
+  - Live **Zero-Day & CVE Security Radar**, **AI Economics & VC Dealflow metrics**, and entity **Battlecards**.
+  - On-demand **PDF Report Generation** (`report_generator.py`) for individual stories, competitor Battlecards, VC Dealflow, Security Advisories, and Daily Digests.
+- **Native AI Agent & SaaS Developer Layer (`api.py`, `auth_manager.py`, `agency_engine.py`):**
+  - Built-in **Model Context Protocol (MCP) Server** (`/mcp`, `/api/v1/mcp/tools`) exposing structured search and intelligence tools to AI agents.
+  - Self-service **User Portal** (`/portal`) with Magic-Link authentication, API key management, bookmarks, custom watchlists, developer webhooks, Stripe billing webhooks, and Agency white-label approval workflows.
+  - Public syndication feeds (`/feed.json`, `/rss.xml`, `/sitemap.xml`, IndexNow).
 - **Multi-Channel Publishing Engine (`platforms/`):**
-  - **Telegram Pro Bot** (`bot_service.py`) dispatching to 6 dedicated vertical channels with interactive commands and subscriber management.
-  - **Procedural 2K Retina Visual Engine** (`procedural_visual.py`) generating 4:5 Instagram carousels, LinkedIn executive decks, Twitter/X threads, Slack alerts, and email digests.
+  - **Telegram Pro Bot** (`bot_service.py`) dispatching across 6 dedicated vertical channels with interactive commands and subscriber management.
+  - **Procedural 2K Retina Visual Engine** (`procedural_visual.py`) generating 2160×2700 → 1080×1350 4:5 Instagram carousels, LinkedIn executive decks, Twitter/X threads, Slack alerts, and email digests.
+
+---
+
+## Engineering & Security Guardrails
+
+| Guardrail | Implementation |
+|---|---|
+| **Fail-Closed Auth & Billing** | Admin/webhook endpoints enforce secret verification and fail closed (`503`) when secrets are unset; Magic-Link portal auth uses signed tokens. |
+| **Input & Path Safety** | SQL wildcard/path-traversal guards on dynamic report/PDF routes (`security.py`) and strict public proxy header checks. |
+| **Resilient Persistence** | SQLite vault synced to a strictly private Hugging Face Dataset (`hf_vault_sync.py`) with integrity checks and zero local secrets in git. |
+| **Automated Test Coverage** | Isolated test suites covering SaaS billing/auth, dispatchers, clustering, timeline arcs, and API security (`LOCAL_TEST_MODE=true`). |
 
 ---
 
@@ -80,6 +100,12 @@ An autonomous, 24/7 multi-source **Tech, AI, Cybersecurity & Startup Intelligenc
    ```bash
    .venv/bin/uvicorn api:app --host 127.0.0.1 --port 8000 --reload
    ```
+
+---
+
+## Related Projects in This Ecosystem
+- **[Causal Lab (`MarketAnalysis`)](https://github.com/hamravichauhan/MarketAnalysis)** — Maps ExtrovertNerd + Meridian signals and SEC/NSE filings to 150 global stocks with a forward SHA-256 track record ([Live Demo](https://causal-lab.ravichauhanbhai26.workers.dev))
+- **[Meridian (`meridian-geo`)](https://github.com/hamravichauhan/meridian-geo)** — Independent geopolitical intelligence & official data briefs with Number & Quote Lock ([Live Demo](https://meridian-geo.ravichauhanbhai26.workers.dev))
 
 ---
 
